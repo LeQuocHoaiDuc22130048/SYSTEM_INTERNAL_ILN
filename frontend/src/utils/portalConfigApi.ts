@@ -63,3 +63,32 @@ export async function updatePortalSupportConfig(
   const json = await res.json();
   return json.data;
 }
+
+export function extractCoordsFromGoogleMapsUrl(
+  url: string
+): { lat: number; lng: number } | null {
+  if (!url) return null;
+  const patterns = [
+    /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|query|destination|ll|center)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+  ];
+  for (const regex of patterns) {
+    const match = url.match(regex);
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        return { lat, lng };
+      }
+    }
+  }
+  return null;
+}

@@ -594,75 +594,44 @@ class _LoginPageState extends State<LoginPage> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Brand Wordmark Pill with Live Status Indicator (Stitch style)
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 16 : 20,
-            vertical: isMobile ? 6 : 8,
-          ),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 14,
+        // Company brand wordmark (plain typography, no pill badge)
+        Text(
+          'INVERTER LIKE NEW',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: (isMobile ? 20 : 24) * scale.clamp(0.85, 1.15),
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+            letterSpacing: 1.8,
+            shadows: [
+              Shadow(
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 12,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'SYSTEM INVERTER LIKENEW',
-                style: TextStyle(
-                  fontSize: isMobile ? 13.5 : 15,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                  letterSpacing: 0.9,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(
-                  color: AppColors.success,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.success,
-                      blurRadius: 6,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        )
-            .animate(
-              target: 1,
-              effects: AppMotion.isReduced(context)
-                  ? const []
-                  : [
-                      FadeEffect(
-                        duration: AppMotion.normal,
-                        curve: AppMotion.easeEnter,
-                      ),
-                      SlideEffect(
-                        begin: const Offset(0, -0.06),
-                        end: Offset.zero,
-                        duration: AppMotion.normal,
-                        curve: AppMotion.easeEnter,
-                      ),
-                    ],
-            ),
+        ).animate(
+          target: 1,
+          effects: AppMotion.isReduced(context)
+              ? const []
+              : [
+                  FadeEffect(
+                    duration: AppMotion.normal,
+                    curve: AppMotion.easeEnter,
+                  ),
+                  SlideEffect(
+                    begin: const Offset(0, -0.06),
+                    end: Offset.zero,
+                    duration: AppMotion.normal,
+                    curve: AppMotion.easeEnter,
+                  ),
+                ],
+        ),
 
         SizedBox(height: isShort ? 10 : 20 * scale),
 
-        // Hero Stage with Halo Glow and Badges (no decorative infinite loops)
+        // Hero Stage with 3D Logo Levitation and Breathing Halo Glow
         SizedBox(
           width: 320 * scale,
           height: 280 * scale,
@@ -670,66 +639,72 @@ class _LoginPageState extends State<LoginPage> {
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              // Subtle halo behind the logo
-              Container(
-                width: 220 * scale,
-                height: 220 * scale,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.brandCyan.withValues(alpha: 0.42),
-                      AppColors.brandBlue.withValues(alpha: 0.24),
-                      Colors.transparent,
+              // Breathing glowing halo behind the logo
+              _loopIfMotionAllowed(
+                context,
+                Container(
+                  width: 220 * scale,
+                  height: 220 * scale,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        AppColors.brandCyan.withValues(alpha: 0.50),
+                        AppColors.brandBlue.withValues(alpha: 0.28),
+                        Colors.transparent,
+                      ],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.brandCyan.withValues(alpha: 0.40),
+                        blurRadius: 55 * scale,
+                        spreadRadius: 20 * scale,
+                      ),
                     ],
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.brandCyan.withValues(alpha: 0.30),
-                      blurRadius: 48 * scale,
-                      spreadRadius: 14 * scale,
-                    ),
-                  ],
                 ),
+                [
+                  ScaleEffect(
+                    begin: const Offset(0.92, 0.92),
+                    end: const Offset(1.10, 1.10),
+                    duration: 2500.ms,
+                    curve: Curves.easeInOut,
+                  ),
+                  FadeEffect(
+                    begin: 0.40,
+                    end: 0.85,
+                    duration: 2500.ms,
+                    curve: Curves.easeInOut,
+                  ),
+                ],
               ),
 
-              // 3D Logo
-              SizedBox(
-                width: 270 * scale,
-                height: 270 * scale,
-                child: Image.asset(
-                  'assets/images/app_logo.png',
-                  fit: BoxFit.contain,
+              // 3D Logo with levitation & subtle tilt
+              _loopIfMotionAllowed(
+                context,
+                SizedBox(
+                  width: 270 * scale,
+                  height: 270 * scale,
+                  child: Image.asset(
+                    'assets/images/app_logo.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
+                [
+                  MoveEffect(
+                    begin: Offset.zero,
+                    end: Offset(0, -8 * scale),
+                    duration: 2200.ms,
+                    curve: Curves.easeInOut,
+                  ),
+                  RotateEffect(
+                    begin: 0,
+                    end: 0.012,
+                    duration: 2200.ms,
+                    curve: Curves.easeInOut,
+                  ),
+                ],
               ),
-
-              if (!isShort) ...[
-                // Floating Badge 1 (Top-Right): 100% Bảo mật
-                Positioned(
-                  top: -4 * scale,
-                  right: -10 * scale,
-                  child: _buildFloatingBadge(
-                    icon: LucideIcons.shieldCheck,
-                    iconColor: AppColors.brandBlue,
-                    iconBg: AppColors.infoLight,
-                    text: '100% Bảo mật',
-                    scale: scale,
-                  ),
-                ),
-
-                // Floating Badge 2 (Bottom-Left): Truy cập nhanh
-                Positioned(
-                  bottom: 4 * scale,
-                  left: -14 * scale,
-                  child: _buildFloatingBadge(
-                    icon: LucideIcons.zap,
-                    iconColor: const Color(0xFFD97706),
-                    iconBg: const Color(0xFFFEF3C7),
-                    text: 'Truy cập nhanh',
-                    scale: scale,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -737,61 +712,18 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  Widget _buildFloatingBadge({
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
-    required String text,
-    required double scale,
-  }) {
-    final effectiveScale = scale.clamp(0.75, 1.0);
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: 10 * effectiveScale,
-        vertical: 6 * effectiveScale,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.18),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 22 * effectiveScale,
-            height: 22 * effectiveScale,
-            decoration: BoxDecoration(
-              color: iconBg,
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Icon(
-                icon,
-                size: 13 * effectiveScale,
-                color: iconColor,
-              ),
-            ),
-          ),
-          SizedBox(width: 6 * effectiveScale),
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 11 * effectiveScale,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF1E293B),
-              letterSpacing: -0.2,
-            ),
-          ),
-        ],
-      ),
+  /// Wraps [child] with a reversing loop when reduced motion is off.
+  Widget _loopIfMotionAllowed(
+    BuildContext context,
+    Widget child,
+    List<Effect<dynamic>> effects,
+  ) {
+    if (AppMotion.isReduced(context)) {
+      return child;
+    }
+    return child.animate(
+      onPlay: (controller) => controller.repeat(reverse: true),
+      effects: effects,
     );
   }
 
@@ -1732,6 +1664,55 @@ class GridPainter extends CustomPainter {
 class LoginBackground extends StatelessWidget {
   const LoginBackground({super.key});
 
+  Widget _buildAmbientOrb({
+    required BuildContext context,
+    required double size,
+    required Color color,
+    required Color shadowColor,
+    required double blurRadius,
+    required double spreadRadius,
+    required Offset scaleBegin,
+    required Offset scaleEnd,
+    required double fadeBegin,
+    required Duration duration,
+  }) {
+    final orb = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color,
+        boxShadow: [
+          BoxShadow(
+            color: shadowColor,
+            blurRadius: blurRadius,
+            spreadRadius: spreadRadius,
+          ),
+        ],
+      ),
+    );
+    if (AppMotion.isReduced(context)) {
+      return orb;
+    }
+    return orb.animate(
+      onPlay: (c) => c.repeat(reverse: true),
+      effects: [
+        ScaleEffect(
+          begin: scaleBegin,
+          end: scaleEnd,
+          duration: duration,
+          curve: Curves.easeInOut,
+        ),
+        FadeEffect(
+          begin: fadeBegin,
+          end: 1.0,
+          duration: duration,
+          curve: Curves.easeInOut,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Use sizeOf instead of of(context).size to prevent rebuilding on viewInsets changes
@@ -1754,58 +1735,49 @@ class LoginBackground extends StatelessWidget {
           Positioned(
             top: -size.height * 0.2,
             right: -size.width * 0.1,
-            child: Container(
-              width: 400,
-              height: 400,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.brandBlue.withValues(alpha: 0.12),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.brandBlue.withValues(alpha: 0.14),
-                    blurRadius: 120,
-                    spreadRadius: 40,
-                  ),
-                ],
-              ),
+            child: _buildAmbientOrb(
+              context: context,
+              size: 400,
+              color: AppColors.brandBlue.withValues(alpha: 0.10),
+              shadowColor: AppColors.brandBlue.withValues(alpha: 0.12),
+              blurRadius: 120,
+              spreadRadius: 40,
+              scaleBegin: const Offset(0.95, 0.95),
+              scaleEnd: const Offset(1.12, 1.12),
+              fadeBegin: 0.7,
+              duration: 5000.ms,
             ),
           ),
           Positioned(
             bottom: -size.height * 0.2,
             left: -size.width * 0.1,
-            child: Container(
-              width: 400,
-              height: 400,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.brandNavy.withValues(alpha: 0.16),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.brandNavy.withValues(alpha: 0.18),
-                    blurRadius: 120,
-                    spreadRadius: 40,
-                  ),
-                ],
-              ),
+            child: _buildAmbientOrb(
+              context: context,
+              size: 400,
+              color: AppColors.brandNavy.withValues(alpha: 0.12),
+              shadowColor: AppColors.brandNavy.withValues(alpha: 0.14),
+              blurRadius: 120,
+              spreadRadius: 40,
+              scaleBegin: const Offset(1.12, 1.12),
+              scaleEnd: const Offset(0.95, 0.95),
+              fadeBegin: 0.6,
+              duration: 5500.ms,
             ),
           ),
           Positioned(
             top: size.height / 2 - 250,
             left: size.width / 2 - 250,
-            child: Container(
-              width: 500,
-              height: 500,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.brandCyan.withValues(alpha: 0.10),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.brandCyan.withValues(alpha: 0.12),
-                    blurRadius: 150,
-                    spreadRadius: 50,
-                  ),
-                ],
-              ),
+            child: _buildAmbientOrb(
+              context: context,
+              size: 500,
+              color: AppColors.brandCyan.withValues(alpha: 0.15),
+              shadowColor: AppColors.brandCyan.withValues(alpha: 0.15),
+              blurRadius: 150,
+              spreadRadius: 50,
+              scaleBegin: const Offset(0.95, 0.95),
+              scaleEnd: const Offset(1.08, 1.08),
+              fadeBegin: 0.8,
+              duration: 4000.ms,
             ),
           ),
           Positioned.fill(child: CustomPaint(painter: GridPainter())),

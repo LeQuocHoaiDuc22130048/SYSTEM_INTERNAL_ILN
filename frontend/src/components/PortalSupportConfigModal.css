@@ -35,7 +35,7 @@
   background-color: var(--color-card);
   border-radius: 16px;
   width: 100%;
-  max-width: 580px;
+  max-width: 680px;
   box-shadow: var(--color-shadow-lg);
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -73,13 +73,13 @@
   margin: 0;
   font-size: 17px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text-dark);
 }
 
 .header-sub {
   margin: 3px 0 0 0;
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-text-muted);
 }
 
 .btn-close-modal {
@@ -132,12 +132,12 @@
   gap: 8px;
   font-size: 13px;
   font-weight: 700;
-  color: #1e3a8a;
+  color: var(--color-primary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: 10px;
   padding-bottom: 4px;
-  border-bottom: 1px dashed #e2e8f0;
+  border-bottom: 1px dashed var(--color-border);
 }
 
 .form-row-2 {
@@ -161,7 +161,7 @@
 .form-group label {
   font-size: 13px;
   font-weight: 600;
-  color: #334155;
+  color: var(--color-text);
 }
 
 .form-group .required {
@@ -170,28 +170,162 @@
 
 .form-group input {
   padding: 9px 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   font-size: 13px;
-  color: #0f172a;
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text-dark);
   outline: none;
   transition: all 0.15s ease;
 }
 
 .form-group input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .field-hint {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-text-muted);
+}
+
+.label-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-extract-coords {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid #bfdbfe;
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-extract-coords:hover {
+  background-color: #dbeafe;
+}
+
+/* Interactive Workshop Map Picker */
+.workshop-map-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workshop-map-picker-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workshop-map-picker-hint {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.workshop-map-picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-map-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text-dark);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-map-tool:hover:not(:disabled) {
+  background-color: var(--color-primary-light);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.btn-map-tool:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-map-tool-primary {
+  background-color: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.workshop-map-picker-canvas {
+  width: 100%;
+  height: 240px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+  background-color: #e2e8f0;
+  z-index: 1;
+}
+
+.workshop-map-picker-status {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.workshop-picker-pin-wrapper {
+  background: transparent;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+.workshop-picker-pin-badge {
+  background-color: #0f172a;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  margin-bottom: 3px;
+}
+
+.workshop-picker-pin-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.5);
 }
 
 .portal-config-modal-footer {
   padding: 14px 24px;
-  background-color: #f8fafc;
-  border-top: 1px solid #e2e8f0;
+  background-color: var(--color-surface-subtle);
+  border-top: 1px solid var(--color-border);
   display: flex;
   justify-content: flex-end;
   gap: 10px;
@@ -199,9 +333,9 @@
 
 .btn-cancel {
   padding: 8px 16px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-text);
   border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
@@ -210,8 +344,8 @@
 }
 
 .btn-cancel:hover:not(:disabled) {
-  background-color: #f1f5f9;
-  color: #0f172a;
+  background-color: var(--color-surface-hover);
+  color: var(--color-text-dark);
 }
 
 .btn-save {

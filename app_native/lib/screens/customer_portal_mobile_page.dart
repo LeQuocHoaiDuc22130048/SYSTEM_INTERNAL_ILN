@@ -13,6 +13,7 @@ import '../utils/api_client.dart';
 import '../utils/auth_provider.dart';
 import '../widgets/app_banner_carousel.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
+import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
 
 class CustomerPortalMobilePage extends StatefulWidget {
@@ -72,7 +73,6 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   String? _workshopMapUrl;
   double _workshopLat = workshopLatitude;
   double _workshopLng = workshopLongitude;
-  String? _workshopMapImageUrl;
 
   @override
   void initState() {
@@ -447,10 +447,6 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           final lngVal = res['longitude'];
           if (lngVal is num) {
             _workshopLng = lngVal.toDouble();
-          }
-          final mImg = res['mapImageUrl']?.toString().trim();
-          if (mImg != null && mImg.isNotEmpty) {
-            _workshopMapImageUrl = mImg;
           }
         });
       }
@@ -5542,12 +5538,21 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    'Bản đồ vị trí xưởng (Google Maps)',
+                    'Bản đồ vị trí xưởng',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                   ),
                 ),
                 InkWell(
-                  onTap: () => _openGoogleMaps(directions: false),
+                  key: const ValueKey('btn-workshop-map-fullscreen'),
+                  onTap: () => showWorkshopMapFullscreen(
+                    context,
+                    latitude: _workshopLat,
+                    longitude: _workshopLng,
+                    workshopTitle: 'Xưởng Inverter LikeNew',
+                    workshopAddress: _workshopAddress,
+                    onOpenDirections: () => _openGoogleMaps(directions: true),
+                    onOpenExternalMap: () => _openGoogleMaps(directions: false),
+                  ),
                   borderRadius: BorderRadius.circular(6),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -5560,7 +5565,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       children: [
                         Text('Mở toàn màn hình', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF2563EB))),
                         SizedBox(width: 4),
-                        Icon(LucideIcons.externalLink, size: 12, color: Color(0xFF2563EB)),
+                        Icon(LucideIcons.maximize2, size: 12, color: Color(0xFF2563EB)),
                       ],
                     ),
                   ),
@@ -5569,36 +5574,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             ),
           ),
 
-          // Map interactive preview (Dark Google Maps aesthetic matching user screenshot)
-          Material(
-            color: const Color(0xFF171F2C),
-            child: InkWell(
-              onTap: () => _openGoogleMaps(directions: false),
-              child: SizedBox(
-                height: 220,
-                width: double.infinity,
-                child: Stack(
-                  children: [
-                    // Map Background Canvas or Custom Admin Map Image
-                    if (_workshopMapImageUrl != null && _workshopMapImageUrl!.isNotEmpty)
-                      Positioned.fill(
-                        child: Image.network(
-                          _workshopMapImageUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => CustomPaint(
-                            painter: _WorkshopMapPainter(),
-                          ),
-                        ),
-                      )
-                    else
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _WorkshopMapPainter(),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+          // Interactive OpenStreetMap preview (pan/drag/zoom directly in place)
+          SizedBox(
+            height: 240,
+            width: double.infinity,
+            child: WorkshopMapView(
+              latitude: _workshopLat,
+              longitude: _workshopLng,
+              workshopTitle: 'Xưởng Inverter LikeNew',
+              workshopAddress: _workshopAddress,
             ),
           ),
 
@@ -7015,118 +6999,6 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
       ),
     );
   }
-}
-
-class _WorkshopMapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bgPaint = Paint()..color = const Color(0xFF171F2C);
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), bgPaint);
-
-    // River (Sông Sài Gòn) on top-right corner
-    final riverPaint = Paint()
-      ..color = const Color(0xFF133854)
-      ..style = PaintingStyle.fill;
-    final riverPath = Path()
-      ..moveTo(size.width * 0.72, 0)
-      ..cubicTo(
-        size.width * 0.80,
-        size.height * 0.25,
-        size.width * 0.85,
-        size.height * 0.45,
-        size.width,
-        size.height * 0.55,
-      )
-      ..lineTo(size.width, 0)
-      ..close();
-    canvas.drawPath(riverPath, riverPaint);
-
-    // Sông Sài Gòn label
-    final textPainter = TextPainter(
-      text: TextSpan(
-        text: 'Sông Sài Gòn',
-        style: TextStyle(
-          color: const Color(0xFF38BDF8).withValues(alpha: 0.6),
-          fontSize: 9.5,
-          fontStyle: FontStyle.italic,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    );
-    textPainter.layout();
-    canvas.save();
-    canvas.translate(size.width * 0.81, 14);
-    canvas.rotate(0.35);
-    textPainter.paint(canvas, Offset.zero);
-    canvas.restore();
-
-    // Local road lines (Dark grey-blue)
-    final minorRoadPaint = Paint()
-      ..color = const Color(0xFF26354A)
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke;
-
-    // Cross roads
-    // 1. Vo Thi Thua
-    canvas.drawLine(
-      Offset(size.width * 0.60, 0),
-      Offset(size.width * 0.56, size.height * 0.44),
-      minorRoadPaint,
-    );
-    // 2. An Phu Dong 3
-    canvas.drawLine(
-      Offset(size.width * 0.78, size.height * 0.43),
-      Offset(size.width * 0.82, size.height),
-      minorRoadPaint,
-    );
-    // 3. To 46 KP3
-    canvas.drawLine(
-      Offset(size.width * 0.65, size.height * 0.43),
-      Offset(size.width * 0.72, size.height * 0.30),
-      minorRoadPaint,
-    );
-    // 4. Đường nội QL1
-    canvas.drawLine(
-      Offset(size.width * 0.28, 0),
-      Offset(size.width * 0.35, size.height * 0.44),
-      minorRoadPaint,
-    );
-    // 5. Vuon Lai / internal road
-    canvas.drawLine(
-      Offset(size.width * 0.12, size.height * 0.45),
-      Offset(size.width * 0.10, size.height),
-      minorRoadPaint,
-    );
-    // 6. Secondary horizontal connecting roads
-    canvas.drawLine(
-      Offset(0, size.height * 0.72),
-      Offset(size.width * 0.55, size.height * 0.72),
-      minorRoadPaint,
-    );
-
-    // Main Highway: QL1A (Running slightly angled horizontally across the canvas)
-    final ql1aBasePaint = Paint()
-      ..color = const Color(0xFF1E3A5F)
-      ..strokeWidth = 14
-      ..strokeCap = StrokeCap.square
-      ..style = PaintingStyle.stroke;
-
-    final ql1aCenterPaint = Paint()
-      ..color = const Color(0xFF38BDF8)
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.square
-      ..style = PaintingStyle.stroke;
-
-    final ql1aStart = Offset(0, size.height * 0.43);
-    final ql1aEnd = Offset(size.width, size.height * 0.37);
-
-    canvas.drawLine(ql1aStart, ql1aEnd, ql1aBasePaint);
-    canvas.drawLine(ql1aStart, ql1aEnd, ql1aCenterPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 String _formatProfilePhone(String raw) {

@@ -1,4 +1,4 @@
--- V80: Customer order quotation confirmation & payment proof tracking
+-- V83: Customer order quotation confirmation & payment proof tracking
 CREATE TABLE IF NOT EXISTS repair_order_confirmations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id UUID NOT NULL UNIQUE REFERENCES repair_orders(id) ON DELETE CASCADE,

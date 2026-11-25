@@ -2730,7 +2730,7 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: fadeInDown var(--motion-normal) var(--motion-ease-enter);
+  animation: fadeInDown 0.6s ease-out;
 }
 
 .login-logo {
@@ -2739,7 +2739,7 @@
   object-fit: contain;
   margin-bottom: 20px;
   filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.4));
-  animation: scaleUp var(--motion-normal) var(--motion-ease-enter);
+  animation: scaleUp 0.6s ease-out;
 }
 
 .login-title-h1 {
@@ -3230,7 +3230,7 @@
 @keyframes fadeInDown {
   from {
     opacity: 0;
-    transform: translateY(calc(-1 * var(--motion-distance-sm)));
+    transform: translateY(-20px);
   }
 
   to {
@@ -3242,7 +3242,7 @@
 @keyframes scaleUp {
   from {
     opacity: 0;
-    transform: scale(var(--motion-scale-enter));
+    transform: scale(0.85);
   }
 
   to {
@@ -3274,7 +3274,7 @@
   }
 
   .login-branding-section {
-    animation: fadeInDown var(--motion-normal) var(--motion-ease-enter);
+    animation: fadeInDown 0.6s ease-out;
   }
 
   .login-logo {

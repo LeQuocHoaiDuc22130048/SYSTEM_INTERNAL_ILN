@@ -3,9 +3,11 @@ import { PhoneCall, MessageSquare, Clock, MapPin, X, Save, AlertCircle, Navigati
 import {
   getPortalSupportConfig,
   updatePortalSupportConfig,
+  extractCoordsFromGoogleMapsUrl,
   type PortalSupportConfig,
 } from '../utils/portalConfigApi';
 import { useDialogA11y } from '../hooks/useMotion';
+import { WorkshopMapPicker } from './WorkshopMapPicker';
 import './PortalSupportConfigModal.css';
 
 interface PortalSupportConfigModalProps {
@@ -38,7 +40,6 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
   );
   const [latitude, setLatitude] = useState<string>('10.854611');
   const [longitude, setLongitude] = useState<string>('106.703212');
-  const [mapImageUrl, setMapImageUrl] = useState<string>('');
   const [bankName, setBankName] = useState<string>('MB Bank (Quân Đội)');
   const [bankBin, setBankBin] = useState<string>('970422');
   const [bankAccountNumber, setBankAccountNumber] = useState<string>('9964266771');
@@ -60,7 +61,6 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
           setMapUrl(cfg.mapUrl || '');
           setLatitude(cfg.latitude !== undefined && cfg.latitude !== null ? String(cfg.latitude) : '10.854611');
           setLongitude(cfg.longitude !== undefined && cfg.longitude !== null ? String(cfg.longitude) : '106.703212');
-          setMapImageUrl(cfg.mapImageUrl || '');
           setBankName(cfg.bankName || 'MB Bank (Quân Đội)');
           setBankBin(cfg.bankBin || '970422');
           setBankAccountNumber(cfg.bankAccountNumber || '9964266771');
@@ -84,6 +84,23 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
       return;
     }
 
+    const parsedLat = latitude.trim() ? parseFloat(latitude) : undefined;
+    const parsedLng = longitude.trim() ? parseFloat(longitude) : undefined;
+    if (
+      parsedLat !== undefined &&
+      (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90)
+    ) {
+      setErrorMsg('Vĩ độ (Latitude) phải nằm trong khoảng -90 đến 90.');
+      return;
+    }
+    if (
+      parsedLng !== undefined &&
+      (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180)
+    ) {
+      setErrorMsg('Kinh độ (Longitude) phải nằm trong khoảng -180 đến 180.');
+      return;
+    }
+
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -95,9 +112,8 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
         workingHours: workingHours.trim(),
         workshopAddress: workshopAddress.trim(),
         mapUrl: mapUrl.trim(),
-        latitude: latitude ? parseFloat(latitude) : undefined,
-        longitude: longitude ? parseFloat(longitude) : undefined,
-        mapImageUrl: mapImageUrl.trim(),
+        latitude: parsedLat,
+        longitude: parsedLng,
         bankName: bankName.trim() || undefined,
         bankBin: bankBin.trim() || undefined,
         bankAccountNumber: bankAccountNumber.trim() || undefined,
@@ -112,6 +128,10 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
       setSaving(false);
     }
   };
+
+  const parsedLatValue = parseFloat(latitude);
+  const parsedLngValue = parseFloat(longitude);
+  const extractedFromLink = extractCoordsFromGoogleMapsUrl(mapUrl);
 
   return (
     <div className="portal-config-modal-backdrop" onClick={onClose}>
@@ -239,24 +259,24 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
 
               <div className="config-section-title" style={{ marginTop: 14 }}>
                 <Navigation size={16} />
-                <span>Bản Đồ Google Maps & Tọa Độ Dẫn Đường</span>
+                <span>Bản Đồ Vị Trí Xưởng &amp; Tọa Độ Dẫn Đường</span>
               </div>
-              <div className="form-group">
-                <label>
-                  <Globe size={14} style={{ display: 'inline', marginRight: 4, verticalAlign: 'text-bottom' }} />
-                  Đường dẫn Google Maps (Share link hoặc vị trí)
-                </label>
-                <input
-                  type="url"
-                  placeholder="https://maps.google.com/?q=..."
-                  value={mapUrl}
-                  onChange={(e) => setMapUrl(e.target.value)}
-                />
-                <span className="field-hint" style={{ fontSize: 11, color: '#64748b', marginTop: 3, display: 'block' }}>
-                  * Khách hàng bấm "Chỉ đường" hoặc "Mở bản đồ" sẽ chuyển thẳng tới liên kết này.
-                </span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 8 }}>
+
+              <WorkshopMapPicker
+                latitude={Number.isFinite(parsedLatValue) ? parsedLatValue : 10.854611}
+                longitude={Number.isFinite(parsedLngValue) ? parsedLngValue : 106.703212}
+                address={workshopAddress}
+                onChangeCoordinates={(nextLat, nextLng) => {
+                  setLatitude(String(nextLat));
+                  setLongitude(String(nextLng));
+                }}
+                onSyncMapUrl={(nextLat, nextLng) => {
+                  setMapUrl(`https://www.google.com/maps/search/?api=1&query=${nextLat},${nextLng}`);
+                  showToast('Đã đồng bộ link Google Maps theo tọa độ ghim đang chọn');
+                }}
+              />
+
+              <div className="form-row-2" style={{ marginTop: 10 }}>
                 <div className="form-group">
                   <label>Vĩ độ (Latitude)</label>
                   <input
@@ -278,16 +298,34 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
                   />
                 </div>
               </div>
-              <div className="form-group" style={{ marginTop: 8 }}>
-                <label>Ảnh bản đồ / Sơ đồ đường đi (URL tùy chọn)</label>
+
+              <div className="form-group" style={{ marginTop: 10 }}>
+                <div className="label-with-action">
+                  <label>
+                    <Globe size={14} style={{ display: 'inline', marginRight: 4, verticalAlign: 'text-bottom' }} />
+                    Đường dẫn Google Maps (khi bấm Chỉ đường / Mở ngoài)
+                  </label>
+                  {extractedFromLink && (
+                    <button
+                      type="button"
+                      className="btn-extract-coords"
+                      onClick={() => {
+                        setLatitude(String(extractedFromLink.lat));
+                        setLongitude(String(extractedFromLink.lng));
+                      }}
+                    >
+                      Lấy tọa độ từ link
+                    </button>
+                  )}
+                </div>
                 <input
                   type="url"
-                  placeholder="https://... hoặc để trống để sử dụng bản đồ vector mặc định"
-                  value={mapImageUrl}
-                  onChange={(e) => setMapImageUrl(e.target.value)}
+                  placeholder="https://maps.google.com/?q=..."
+                  value={mapUrl}
+                  onChange={(e) => setMapUrl(e.target.value)}
                 />
-                <span className="field-hint" style={{ fontSize: 11, color: '#64748b', marginTop: 3, display: 'block' }}>
-                  * Nếu cung cấp URL ảnh sơ đồ, app sẽ ưu tiên hiển thị ảnh này cho khách hàng.
+                <span className="field-hint">
+                  App Mobile hiển thị bản đồ tương tác theo tọa độ ghim ở trên và dùng link này khi khách mở ứng dụng Google Maps bên ngoài.
                 </span>
               </div>
 
