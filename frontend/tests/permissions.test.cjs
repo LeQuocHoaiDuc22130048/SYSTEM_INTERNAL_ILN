@@ -18,3 +18,8 @@ test('explicit grants take precedence over a normal role default', () => {
   assert.equal(mod.exports.hasPermission({ role: 'EMPLOYEE', permissions: ['ACCOUNT_APPROVE'] }, 'ACCOUNT_APPROVE'), true);
   assert.equal(mod.exports.hasPermission({ role: 'EMPLOYEE', permissions: ['ACCOUNT_APPROVE'] }, 'REPAIR_VIEW'), false);
 });
+test('CUSTOMER has Vietnamese label and is excluded from internal assignable roles', () => {
+  assert.equal(mod.exports.getRoleLabel('CUSTOMER'), 'Khách hàng');
+  assert.equal(mod.exports.ROLE_LABELS.CUSTOMER, 'Khách hàng');
+  assert.equal('CUSTOMER' in mod.exports.INTERNAL_ROLE_LABELS, false);
+});

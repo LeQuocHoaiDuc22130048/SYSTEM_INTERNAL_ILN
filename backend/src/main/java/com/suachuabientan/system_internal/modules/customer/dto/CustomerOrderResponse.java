@@ -22,8 +22,56 @@ public record CustomerOrderResponse(
         Instant completedAt,
         Instant deliveredAt,
         int deviceCount,
-        int devicesCount
+        int devicesCount,
+        String confirmationStatus,
+        UUID quotationId,
+        String quoteCode
 ) {
+    public CustomerOrderResponse(
+            UUID id,
+            String orderCode,
+            String orderTitle,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            String description,
+            RepairStatus status,
+            String statusLabel,
+            String friendlyStatus,
+            Instant receivedAt,
+            Instant receivedDate,
+            Instant estimatedDone,
+            Instant expectedDeliveryDate,
+            Instant completedAt,
+            Instant deliveredAt,
+            int deviceCount,
+            int devicesCount
+    ) {
+        this(
+                id,
+                orderCode,
+                orderTitle,
+                deviceName,
+                deviceType,
+                serialNumber,
+                description,
+                status,
+                statusLabel,
+                friendlyStatus,
+                receivedAt,
+                receivedDate,
+                estimatedDone,
+                expectedDeliveryDate,
+                completedAt,
+                deliveredAt,
+                deviceCount,
+                devicesCount,
+                null,
+                null,
+                null
+        );
+    }
+
     public CustomerOrderResponse(
             UUID id,
             String orderCode,
@@ -56,7 +104,10 @@ public record CustomerOrderResponse(
                 completedAt,
                 deliveredAt,
                 deviceCount,
-                deviceCount
+                deviceCount,
+                null,
+                null,
+                null
         );
     }
 

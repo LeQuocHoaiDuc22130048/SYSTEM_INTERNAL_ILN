@@ -60,6 +60,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   bool _isSubmittingFeedback = false;
 
   List<Map<String, dynamic>> _myFeedbacks = [];
+  List<Map<String, dynamic>> _portalNotifications = [];
+  int _portalUnreadCount = 0;
+  bool _loadingNotifications = false;
 
   static const String defaultHotlinePhone = '0964 266 771'; // Số điện thoại hỗ trợ kỹ thuật
   static const String defaultWorkshopAddress =
@@ -83,6 +86,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     _fetchSupportConfig();
     _fetchAccountProfile();
     _fetchMyFeedbacks();
+    _fetchPortalNotifications();
   }
 
   @override
@@ -2381,6 +2385,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openOrderDetail(String orderId) async {
+    final matchedQuotation = _findQuotationForOrder(orderId);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2391,7 +2396,266 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         onMakeCall: _makePhoneCall,
         imagePicker: widget.imagePicker,
         onConfirmationUpdated: _fetchOrders,
+        matchedQuotation: matchedQuotation,
+        onOpenQuotation: (quotation) {
+          Navigator.of(ctx).pop();
+          _openQuotationModal(quotation, initialOrderId: orderId);
+        },
       ),
+    );
+  }
+
+  Future<void> _fetchPortalNotifications() async {
+    final api = context.read<AuthProvider>().api;
+    try {
+      final countRes = await api.get('/api/v1/notifications/unread-count');
+      final listRes = await api.get('/api/v1/notifications?size=20');
+      if (!mounted) return;
+
+      int unread = 0;
+      if (countRes is Map<String, dynamic>) {
+        final rawCount = countRes['data'] is Map<String, dynamic>
+            ? countRes['data']['unreadCount']
+            : countRes['unreadCount'];
+        if (rawCount is num) unread = rawCount.toInt();
+      }
+
+      List<Map<String, dynamic>> items = [];
+      if (listRes is Map<String, dynamic>) {
+        final pageObj = listRes['data'] is Map<String, dynamic>
+            ? listRes['data'] as Map<String, dynamic>
+            : listRes;
+        if (pageObj['content'] is List) {
+          items = List<Map<String, dynamic>>.from(pageObj['content'] as List);
+        }
+      }
+
+      setState(() {
+        _portalUnreadCount = unread;
+        _portalNotifications = items;
+      });
+    } catch (_) {
+      // Ignore quietly when offline or unmocked in isolated widget tests
+    }
+  }
+
+  Future<void> _handlePortalNotificationTap(
+    Map<String, dynamic> notif,
+    BuildContext sheetContext,
+  ) async {
+    final id = notif['id']?.toString() ?? '';
+    final isRead = notif['isRead'] == true;
+    final type = (notif['type'] ?? '').toString();
+    final refType = (notif['refType'] ?? '').toString();
+    final refId = (notif['refId'] ?? '').toString();
+
+    if (!isRead && id.isNotEmpty) {
+      try {
+        await context.read<AuthProvider>().api.put('/api/v1/notifications/$id/read');
+        if (mounted) {
+          setState(() {
+            _portalUnreadCount = (_portalUnreadCount - 1).clamp(0, 999);
+            _portalNotifications = _portalNotifications
+                .map((n) => n['id']?.toString() == id ? {...n, 'isRead': true} : n)
+                .toList();
+          });
+        }
+      } catch (_) {}
+    }
+
+    if (sheetContext.mounted && Navigator.of(sheetContext).canPop()) {
+      Navigator.of(sheetContext).pop();
+    }
+    if (!mounted) return;
+
+    if (refType == 'CUSTOMER_FEEDBACK' || type.startsWith('CUSTOMER_FEEDBACK_')) {
+      await _fetchMyFeedbacks();
+      if (!mounted) return;
+      setState(() {
+        _feedbackViewMode = 'HISTORY';
+        _currentNavIndex = 1;
+      });
+      return;
+    }
+
+    if (refType == 'REPAIR_QUOTATION' ||
+        type.startsWith('QUOTATION_') ||
+        type.startsWith('PAYMENT_PROOF_')) {
+      await _fetchQuotations();
+      if (!mounted) return;
+      final matched = _quotations.where((q) => q.id == refId).firstOrNull;
+      if (matched != null) {
+        _openQuotationModal(matched);
+      } else {
+        setState(() => _currentNavIndex = 0);
+      }
+      return;
+    }
+
+    if (refType == 'REPAIR_ORDER' && refId.isNotEmpty) {
+      setState(() => _currentNavIndex = 0);
+      await _openOrderDetail(refId);
+    }
+  }
+
+  Future<void> _showPortalNotificationsSheet() async {
+    setState(() => _loadingNotifications = true);
+    await _fetchPortalNotifications();
+    if (!mounted) return;
+    setState(() => _loadingNotifications = false);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
+                      child: Row(
+                        children: [
+                          const Icon(LucideIcons.bell, size: 20, color: AppColors.brandNavy),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Thông báo của bạn',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          if (_portalUnreadCount > 0)
+                            TextButton.icon(
+                              onPressed: () async {
+                                try {
+                                  await context
+                                      .read<AuthProvider>()
+                                      .api
+                                      .put('/api/v1/notifications/read-all');
+                                  if (mounted) {
+                                    setState(() {
+                                      _portalUnreadCount = 0;
+                                      _portalNotifications = _portalNotifications
+                                          .map((n) => {...n, 'isRead': true})
+                                          .toList();
+                                    });
+                                    setSheetState(() {});
+                                  }
+                                } catch (_) {}
+                              },
+                              icon: const Icon(LucideIcons.checkCheck, size: 15),
+                              label: const Text('Đọc tất cả', style: TextStyle(fontSize: 12)),
+                            ),
+                          IconButton(
+                            onPressed: () => Navigator.of(sheetCtx).pop(),
+                            icon: const Icon(LucideIcons.x, size: 18),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    if (_loadingNotifications && _portalNotifications.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(),
+                      )
+                    else if (_portalNotifications.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 42, horizontal: 24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons.bellOff, size: 36, color: Color(0xFF94A3B8)),
+                            SizedBox(height: 10),
+                            Text(
+                              'Chưa có thông báo mới',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: _portalNotifications.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (_, index) {
+                            final item = _portalNotifications[index];
+                            final unread = item['isRead'] != true;
+                            return ListTile(
+                              tileColor: unread ? const Color(0xFFEFF6FF) : Colors.white,
+                              leading: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: unread
+                                    ? const Color(0xFFDBEAFE)
+                                    : const Color(0xFFF1F5F9),
+                                child: Icon(
+                                  LucideIcons.bellRing,
+                                  size: 16,
+                                  color: unread
+                                      ? const Color(0xFF1D4ED8)
+                                      : const Color(0xFF64748B),
+                                ),
+                              ),
+                              title: Text(
+                                item['title']?.toString() ?? 'Thông báo',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
+                                  color: const Color(0xFF0F172A),
+                                ),
+                              ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  item['body']?.toString() ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ),
+                              trailing: unread
+                                  ? Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF2563EB),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    )
+                                  : null,
+                              onTap: () => _handlePortalNotificationTap(item, sheetCtx),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -2590,6 +2854,51 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           ],
         ),
         actions: [
+          // Action Icon: Portal Notification Bell
+          IconButton(
+            key: const ValueKey('portal_notification_bell'),
+            tooltip: 'Thông báo',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+                  ),
+                  child: const Icon(LucideIcons.bell, size: 16, color: Colors.white),
+                ),
+                if (_portalUnreadCount > 0)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.brandNavy, width: 1.5),
+                      ),
+                      child: Text(
+                        _portalUnreadCount > 9 ? '9+' : '$_portalUnreadCount',
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            onPressed: _showPortalNotificationsSheet,
+          ),
+          const SizedBox(width: 6),
           // Action Icon: Quick call technical support
           IconButton(
             tooltip: '$_hotlineLabel: $_hotlineNumber',
@@ -4782,6 +5091,33 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     final api = context.read<AuthProvider>().api;
     try {
+      final uploadedImageUrls = <String>[];
+      for (final img in _feedbackImages) {
+        final bytes = await img.readAsBytes();
+        final ext = img.name.split('.').last.toLowerCase();
+        final contentType = ext == 'png'
+            ? 'image/png'
+            : ext == 'webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+        final uploadRes = await api.postMultipart(
+          '/api/v1/customer/feedbacks/upload-image',
+          fields: {},
+          filename: img.name,
+          bytes: bytes,
+          contentType: contentType,
+        );
+        final dataObj = uploadRes is Map<String, dynamic>
+            ? (uploadRes['data'] is Map<String, dynamic>
+                ? uploadRes['data'] as Map<String, dynamic>
+                : uploadRes)
+            : null;
+        final url = dataObj?['imageUrl']?.toString();
+        if (url != null && url.isNotEmpty) {
+          uploadedImageUrls.add(url);
+        }
+      }
+
       final payload = {
         'orderCode': _feedbackSelectedOrderCode ?? 'Ý kiến chung',
         'deviceModel': selectedOrderModel,
@@ -4791,7 +5127,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             ? 'Đánh giá chất lượng'
             : (_feedbackType == 'WARRANTY_ISSUE' ? 'Khiếu nại / Bảo hành' : 'Đóng góp ý kiến'),
         'tags': _feedbackSelectedTags.toList(),
-        'content': content,
+        'content': content.isNotEmpty ? content : _feedbackSelectedTags.join(', '),
+        'images': uploadedImageUrls,
         'isUrgent': _feedbackIsUrgent,
       };
 
@@ -5709,6 +6046,8 @@ class _OrderDetailSheet extends StatefulWidget {
     required this.onMakeCall,
     this.imagePicker,
     this.onConfirmationUpdated,
+    this.matchedQuotation,
+    this.onOpenQuotation,
   });
 
   final String orderId;
@@ -5716,6 +6055,8 @@ class _OrderDetailSheet extends StatefulWidget {
   final Future<void> Function(String) onMakeCall;
   final ImagePicker? imagePicker;
   final Future<void> Function()? onConfirmationUpdated;
+  final RepairQuotationModel? matchedQuotation;
+  final void Function(RepairQuotationModel)? onOpenQuotation;
 
   @override
   State<_OrderDetailSheet> createState() => _OrderDetailSheetState();
@@ -5825,6 +6166,10 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
   }
 
   Future<void> _openOrderConfirmationSheet() async {
+    if (widget.matchedQuotation != null && widget.onOpenQuotation != null) {
+      widget.onOpenQuotation!(widget.matchedQuotation!);
+      return;
+    }
     final detail = _detail;
     if (detail == null) return;
     final updated = await showModalBottomSheet<bool>(

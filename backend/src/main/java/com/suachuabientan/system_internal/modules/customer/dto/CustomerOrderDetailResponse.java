@@ -28,8 +28,66 @@ public record CustomerOrderDetailResponse(
         String receivedByName,
         List<CustomerDeviceResponse> devices,
         List<CustomerUpdateResponse> updates,
-        List<CustomerMediaResponse> media
+        List<CustomerMediaResponse> media,
+        String confirmationStatus,
+        UUID quotationId,
+        String quoteCode
 ) {
+    public CustomerOrderDetailResponse(
+            UUID id,
+            String orderCode,
+            String orderTitle,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            RepairStatus status,
+            String statusLabel,
+            String friendlyStatus,
+            Instant receivedAt,
+            Instant receivedDate,
+            Instant estimatedDone,
+            Instant expectedDeliveryDate,
+            Instant completedAt,
+            Instant deliveredAt,
+            String customerName,
+            String description,
+            String assignedTechnicianName,
+            String assignedTechnicianCode,
+            String receivedByName,
+            List<CustomerDeviceResponse> devices,
+            List<CustomerUpdateResponse> updates,
+            List<CustomerMediaResponse> media
+    ) {
+        this(
+                id,
+                orderCode,
+                orderTitle,
+                deviceName,
+                deviceType,
+                serialNumber,
+                status,
+                statusLabel,
+                friendlyStatus,
+                receivedAt,
+                receivedDate,
+                estimatedDone,
+                expectedDeliveryDate,
+                completedAt,
+                deliveredAt,
+                customerName,
+                description,
+                assignedTechnicianName,
+                assignedTechnicianCode,
+                receivedByName,
+                devices,
+                updates,
+                media,
+                null,
+                null,
+                null
+        );
+    }
+
     public CustomerOrderDetailResponse(
             UUID id,
             String orderCode,
@@ -70,7 +128,10 @@ public record CustomerOrderDetailResponse(
                 null,
                 devices,
                 updates,
-                media
+                media,
+                null,
+                null,
+                null
         );
     }
 }

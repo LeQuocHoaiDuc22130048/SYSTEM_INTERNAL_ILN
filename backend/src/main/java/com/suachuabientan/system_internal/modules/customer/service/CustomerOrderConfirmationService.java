@@ -11,6 +11,15 @@ import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccoun
 import com.suachuabientan.system_internal.modules.customer.entity.RepairOrderConfirmation;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.RepairOrderConfirmationRepository;
+import com.suachuabientan.system_internal.modules.quotation.dto.QuotationItemDecisionRequest;
+import com.suachuabientan.system_internal.modules.quotation.dto.RespondQuotationRequest;
+import com.suachuabientan.system_internal.modules.quotation.entity.RepairQuotation;
+import com.suachuabientan.system_internal.modules.quotation.entity.RepairQuotationItem;
+import com.suachuabientan.system_internal.modules.quotation.entity.RepairQuotationLineItem;
+import com.suachuabientan.system_internal.modules.quotation.enums.QuotationItemDecision;
+import com.suachuabientan.system_internal.modules.quotation.enums.QuotationStatus;
+import com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationItemRepository;
+import com.suachuabientan.system_internal.modules.quotation.service.RepairQuotationService;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairCustomerUpdate;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
@@ -42,10 +51,10 @@ public class CustomerOrderConfirmationService {
     public static final String STATUS_PAYMENT_SUBMITTED = "PAYMENT_SUBMITTED";
     public static final String STATUS_REJECTED = "REJECTED";
 
-    public static final String BANK_NAME = "MB Bank (Quân Đội)";
-    public static final String BANK_CODE = "MB";
-    public static final String ACCOUNT_NUMBER = "9964266771";
-    public static final String ACCOUNT_HOLDER = "CONG TY TNHH KY THUAT CONG NGHE";
+    public static final String BANK_NAME = "";
+    public static final String BANK_CODE = "";
+    public static final String ACCOUNT_NUMBER = "";
+    public static final String ACCOUNT_HOLDER = "";
     public static final long EXTENDED_WARRANTY_FEE = 500_000L;
 
     private final CustomerAccountRepository customerAccountRepository;
@@ -55,6 +64,37 @@ public class CustomerOrderConfirmationService {
     private final RepairCustomerUpdateRepository repairCustomerUpdateRepository;
     private final RepairMediaStorageService repairMediaStorageService;
     private final ObjectMapper objectMapper;
+
+    private RepairQuotationItemRepository quotationItemRepository;
+    private RepairQuotationService repairQuotationService;
+    private PortalSupportConfigService portalSupportConfigService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setQuotationItemRepository(RepairQuotationItemRepository quotationItemRepository) {
+        this.quotationItemRepository = quotationItemRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRepairQuotationService(RepairQuotationService repairQuotationService) {
+        this.repairQuotationService = repairQuotationService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPortalSupportConfigService(PortalSupportConfigService portalSupportConfigService) {
+        this.portalSupportConfigService = portalSupportConfigService;
+    }
+
+    private RepairQuotationItem findActiveQuotationItem(UUID orderId) {
+        if (quotationItemRepository == null) {
+            return null;
+        }
+        return quotationItemRepository.findByRepairOrderIdWithQuotation(orderId).stream()
+                .filter(it -> it.getQuotation() != null
+                        && it.getQuotation().getStatus() != QuotationStatus.DRAFT
+                        && it.getQuotation().getStatus() != QuotationStatus.CANCELLED)
+                .findFirst()
+                .orElse(null);
+    }
 
     @Transactional(readOnly = true)
     public CustomerOrderConfirmationResponse getConfirmation(UUID userId, UUID orderId) {
@@ -68,7 +108,8 @@ public class CustomerOrderConfirmationService {
                         .baseAmount(0L)
                         .totalAmount(0L)
                         .build());
-        return toResponse(order, entity);
+        RepairQuotationItem activeItem = findActiveQuotationItem(orderId);
+        return toResponse(order, entity, activeItem);
     }
 
     @Transactional
@@ -83,6 +124,34 @@ public class CustomerOrderConfirmationService {
         }
 
         RepairOrderConfirmation entity = getOrCreateEntity(orderId);
+        RepairQuotationItem activeItem = findActiveQuotationItem(orderId);
+        if (activeItem != null
+                && repairQuotationService != null
+                && activeItem.getQuotation().getStatus() == QuotationStatus.SENT
+                && activeItem.getQuotation().getItems() != null
+                && activeItem.getQuotation().getItems().size() == 1) {
+            int warrantyMonths = "APPROVE".equals(action)
+                    ? resolveWarrantyMonths(request.warrantyMonths(), entity.getWarrantyMonths())
+                    : 6;
+            String warrantyCode = warrantyMonths == 12 ? "EXTENDED_12M" : "STANDARD_6M";
+            QuotationItemDecision decision = "APPROVE".equals(action)
+                    ? QuotationItemDecision.APPROVED
+                    : QuotationItemDecision.REJECTED;
+            repairQuotationService.respondToQuotation(
+                    activeItem.getQuotation().getId(),
+                    userId,
+                    new RespondQuotationRequest(
+                            List.of(new QuotationItemDecisionRequest(
+                                    activeItem.getId(),
+                                    decision,
+                                    "APPROVE".equals(action) ? warrantyCode : null,
+                                    "REJECT".equals(action) ? request.rejectionReason() : null
+                            ))
+                    )
+            );
+            RepairOrderConfirmation synced = getOrCreateEntity(orderId);
+            return toResponse(order, synced, findActiveQuotationItem(orderId));
+        }
 
         if ("APPROVE".equals(action)) {
             int warrantyMonths = resolveWarrantyMonths(request.warrantyMonths(), entity.getWarrantyMonths());
@@ -108,7 +177,7 @@ public class CustomerOrderConfirmationService {
                             formatVnd(saved.getTotalAmount())
                     )
             );
-            return toResponse(order, saved);
+            return toResponse(order, saved, activeItem);
         }
 
         String reason = request.rejectionReason() != null && !request.rejectionReason().isBlank()
@@ -126,7 +195,7 @@ public class CustomerOrderConfirmationService {
                 "Khách hàng từ chối báo giá",
                 reason
         );
-        return toResponse(order, saved);
+        return toResponse(order, saved, activeItem);
     }
 
     @Transactional
@@ -141,6 +210,21 @@ public class CustomerOrderConfirmationService {
         }
 
         RepairOrder order = requireCustomerOrder(userId, orderId);
+        RepairQuotationItem activeItem = findActiveQuotationItem(orderId);
+        if (activeItem != null
+                && repairQuotationService != null
+                && (activeItem.getQuotation().getStatus() == QuotationStatus.APPROVED
+                || activeItem.getQuotation().getStatus() == QuotationStatus.PARTIAL_APPROVED)) {
+            repairQuotationService.submitPaymentProof(
+                    activeItem.getQuotation().getId(),
+                    userId,
+                    file,
+                    null,
+                    transferReference
+            );
+            RepairOrderConfirmation synced = getOrCreateEntity(orderId);
+            return toResponse(order, synced, findActiveQuotationItem(orderId));
+        }
         RepairOrderConfirmation entity = getOrCreateEntity(orderId);
 
         int resolvedWarranty = resolveWarrantyMonths(warrantyMonths, entity.getWarrantyMonths());
@@ -181,7 +265,7 @@ public class CustomerOrderConfirmationService {
                         resolvedWarranty == 12 ? "1 năm" : "6 tháng"
                 )
         );
-        return toResponse(order, saved);
+        return toResponse(order, saved, activeItem);
     }
 
     private RepairOrder requireCustomerOrder(UUID userId, UUID orderId) {
@@ -232,36 +316,78 @@ public class CustomerOrderConfirmationService {
         repairCustomerUpdateRepository.save(update);
     }
 
-    private CustomerOrderConfirmationResponse toResponse(RepairOrder order, RepairOrderConfirmation entity) {
+    private CustomerOrderConfirmationResponse toResponse(
+            RepairOrder order,
+            RepairOrderConfirmation entity,
+            RepairQuotationItem activeItem) {
         int warrantyMonths = entity.getWarrantyMonths() != null ? entity.getWarrantyMonths() : 6;
         long extraFee = warrantyMonths == 12 ? EXTENDED_WARRANTY_FEE : 0L;
         long baseAmount = entity.getBaseAmount() != null ? entity.getBaseAmount() : 0L;
+        if (baseAmount == 0L && activeItem != null && activeItem.getBaseCost() != null) {
+            baseAmount = activeItem.getBaseCost().longValue();
+        }
         long totalAmount = entity.getTotalAmount() != null && entity.getTotalAmount() > 0
                 ? entity.getTotalAmount()
                 : baseAmount + extraFee;
 
-        List<String> diagnosisTags = parseDiagnosisTags(entity.getDiagnosisTagsJson(), order);
+        String rawTagsJson = (entity.getDiagnosisTagsJson() != null && !entity.getDiagnosisTagsJson().isBlank())
+                ? entity.getDiagnosisTagsJson()
+                : (activeItem != null ? activeItem.getDiagnosedErrorsJson() : null);
+        List<String> diagnosisTags = parseDiagnosisTags(rawTagsJson, order);
         List<OrderQuoteLineItemDto> quoteItems = parseQuoteItems(entity.getQuoteItemsJson());
+        if (quoteItems.isEmpty() && activeItem != null && activeItem.getLineItems() != null && !activeItem.getLineItems().isEmpty()) {
+            quoteItems = activeItem.getLineItems().stream()
+                    .map(li -> new OrderQuoteLineItemDto(
+                            li.getDescription(),
+                            li.getAmount() != null ? li.getAmount().longValue() : 0L
+                    ))
+                    .toList();
+        }
 
-        String transferContent = buildTransferContent(order);
+        String transferContent = (activeItem != null && activeItem.getQuotation() != null && activeItem.getQuotation().getQuoteCode() != null)
+                ? activeItem.getQuotation().getQuoteCode()
+                : buildTransferContent(order);
+
+        String resolvedStatus = entity.getConfirmationStatus() != null ? entity.getConfirmationStatus() : STATUS_PENDING_CUSTOMER;
+        if (STATUS_PENDING_CUSTOMER.equals(resolvedStatus) && activeItem != null) {
+            if (activeItem.getDecision() == QuotationItemDecision.APPROVED) {
+                resolvedStatus = STATUS_APPROVED;
+            } else if (activeItem.getDecision() == QuotationItemDecision.REJECTED) {
+                resolvedStatus = STATUS_REJECTED;
+            }
+        }
+
+        String bankName = BANK_NAME;
+        String bankCode = BANK_CODE;
+        String accountNumber = ACCOUNT_NUMBER;
+        String accountHolder = ACCOUNT_HOLDER;
+        if (portalSupportConfigService != null) {
+            var supportConfig = portalSupportConfigService.getSupportConfig();
+            if (supportConfig != null) {
+                bankName = supportConfig.getBankName() != null ? supportConfig.getBankName().trim() : "";
+                bankCode = supportConfig.getBankBin() != null ? supportConfig.getBankBin().trim() : "";
+                accountNumber = supportConfig.getBankAccountNumber() != null ? supportConfig.getBankAccountNumber().trim() : "";
+                accountHolder = supportConfig.getBankAccountHolder() != null ? supportConfig.getBankAccountHolder().trim() : "";
+            }
+        }
 
         return new CustomerOrderConfirmationResponse(
                 order.getId(),
-                entity.getConfirmationStatus() != null ? entity.getConfirmationStatus() : STATUS_PENDING_CUSTOMER,
+                resolvedStatus,
                 warrantyMonths,
                 extraFee,
                 baseAmount,
                 totalAmount,
                 diagnosisTags,
                 quoteItems,
-                BANK_NAME,
-                BANK_CODE,
-                ACCOUNT_NUMBER,
-                ACCOUNT_HOLDER,
+                bankName,
+                bankCode,
+                accountNumber,
+                accountHolder,
                 transferContent,
                 entity.getPaymentProofUrl(),
                 entity.getPaymentProofFileName(),
-                entity.getRejectionReason(),
+                entity.getRejectionReason() != null ? entity.getRejectionReason() : (activeItem != null ? activeItem.getRejectReason() : null),
                 entity.getApprovedAt(),
                 entity.getRejectedAt(),
                 entity.getPaymentSubmittedAt()

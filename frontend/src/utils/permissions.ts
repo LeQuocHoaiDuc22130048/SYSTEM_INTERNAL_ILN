@@ -3,7 +3,7 @@ import { ACTION_PERMISSION_LABELS, LEGACY_PERMISSION_ALIASES, ROLE_PERMISSION_EX
 
 // ── Role Labels (tiếng Việt) ──────────────────────────────────────────────
 
-export const ROLE_LABELS: Record<string, string> = {
+export const INTERNAL_ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Super Admin',
   ADMIN: 'Quản trị viên',
   MANAGER: 'Quản lý',
@@ -11,6 +11,11 @@ export const ROLE_LABELS: Record<string, string> = {
   WAREHOUSE: 'Kho',
   EMPLOYEE: 'Nhân viên',
   ATTENDANCE: 'Thiết bị chấm công',
+};
+
+export const ROLE_LABELS: Record<string, string> = {
+  ...INTERNAL_ROLE_LABELS,
+  CUSTOMER: 'Khách hàng',
 };
 
 export const ROLE_COLORS: Record<string, string> = {
@@ -21,6 +26,7 @@ export const ROLE_COLORS: Record<string, string> = {
   WAREHOUSE: '#10b981',
   EMPLOYEE: '#6b7280',
   ATTENDANCE: '#0ea5e9',
+  CUSTOMER: '#2563eb',
 };
 
 // ── Permission Labels ─────────────────────────────────────────────────────

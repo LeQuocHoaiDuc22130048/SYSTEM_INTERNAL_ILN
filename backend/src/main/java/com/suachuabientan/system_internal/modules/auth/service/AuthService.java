@@ -448,6 +448,10 @@ public class AuthService {
             throw new BusinessException("Không thể tự đổi role của bản thân", 400);
         }
 
+        if (user.getRole() == UserRole.CUSTOMER || newRole == UserRole.CUSTOMER) {
+            throw new BusinessException("Không thể chuyển đổi giữa tài khoản khách hàng (CUSTOMER) và tài khoản nội bộ", 400);
+        }
+
         user.setRole(newRole);
         rbacService.updateRole(targetUserId, newRole);
         UserEntity saved = userRepository.save(user);

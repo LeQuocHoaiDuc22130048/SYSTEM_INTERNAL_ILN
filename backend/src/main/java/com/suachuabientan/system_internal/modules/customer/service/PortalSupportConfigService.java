@@ -56,17 +56,12 @@ public class PortalSupportConfigService {
         if (request.getMapImageUrl() != null) {
             config.setMapImageUrl(request.getMapImageUrl().trim());
         }
-        if (request.getBankName() != null && !request.getBankName().isBlank()) {
-            config.setBankName(request.getBankName().trim());
-        }
-        if (request.getBankBin() != null && !request.getBankBin().isBlank()) {
-            config.setBankBin(request.getBankBin().trim());
-        }
-        if (request.getBankAccountNumber() != null && !request.getBankAccountNumber().isBlank()) {
-            config.setBankAccountNumber(request.getBankAccountNumber().trim());
-        }
-        if (request.getBankAccountHolder() != null && !request.getBankAccountHolder().isBlank()) {
-            config.setBankAccountHolder(request.getBankAccountHolder().trim());
+        config.setBankName(request.getBankName() != null ? request.getBankName().trim() : "");
+        config.setBankBin(request.getBankBin() != null ? request.getBankBin().trim() : "");
+        config.setBankAccountNumber(request.getBankAccountNumber() != null ? request.getBankAccountNumber().trim() : "");
+        config.setBankAccountHolder(request.getBankAccountHolder() != null ? request.getBankAccountHolder().trim() : "");
+        if (request.getWarrantyPolicy() != null) {
+            config.setWarrantyPolicy(request.getWarrantyPolicy().trim());
         }
         config.setUpdatedAt(LocalDateTime.now());
         config.setUpdatedBy(adminUserId);
@@ -74,6 +69,19 @@ public class PortalSupportConfigService {
         PortalSupportConfig saved = repository.save(config);
         log.info("Cập nhật kênh hỗ trợ khách hàng thành công bởi admin: {}", adminUserId);
         return mapToResponse(saved);
+    }
+
+    @Transactional
+    public String updateWarrantyPolicy(String warrantyPolicy, UUID adminUserId) {
+        PortalSupportConfig config = repository.findById(DEFAULT_CONFIG_ID)
+                .orElseGet(this::createDefaultConfig);
+        String cleaned = warrantyPolicy != null ? warrantyPolicy.trim() : "";
+        config.setWarrantyPolicy(cleaned);
+        config.setUpdatedAt(LocalDateTime.now());
+        config.setUpdatedBy(adminUserId);
+        repository.save(config);
+        log.info("Cập nhật chính sách bảo hành thành công bởi admin: {}", adminUserId);
+        return cleaned;
     }
 
     private PortalSupportConfig createDefaultConfig() {
@@ -89,10 +97,10 @@ public class PortalSupportConfigService {
                 .latitude(10.854611)
                 .longitude(106.703212)
                 .mapImageUrl("")
-                .bankName("MB Bank (Quân Đội)")
-                .bankBin("970422")
-                .bankAccountNumber("9964266771")
-                .bankAccountHolder("CONG TY TNHH KY THUAT CONG NGHE")
+                .bankName("")
+                .bankBin("")
+                .bankAccountNumber("")
+                .bankAccountHolder("")
                 .updatedAt(LocalDateTime.now())
                 .build();
         return repository.save(defaultConfig);
@@ -117,14 +125,10 @@ public class PortalSupportConfigService {
         }
         Double lat = entity.getLatitude() != null ? entity.getLatitude() : 10.854611;
         Double lng = entity.getLongitude() != null ? entity.getLongitude() : 106.703212;
-        String bankName = entity.getBankName() != null && !entity.getBankName().isBlank()
-                ? entity.getBankName() : "MB Bank (Quân Đội)";
-        String bankBin = entity.getBankBin() != null && !entity.getBankBin().isBlank()
-                ? entity.getBankBin() : "970422";
-        String bankAccountNumber = entity.getBankAccountNumber() != null && !entity.getBankAccountNumber().isBlank()
-                ? entity.getBankAccountNumber() : "9964266771";
-        String bankAccountHolder = entity.getBankAccountHolder() != null && !entity.getBankAccountHolder().isBlank()
-                ? entity.getBankAccountHolder() : "CONG TY TNHH KY THUAT CONG NGHE";
+        String bankName = entity.getBankName() != null ? entity.getBankName().trim() : "";
+        String bankBin = entity.getBankBin() != null ? entity.getBankBin().trim() : "";
+        String bankAccountNumber = entity.getBankAccountNumber() != null ? entity.getBankAccountNumber().trim() : "";
+        String bankAccountHolder = entity.getBankAccountHolder() != null ? entity.getBankAccountHolder().trim() : "";
 
         return PortalSupportConfigResponse.builder()
                 .hotlineNumber(phone)
@@ -141,6 +145,7 @@ public class PortalSupportConfigService {
                 .bankBin(bankBin)
                 .bankAccountNumber(bankAccountNumber)
                 .bankAccountHolder(bankAccountHolder)
+                .warrantyPolicy(entity.getWarrantyPolicy() != null ? entity.getWarrantyPolicy().trim() : "")
                 .updatedAt(entity.getUpdatedAt())
                 .build();
     }

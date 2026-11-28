@@ -12,7 +12,9 @@ import type {
   CustomerChangePasswordRequest,
   CustomerAccountProfileResponse,
   UpdateCustomerAccountProfileRequest,
+  CreateCustomerFeedbackPortalRequest,
 } from '../types/customer';
+import type { CustomerFeedback } from '../types/customerFeedback';
 
 /**
  * Tra cứu công khai đơn sửa chữa bằng mã đơn và 4 số cuối SĐT
@@ -345,6 +347,116 @@ export async function uploadCustomerAvatar(
       success: false,
       message: json?.message || 'Không thể tải lên ảnh đại diện',
       errors: json?.errors,
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+/**
+ * Khách hàng lấy lịch sử đánh giá & yêu cầu bảo hành đã gửi
+ */
+export async function getMyPortalFeedbacks(params?: {
+  page?: number;
+  size?: number;
+}): Promise<ApiResult<{ content: CustomerFeedback[]; totalElements: number }>> {
+  try {
+    const query = new URLSearchParams();
+    query.append('page', String(params?.page ?? 0));
+    query.append('size', String(params?.size ?? 30));
+    const res = await fetch(`/api/v1/customer/feedbacks?${query.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      const content = Array.isArray(json.data.content)
+        ? json.data.content.map((raw: any) => ({
+            id: raw.id || '',
+            orderCode: raw.orderCode || 'Ý kiến chung',
+            customerName: raw.customerName || 'Khách hàng',
+            customerPhone: raw.customerPhone || undefined,
+            customerCode: raw.customerCode || undefined,
+            deviceModel: raw.deviceModel || undefined,
+            rating: typeof raw.rating === 'number' ? raw.rating : 5,
+            type: raw.type || 'SERVICE_QUALITY',
+            typeName: raw.typeName || 'Đánh giá chất lượng',
+            tags: Array.isArray(raw.tags) ? raw.tags : [],
+            content: raw.content || '',
+            images: Array.isArray(raw.images) ? raw.images : [],
+            status: raw.status || 'PENDING',
+            statusName: raw.statusName || 'Chờ tiếp nhận',
+            createdAt: raw.createdAt || '',
+            reply: raw.reply || null,
+            replyAt: raw.replyAt || null,
+            repliedBy: raw.repliedBy || null,
+            isUrgent: raw.isUrgent === true || raw.urgent === true,
+          }))
+        : [];
+      return {
+        success: true,
+        data: { content, totalElements: json.data.totalElements ?? content.length },
+        statusCode: res.status,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể tải lịch sử phản hồi',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+/**
+ * Khách hàng gửi đánh giá dịch vụ hoặc yêu cầu bảo hành
+ */
+export async function createPortalFeedback(
+  req: CreateCustomerFeedbackPortalRequest
+): Promise<ApiResult<CustomerFeedback>> {
+  try {
+    const res = await fetch('/api/v1/customer/feedbacks', {
+      method: 'POST',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể gửi phản hồi',
+      errors: json?.errors,
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+/**
+ * Khách hàng tải ảnh minh họa cho phản hồi / bảo hành
+ */
+export async function uploadPortalFeedbackImage(
+  file: File
+): Promise<ApiResult<{ imageUrl: string }>> {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/v1/customer/feedbacks/upload-image', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: formData,
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data?.imageUrl) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể tải ảnh đính kèm',
       statusCode: res.status,
     };
   } catch (err: any) {

@@ -462,6 +462,8 @@ class BackendDataProvider extends ChangeNotifier {
       '/api/attendance/field-work/$id/review',
       body: {'approve': approve, 'version': version},
     );
+    fieldWorkRevision++;
+    notifyListeners();
   }
 
   Future<void> approveUser(User user) async {

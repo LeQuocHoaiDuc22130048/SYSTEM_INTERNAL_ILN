@@ -5,8 +5,16 @@ import com.suachuabientan.system_internal.common.exception.ResourceNotFoundExcep
 import com.suachuabientan.system_internal.modules.customer.dto.*;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
+import com.suachuabientan.system_internal.modules.customer.entity.RepairOrderConfirmation;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
+import com.suachuabientan.system_internal.modules.customer.repository.RepairOrderConfirmationRepository;
+import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
+import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
+import com.suachuabientan.system_internal.modules.quotation.entity.RepairQuotationItem;
+import com.suachuabientan.system_internal.modules.quotation.enums.QuotationItemDecision;
+import com.suachuabientan.system_internal.modules.quotation.enums.QuotationStatus;
+import com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationItemRepository;
 import com.suachuabientan.system_internal.modules.repair.dto.request.PublishCustomerMediaRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.request.PublishCustomerUpdateRequest;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
@@ -59,6 +67,35 @@ public class CustomerPortalService {
     private final AuthService authService;
     private final UserRepository userRepository;
     private final RepairMediaStorageService repairMediaStorageService;
+
+    private NotificationService notificationService;
+    private RepairOrderConfirmationRepository confirmationRepository;
+    private RepairQuotationItemRepository quotationItemRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConfirmationRepository(RepairOrderConfirmationRepository confirmationRepository) {
+        this.confirmationRepository = confirmationRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setQuotationItemRepository(RepairQuotationItemRepository quotationItemRepository) {
+        this.quotationItemRepository = quotationItemRepository;
+    }
+
+    @Transactional
+    public String uploadFeedbackImage(UUID userId, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Tệp ảnh tải lên không được để trống", 400);
+        }
+        getCurrentCustomerId(userId);
+        RepairMediaStorageService.StoredMedia stored = repairMediaStorageService.store(file, RepairMediaType.IMAGE);
+        return stored.publicUrl();
+    }
 
     @Transactional(readOnly = true)
     public CustomerAccountProfileResponse getAccountProfile(UUID userId) {
@@ -163,8 +200,10 @@ public class CustomerPortalService {
     public Page<CustomerOrderResponse> getMyOrders(UUID userId, String keyword, RepairStatus status, Pageable pageable) {
         UUID customerId = getCurrentCustomerId(userId);
         String statusStr = status != null ? status.name() : null;
-        return repairOrderRepository.searchOrders(keyword, statusStr, null, null, customerId.toString(), false, pageable)
-                .map(this::toOrderSummary);
+        Page<RepairOrder> page = repairOrderRepository.searchOrders(keyword, statusStr, null, null, customerId.toString(), false, pageable);
+        List<UUID> orderIds = page.getContent().stream().map(RepairOrder::getId).toList();
+        Map<UUID, OrderConfirmationMeta> metaMap = resolveConfirmationMetaBatch(orderIds);
+        return page.map(order -> toOrderSummary(order, metaMap.get(order.getId())));
     }
 
     @Transactional(readOnly = true)
@@ -237,6 +276,12 @@ public class CustomerPortalService {
                 .build();
 
         RepairCustomerUpdate saved = repairCustomerUpdateRepository.save(update);
+        notifyCustomerAccountsForOrder(
+                order,
+                NotificationType.CUSTOMER_ORDER_UPDATED,
+                "Cập nhật tiến độ đơn " + order.getOrderCode(),
+                request.title().strip() + ": " + (message.length() > 140 ? message.substring(0, 140) + "…" : message)
+        );
         return toUpdateResponse(saved);
     }
 
@@ -272,6 +317,16 @@ public class CustomerPortalService {
 
         media.setCaption(request.caption() != null ? request.caption().strip() : image.getCaption());
         RepairCustomerMedia saved = repairCustomerMediaRepository.save(media);
+
+        String captionPreview = saved.getCaption() != null && !saved.getCaption().isBlank()
+                ? saved.getCaption()
+                : "Kỹ thuật viên vừa đăng hình ảnh kiểm tra / nghiệm thu thiết bị.";
+        notifyCustomerAccountsForOrder(
+                order,
+                NotificationType.CUSTOMER_MEDIA_PUBLISHED,
+                "Hình ảnh mới cho đơn " + order.getOrderCode(),
+                captionPreview
+        );
 
         return new CustomerMediaResponse(
                 saved.getId(),
@@ -429,6 +484,7 @@ public class CustomerPortalService {
             assignedTech = resolveUser(order.getAssignees().iterator().next());
         }
         UserEntity receiver = resolveUser(order.getReceivedBy());
+        OrderConfirmationMeta meta = resolveConfirmationMetaBatch(List.of(order.getId())).get(order.getId());
 
         return new CustomerOrderDetailResponse(
                 order.getId(),
@@ -453,11 +509,14 @@ public class CustomerPortalService {
                 receiver != null ? receiver.getFullName() : null,
                 devices,
                 updates,
-                media
+                media,
+                meta != null ? meta.confirmationStatus() : null,
+                meta != null ? meta.quotationId() : null,
+                meta != null ? meta.quoteCode() : null
         );
     }
 
-    private CustomerOrderResponse toOrderSummary(RepairOrder order) {
+    private CustomerOrderResponse toOrderSummary(RepairOrder order, OrderConfirmationMeta meta) {
         List<RepairDevice> devices = repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(order.getId());
         String deviceName = order.getDeviceName();
         String deviceType = order.getDeviceType();
@@ -502,8 +561,88 @@ public class CustomerPortalService {
                 order.getCompletedAt(),
                 order.getDeliveredAt(),
                 count,
-                count
+                count,
+                meta != null ? meta.confirmationStatus() : null,
+                meta != null ? meta.quotationId() : null,
+                meta != null ? meta.quoteCode() : null
         );
+    }
+
+    private record OrderConfirmationMeta(String confirmationStatus, UUID quotationId, String quoteCode) {}
+
+    private Map<UUID, OrderConfirmationMeta> resolveConfirmationMetaBatch(List<UUID> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> legacyConfirmMap = new java.util.HashMap<>();
+        if (confirmationRepository != null) {
+            for (RepairOrderConfirmation c : confirmationRepository.findByOrderIdInAndIsDeletedFalse(orderIds)) {
+                if (c.getConfirmationStatus() != null) {
+                    legacyConfirmMap.put(c.getOrderId(), c.getConfirmationStatus());
+                }
+            }
+        }
+
+        Map<UUID, RepairQuotationItem> latestQuotationItemMap = new java.util.HashMap<>();
+        if (quotationItemRepository != null) {
+            for (RepairQuotationItem item : quotationItemRepository.findByRepairOrderIdInWithQuotation(orderIds)) {
+                QuotationStatus qStatus = item.getQuotation() != null ? item.getQuotation().getStatus() : null;
+                if (qStatus != null && qStatus != QuotationStatus.DRAFT && qStatus != QuotationStatus.CANCELLED) {
+                    latestQuotationItemMap.putIfAbsent(item.getRepairOrderId(), item);
+                }
+            }
+        }
+
+        Map<UUID, OrderConfirmationMeta> result = new java.util.HashMap<>();
+        for (UUID oid : orderIds) {
+            RepairQuotationItem qItem = latestQuotationItemMap.get(oid);
+            String legacyStatus = legacyConfirmMap.get(oid);
+            if (qItem != null) {
+                String derivedStatus;
+                if ("PAYMENT_SUBMITTED".equalsIgnoreCase(legacyStatus)) {
+                    derivedStatus = "PAYMENT_SUBMITTED";
+                } else if (qItem.getDecision() == QuotationItemDecision.APPROVED) {
+                    derivedStatus = "APPROVED";
+                } else if (qItem.getDecision() == QuotationItemDecision.REJECTED) {
+                    derivedStatus = "REJECTED";
+                } else {
+                    derivedStatus = "PENDING_CUSTOMER";
+                }
+                result.put(oid, new OrderConfirmationMeta(
+                        derivedStatus,
+                        qItem.getQuotation().getId(),
+                        qItem.getQuotation().getQuoteCode()
+                ));
+            } else if (legacyStatus != null) {
+                result.put(oid, new OrderConfirmationMeta(legacyStatus, null, null));
+            }
+        }
+        return result;
+    }
+
+    private void notifyCustomerAccountsForOrder(RepairOrder order, NotificationType type, String title, String body) {
+        if (notificationService == null || order.getCustomerId() == null) {
+            return;
+        }
+        try {
+            List<CustomerAccount> accounts = customerAccountRepository
+                    .findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(order.getCustomerId());
+            for (CustomerAccount acc : accounts) {
+                if (acc.isActive()) {
+                    notificationService.sendToUser(
+                            acc.getUserId(),
+                            type,
+                            title,
+                            body,
+                            "REPAIR_ORDER",
+                            order.getId().toString(),
+                            true
+                    );
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể gửi thông báo tiến độ đơn {} cho khách hàng: {}", order.getOrderCode(), ex.getMessage());
+        }
     }
 
     private UserEntity resolveUser(UUID userId) {

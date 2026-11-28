@@ -237,4 +237,57 @@ void main() {
     expect(find.text('QT-20261113-001'), findsOneWidget);
     expect(find.text('Thanh toán sau / Đóng'), findsOneWidget);
   });
+
+  testWidgets('CustomerQuotationSheet hides VietQR and bank card when bank details are left blank',
+      (tester) async {
+    final auth = AuthProvider(apiClient: ApiClient(baseUrl: 'https://test.api'));
+    final base = _buildSampleQuotation(itemCount: 1);
+    final approvedBlankBank = RepairQuotationModel(
+      id: base.id,
+      quoteCode: base.quoteCode,
+      customerId: base.customerId,
+      customerName: base.customerName,
+      status: 'APPROVED',
+      statusLabel: 'Đã duyệt',
+      totalEstimatedAmount: 3200000,
+      totalApprovedAmount: 3200000,
+      createdAt: base.createdAt,
+      itemCount: 1,
+      approvedItemCount: 1,
+      rejectedItemCount: 0,
+      pendingItemCount: 0,
+      bankInfo: const QuotationBankInfoModel(
+        bankName: '',
+        bankBin: '',
+        bankAccountNumber: '',
+        bankAccountHolder: '',
+        transferContent: 'QT-20261113-001',
+        transferAmount: 3200000,
+        vietQrPayload: '',
+      ),
+      items: base.items,
+      paymentProofs: const [],
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthProvider>.value(
+        value: auth,
+        child: MaterialApp(
+          home: Scaffold(
+            body: CustomerQuotationSheet(
+              quotation: approvedBlankBank,
+              hotlineNumber: '0964 266 771',
+              onUpdated: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('MB Bank (Quân Đội)'), findsNothing);
+    expect(find.text('9964266771'), findsNothing);
+    expect(find.text('TẢI LÊN CHỨNG TỪ CHUYỂN KHOẢN (TÙY CHỌN)'), findsOneWidget);
+    expect(find.text('Thanh toán sau / Đóng'), findsOneWidget);
+  });
 }

@@ -64,6 +64,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(decision, {'approve': true, 'version': 3});
     expect(find.text('ABC'), findsNothing);
+    expect(find.text('Đã chấp nhận yêu cầu đi công trình'), findsOneWidget);
+    expect(find.textContaining('setState() callback argument returned a Future'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

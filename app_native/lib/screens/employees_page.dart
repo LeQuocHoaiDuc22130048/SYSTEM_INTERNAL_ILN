@@ -824,7 +824,9 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
-                          children: UserRole.values.map((role) {
+                          children: UserRole.values
+                              .where((role) => role != UserRole.customer)
+                              .map((role) {
                             final isSelected = _selectedRole == role;
                             return ChoiceChip(
                               label: Text(_getRoleLabel(role)),
@@ -1275,16 +1277,22 @@ class _EditEmployeeSheetState extends State<_EditEmployeeSheet> {
             ),
           ),
           dropdownColor: isDark ? AppColors.surfaceDark : Colors.white,
-          items: UserRole.values.map((role) {
-            return DropdownMenuItem(value: role, child: Text(role.label));
-          }).toList(),
-          onChanged: (val) {
-            if (val != null) {
-              setState(() {
-                _selectedRole = val;
-              });
-            }
-          },
+          items: (_selectedRole == UserRole.customer
+                  ? [UserRole.customer]
+                  : UserRole.values.where((role) => role != UserRole.customer))
+              .map((role) {
+                return DropdownMenuItem(value: role, child: Text(role.label));
+              })
+              .toList(),
+          onChanged: _selectedRole == UserRole.customer
+              ? null
+              : (val) {
+                  if (val != null) {
+                    setState(() {
+                      _selectedRole = val;
+                    });
+                  }
+                },
         ),
       ],
     );

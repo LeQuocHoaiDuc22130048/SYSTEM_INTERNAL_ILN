@@ -40,10 +40,10 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
   );
   const [latitude, setLatitude] = useState<string>('10.854611');
   const [longitude, setLongitude] = useState<string>('106.703212');
-  const [bankName, setBankName] = useState<string>('MB Bank (Quân Đội)');
-  const [bankBin, setBankBin] = useState<string>('970422');
-  const [bankAccountNumber, setBankAccountNumber] = useState<string>('9964266771');
-  const [bankAccountHolder, setBankAccountHolder] = useState<string>('CONG TY TNHH KY THUAT CONG NGHE');
+  const [bankName, setBankName] = useState<string>('');
+  const [bankBin, setBankBin] = useState<string>('');
+  const [bankAccountNumber, setBankAccountNumber] = useState<string>('');
+  const [bankAccountHolder, setBankAccountHolder] = useState<string>('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -61,10 +61,10 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
           setMapUrl(cfg.mapUrl || '');
           setLatitude(cfg.latitude !== undefined && cfg.latitude !== null ? String(cfg.latitude) : '10.854611');
           setLongitude(cfg.longitude !== undefined && cfg.longitude !== null ? String(cfg.longitude) : '106.703212');
-          setBankName(cfg.bankName || 'MB Bank (Quân Đội)');
-          setBankBin(cfg.bankBin || '970422');
-          setBankAccountNumber(cfg.bankAccountNumber || '9964266771');
-          setBankAccountHolder(cfg.bankAccountHolder || 'CONG TY TNHH KY THUAT CONG NGHE');
+          setBankName(cfg.bankName ?? '');
+          setBankBin(cfg.bankBin ?? '');
+          setBankAccountNumber(cfg.bankAccountNumber ?? '');
+          setBankAccountHolder(cfg.bankAccountHolder ?? '');
         }
       })
       .catch((err) => {
@@ -114,10 +114,10 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
         mapUrl: mapUrl.trim(),
         latitude: parsedLat,
         longitude: parsedLng,
-        bankName: bankName.trim() || undefined,
-        bankBin: bankBin.trim() || undefined,
-        bankAccountNumber: bankAccountNumber.trim() || undefined,
-        bankAccountHolder: bankAccountHolder.trim() || undefined,
+        bankName: bankName.trim(),
+        bankBin: bankBin.trim(),
+        bankAccountNumber: bankAccountNumber.trim(),
+        bankAccountHolder: bankAccountHolder.trim(),
       });
       showToast('Cập nhật kênh hỗ trợ Cổng Khách Hàng thành công!');
       onClose();
@@ -330,14 +330,14 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
               </div>
 
               <div className="config-section-title" style={{ marginTop: 14 }}>
-                <span>Tài Khoản Ngân Hàng & VietQR (Báo giá)</span>
+                <span>Tài Khoản Ngân Hàng &amp; VietQR (Báo giá — Không bắt buộc)</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
                 <div className="form-group">
                   <label>Tên ngân hàng</label>
                   <input
                     type="text"
-                    placeholder="MB Bank (Quân Đội)"
+                    placeholder="VD: MB Bank (Quân Đội)"
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
                   />
@@ -346,7 +346,7 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
                   <label>Mã BIN VietQR</label>
                   <input
                     type="text"
-                    placeholder="970422"
+                    placeholder="VD: 970422"
                     value={bankBin}
                     onChange={(e) => setBankBin(e.target.value)}
                   />
@@ -357,7 +357,7 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
                   <label>Số tài khoản</label>
                   <input
                     type="text"
-                    placeholder="9964266771"
+                    placeholder="VD: 9964266771"
                     value={bankAccountNumber}
                     onChange={(e) => setBankAccountNumber(e.target.value)}
                   />
@@ -366,12 +366,15 @@ export const PortalSupportConfigModal: React.FC<PortalSupportConfigModalProps> =
                   <label>Chủ tài khoản</label>
                   <input
                     type="text"
-                    placeholder="CONG TY TNHH KY THUAT CONG NGHE"
+                    placeholder="VD: CONG TY TNHH KY THUAT CONG NGHE"
                     value={bankAccountHolder}
                     onChange={(e) => setBankAccountHolder(e.target.value)}
                   />
                 </div>
               </div>
+              <span className="field-hint" style={{ display: 'block', marginTop: 6 }}>
+                Có thể để trống nếu chưa hiển thị thông tin tài khoản &amp; mã VietQR trên báo giá khách hàng.
+              </span>
             </div>
 
             <div className="portal-config-modal-footer">

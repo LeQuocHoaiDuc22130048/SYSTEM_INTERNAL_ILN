@@ -70,10 +70,10 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
   List<String> _diagnosisTags = const [];
   List<_QuoteLineItem> _quoteItems = const [];
 
-  String _bankName = 'MB Bank (Quân Đội)';
-  String _bankCode = 'MB';
-  String _accountNumber = '9964266771';
-  String _accountHolder = 'CONG TY TNHH KY THUAT CONG NGHE';
+  String _bankName = '';
+  String _bankCode = '';
+  String _accountNumber = '';
+  String _accountHolder = '';
   String _transferContent = '';
 
   String? _uploadedProofFileName;
@@ -166,16 +166,16 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
             .where((item) => item.label.isNotEmpty)
             .toList();
       }
-      if ((data['bankName'] ?? '').toString().trim().isNotEmpty) {
+      if (data['bankName'] != null) {
         _bankName = data['bankName'].toString().trim();
       }
-      if ((data['bankCode'] ?? '').toString().trim().isNotEmpty) {
+      if (data['bankCode'] != null) {
         _bankCode = data['bankCode'].toString().trim();
       }
-      if ((data['accountNumber'] ?? '').toString().trim().isNotEmpty) {
+      if (data['accountNumber'] != null) {
         _accountNumber = data['accountNumber'].toString().trim();
       }
-      if ((data['accountHolder'] ?? '').toString().trim().isNotEmpty) {
+      if (data['accountHolder'] != null) {
         _accountHolder = data['accountHolder'].toString().trim();
       }
       if ((data['transferContent'] ?? '').toString().trim().isNotEmpty) {
@@ -220,7 +220,16 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
 
   int get _totalAmount => _baseAmount + _warrantyExtraFee;
 
+  bool get _hasBankInfo =>
+      _accountNumber.trim().isNotEmpty ||
+      _bankName.trim().isNotEmpty ||
+      _accountHolder.trim().isNotEmpty;
+
+  bool get _canRenderQr =>
+      _bankCode.trim().isNotEmpty && _accountNumber.trim().isNotEmpty;
+
   String get _vietQrPayload {
+    if (!_canRenderQr) return '';
     final memo = _transferContent.isNotEmpty ? _transferContent : _orderCode;
     return 'VIETQR|$_bankCode|$_accountNumber|$_totalAmount|$memo';
   }
@@ -441,6 +450,10 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
   Future<void> _handleSubmitPaymentProof() async {
     if (_submitting) return;
     if (_selectedProof == null) {
+      if (!_hasBankInfo) {
+        Navigator.of(context).pop(true);
+        return;
+      }
       setState(() {
         _errorMessage = 'Vui lòng tải lên ảnh chứng từ / ủy nhiệm chi trước khi gửi.';
       });
@@ -1146,6 +1159,9 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
   }
 
   Widget _buildCollapsiblePaymentCard() {
+    if (!_hasBankInfo) {
+      return const SizedBox.shrink();
+    }
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1213,57 +1229,65 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
                     bankDetails: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Ngân hàng:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
-                        Text(
-                          _bankName,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text('Số tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
-                        Text(
-                          _accountNumber,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: _navyPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text('Chủ tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
-                        Text(
-                          _accountHolder,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text('Nội dung chuyển:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
-                        const SizedBox(height: 2),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFBEB),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFFDE68A)),
-                          ),
-                          child: Text(
-                            _transferContent,
+                        if (_bankName.isNotEmpty) ...[
+                          const Text('Ngân hàng:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                          Text(
+                            _bankName,
                             style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF78350F),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF1E293B),
                             ),
                           ),
-                        ),
+                          const SizedBox(height: 6),
+                        ],
+                        if (_accountNumber.isNotEmpty) ...[
+                          const Text('Số tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                          Text(
+                            _accountNumber,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: _navyPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        if (_accountHolder.isNotEmpty) ...[
+                          const Text('Chủ tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                          Text(
+                            _accountHolder,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        if (_transferContent.isNotEmpty) ...[
+                          const Text('Nội dung chuyển:', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                          const SizedBox(height: 2),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFFFDE68A)),
+                            ),
+                            child: Text(
+                              _transferContent,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF78350F),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1417,8 +1441,10 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
           ),
         ),
         const SizedBox(height: 14),
-        _buildStepTwoBankCard(),
-        const SizedBox(height: 14),
+        if (_hasBankInfo) ...[
+          _buildStepTwoBankCard(),
+          const SizedBox(height: 14),
+        ],
         _buildUploadProofCard(),
         const SizedBox(height: 12),
         const Padding(
@@ -1503,83 +1529,89 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
             bankDetails: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Ngân hàng:', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        _bankName,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Flexible(
-                      child: Text('Số tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    ),
-                    const SizedBox(width: 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _accountNumber,
+                if (_bankName.isNotEmpty) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Ngân hàng:', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _bankName,
+                          textAlign: TextAlign.right,
                           style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: _navyPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1E293B),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          key: const ValueKey('copy_account_number_btn'),
-                          onTap: () => _copyText(_accountNumber, 'số tài khoản'),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Icon(LucideIcons.copy, size: 13, color: Color(0xFF475569)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Chủ tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _accountHolder,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF1E293B),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                if (_accountNumber.isNotEmpty) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Flexible(
+                        child: Text('Số tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      ),
+                      const SizedBox(width: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _accountNumber,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: _navyPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            key: const ValueKey('copy_account_number_btn'),
+                            onTap: () => _copyText(_accountNumber, 'số tài khoản'),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(LucideIcons.copy, size: 13, color: Color(0xFF475569)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                if (_accountHolder.isNotEmpty) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Chủ tài khoản:', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _accountHolder,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1E293B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1698,11 +1730,11 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
               ),
               const SizedBox(width: 6),
               const Text(
-                '* Bắt buộc',
+                'Tùy chọn (có thể gửi sau)',
                 style: TextStyle(
                   fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFFE11D48),
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF64748B),
                 ),
               ),
             ],
@@ -1878,6 +1910,9 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
     required String qrLabel,
     required Widget bankDetails,
   }) {
+    if (!_canRenderQr) {
+      return bankDetails;
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 400) {
@@ -2059,7 +2094,11 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
                           )
                         : const Icon(LucideIcons.check, size: 17),
                     label: Text(
-                      isPaymentStep ? 'Gửi chứng từ xác nhận' : 'Đồng ý & Bắt đầu sửa',
+                      isPaymentStep
+                          ? (!_hasBankInfo && _selectedProof == null
+                              ? 'Hoàn tất xác nhận'
+                              : 'Gửi chứng từ xác nhận')
+                          : 'Đồng ý & Bắt đầu sửa',
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2069,6 +2108,25 @@ class _OrderConfirmationSheetState extends State<OrderConfirmationSheet> {
               ),
             ],
           ),
+          if (isPaymentStep && _hasBankInfo) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              height: 36,
+              child: TextButton(
+                key: const ValueKey('skip_payment_proof_btn'),
+                onPressed: _submitting ? null : () => Navigator.of(context).pop(true),
+                child: const Text(
+                  'Thanh toán sau / Để trống chứng từ',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF475569),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           InkWell(
             onTap: () => widget.onMakeCall(widget.hotlineNumber),

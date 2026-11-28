@@ -28,11 +28,11 @@ public class RepairQuotationController {
 
     private final RepairQuotationService quotationService;
 
-    @Operation(summary = "Lấy các đơn sửa chữa của cùng khách hàng có thể gộp vào báo giá")
+    @Operation(summary = "Lấy các đơn sửa chữa đã kiểm tra / chờ báo giá (tất cả hoặc theo khách hàng)")
     @GetMapping("/pending-orders")
     @PreAuthorize("hasAuthority('REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<PendingQuotationOrderResponse>>> getPendingOrdersForCustomer(
-            @RequestParam UUID customerId) {
+            @RequestParam(required = false) UUID customerId) {
         return ResponseEntity.ok(ApiResponse.success(quotationService.getPendingOrdersForCustomer(customerId)));
     }
 
@@ -70,6 +70,18 @@ public class RepairQuotationController {
     @PreAuthorize("hasAuthority('REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<QuotationResponse>> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success(quotationService.getQuotationById(id)));
+    }
+
+    @Operation(summary = "Cập nhật nội dung, lỗi chẩn đoán và điều chỉnh giá báo giá")
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('REPAIR_QUOTATION_MANAGE', 'REPAIR_CUSTOMER_PUBLISH', 'REPAIR_UPDATE') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<QuotationResponse>> updateQuotation(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateQuotationRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                quotationService.updateQuotation(id, request, userDetails.getUserId()),
+                "Đã cập nhật báo giá thành công"));
     }
 
     @Operation(summary = "Gửi báo giá nháp cho khách hàng")

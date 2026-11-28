@@ -390,6 +390,7 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
         customerId={selectedOrder.customerId}
         customerName={selectedOrder.customerName}
         orderStatus={selectedOrder.status}
+        orderDescription={selectedOrder.description}
         canManage={
           canAction('REPAIR_QUOTATION_MANAGE') ||
           canAction('REPAIR_CUSTOMER_PUBLISH') ||

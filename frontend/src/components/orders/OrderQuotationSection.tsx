@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   XCircle,
   ExternalLink,
+  Edit2,
 } from 'lucide-react';
 import type { QuotationResponse } from '../../types/quotation';
 import {
@@ -26,6 +27,7 @@ interface OrderQuotationSectionProps {
   customerId?: string | null;
   customerName?: string | null;
   orderStatus: string;
+  orderDescription?: string | null;
   canManage: boolean;
   onRefreshOrder?: () => void;
   showToast?: (msg: string) => void;
@@ -39,6 +41,7 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
   customerId,
   customerName,
   orderStatus,
+  orderDescription,
   canManage,
   onRefreshOrder,
   showToast,
@@ -46,6 +49,7 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
   const [quotations, setQuotations] = useState<QuotationResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editingQuote, setEditingQuote] = useState<QuotationResponse | null>(null);
 
   const fetchQuotations = useCallback(async () => {
     if (!orderId) return;
@@ -121,7 +125,10 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
           <button
             type="button"
             className="quotation-create-btn"
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => {
+              setEditingQuote(null);
+              setIsCreateOpen(true);
+            }}
           >
             <Plus size={14} />
             Tạo báo giá
@@ -175,18 +182,18 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
                       Chi phí: {formatVnd(item.baseCost)}
+                      {(item.discountAmount ?? 0) > 0 ? ` (Đã giảm ${formatVnd(item.discountAmount!)})` : ''}
                       {item.selectedWarrantyLabel ? ` • ${item.selectedWarrantyLabel}` : ''}
                       {item.rejectReason ? ` • Lý do: ${item.rejectReason}` : ''}
                     </div>
                   </div>
                   <span
-                    className={`quotation-status-pill ${
-                      item.decision === 'APPROVED'
+                    className={`quotation-status-pill ${item.decision === 'APPROVED'
                         ? 'approved'
                         : item.decision === 'REJECTED'
-                        ? 'rejected'
-                        : 'sent'
-                    }`}
+                          ? 'rejected'
+                          : 'sent'
+                      }`}
                   >
                     {item.decisionLabel}
                   </span>
@@ -194,8 +201,19 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
               ))}
             </div>
 
-            {canManage && (quote.status === 'DRAFT' || quote.status === 'SENT') && (
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            {canManage && quote.status !== 'CANCELLED' && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="quotation-btn-sm"
+                  onClick={() => {
+                    setEditingQuote(quote);
+                    setIsCreateOpen(true);
+                  }}
+                >
+                  <Edit2 size={12} style={{ display: 'inline', marginRight: 4 }} />
+                  Chỉnh sửa giá
+                </button>
                 {quote.status === 'DRAFT' && (
                   <button
                     type="button"
@@ -206,13 +224,15 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
                     Gửi khách hàng
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="quotation-btn-sm danger"
-                  onClick={() => handleCancelQuote(quote.id)}
-                >
-                  Hủy báo giá
-                </button>
+                {(quote.status === 'DRAFT' || quote.status === 'SENT') && (
+                  <button
+                    type="button"
+                    className="quotation-btn-sm danger"
+                    onClick={() => handleCancelQuote(quote.id)}
+                  >
+                    Hủy báo giá
+                  </button>
+                )}
               </div>
             )}
 
@@ -236,13 +256,12 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
                         <strong>{formatVnd(proof.amount)}</strong> · ND: <code>{proof.transferContent}</code>
                       </span>
                       <span
-                        className={`quotation-status-pill ${
-                          proof.status === 'VERIFIED'
+                        className={`quotation-status-pill ${proof.status === 'VERIFIED'
                             ? 'approved'
                             : proof.status === 'REJECTED'
-                            ? 'rejected'
-                            : 'sent'
-                        }`}
+                              ? 'rejected'
+                              : 'sent'
+                          }`}
                       >
                         {proof.statusLabel}
                       </span>
@@ -293,17 +312,28 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
 
       <CreateQuotationModal
         isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
+        onClose={() => {
+          setIsCreateOpen(false);
+          setEditingQuote(null);
+        }}
         initialCustomerId={customerId}
         initialCustomerName={customerName}
-        pinnedOrder={{ id: orderId, orderCode, deviceName, serialNumber }}
-        onCreated={(created, sentNow) => {
+        pinnedOrder={
+          editingQuote
+            ? undefined
+            : { id: orderId, orderCode, deviceName, serialNumber, description: orderDescription }
+        }
+        editingQuotation={editingQuote}
+        onCreated={(saved, sentNow) => {
           showToast?.(
-            sentNow
-              ? `Đã tạo và gửi báo giá ${created.quoteCode} (${created.itemCount} máy) cho khách hàng`
-              : `Đã lưu nháp báo giá ${created.quoteCode}`
+            editingQuote
+              ? `Đã cập nhật báo giá ${saved.quoteCode}`
+              : sentNow
+                ? `Đã tạo và gửi báo giá ${saved.quoteCode} (${saved.itemCount} máy) cho khách hàng`
+                : `Đã lưu nháp báo giá ${saved.quoteCode}`
           );
           setIsCreateOpen(false);
+          setEditingQuote(null);
           fetchQuotations();
           onRefreshOrder?.();
         }}

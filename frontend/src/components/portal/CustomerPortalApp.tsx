@@ -52,7 +52,9 @@ import {
 } from '../../utils/portalApi';
 import { getMyCustomerQuotations } from '../../utils/quotationApi';
 import { getPortalSupportConfig } from '../../utils/portalConfigApi';
+import { NotificationBell, type SystemNotification } from '../NotificationBell';
 import { CustomerQuotationModal } from './CustomerQuotationModal';
+import { CustomerFeedbackPortalTab } from './CustomerFeedbackPortalTab';
 import './CustomerPortalApp.css';
 
 interface CustomerPortalAppProps {
@@ -68,8 +70,10 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 }) => {
   const isAuth = !!currentUser && currentUser.role === 'CUSTOMER';
 
-  // Navigation tab: 'orders' | 'track'
-  const [activeTab, setActiveTab] = useState<'orders' | 'track'>(isAuth ? 'orders' : 'track');
+  // Navigation tab: 'orders' | 'feedbacks' | 'track'
+  const [activeTab, setActiveTab] = useState<'orders' | 'feedbacks' | 'track'>(isAuth ? 'orders' : 'track');
+  const [feedbackInitialOrderCode, setFeedbackInitialOrderCode] = useState<string | null>(null);
+  const [feedbackInitialMode, setFeedbackInitialMode] = useState<'CREATE' | 'HISTORY'>('CREATE');
 
   // Customer Profile (when logged in)
   const [customerProfile, setCustomerProfile] = useState<Customer | null>(null);
@@ -244,6 +248,59 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       }
     },
     [fetchOrders, selectedOrder, isAuth]
+  );
+
+  const handlePortalNotificationClick = useCallback(
+    async (item: SystemNotification) => {
+      if (
+        item.refType === 'CUSTOMER_FEEDBACK' ||
+        item.type.startsWith('CUSTOMER_FEEDBACK_')
+      ) {
+        setSelectedOrder(null);
+        setFeedbackInitialOrderCode(null);
+        setFeedbackInitialMode('HISTORY');
+        setActiveTab('feedbacks');
+        return;
+      }
+
+      if (
+        item.refType === 'REPAIR_QUOTATION' ||
+        item.type.startsWith('QUOTATION_') ||
+        item.type.startsWith('PAYMENT_PROOF_')
+      ) {
+        let matched = quotations.find((q) => q.id === item.refId);
+        if (!matched) {
+          const refreshed = await getMyCustomerQuotations({ size: 50 });
+          if (refreshed.success && refreshed.data) {
+            const list = refreshed.data.content || [];
+            setQuotations(list);
+            matched = list.find((q) => q.id === item.refId);
+          }
+        }
+        if (matched) {
+          setActiveQuotationModal({ quotation: matched });
+        } else {
+          setSelectedOrder(null);
+          setActiveTab('orders');
+        }
+        return;
+      }
+
+      if (item.refType === 'REPAIR_ORDER' && item.refId) {
+        setDetailLoading(true);
+        const detailRes = await getMyCustomerOrderDetail(item.refId);
+        setDetailLoading(false);
+        if (detailRes.success && detailRes.data) {
+          setSelectedOrder(detailRes.data);
+          setActiveTab('orders');
+          return;
+        }
+      }
+
+      setSelectedOrder(null);
+      setActiveTab('orders');
+    },
+    [quotations]
   );
 
   // Handle Quick Track Submit
@@ -833,6 +890,10 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
           <div className="portal-nav-actions">
             {isAuth ? (
               <>
+                <NotificationBell
+                  currentUser={currentUser}
+                  onPortalNotificationSelect={(item) => void handlePortalNotificationClick(item)}
+                />
                 {/* USER PROFILE DROPDOWN */}
                 <div className="portal-user-dropdown-wrapper" ref={userMenuRef}>
                   <button
@@ -926,6 +987,21 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                         <span>Đơn hàng của tôi</span>
                       </button>
 
+                      <button
+                        type="button"
+                        className="portal-user-menu-item"
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          setFeedbackInitialOrderCode(null);
+                          setFeedbackInitialMode('CREATE');
+                          setActiveTab('feedbacks');
+                          setSelectedOrder(null);
+                        }}
+                      >
+                        <MessageSquare size={15} />
+                        <span>Đánh giá & Bảo hành</span>
+                      </button>
+
                       <div className="portal-user-menu-divider" />
 
                       <button
@@ -995,6 +1071,19 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             </button>
             <button
               type="button"
+              className={`portal-nav-btn ${activeTab === 'feedbacks' ? 'active' : ''}`}
+              onClick={() => {
+                setFeedbackInitialOrderCode(null);
+                setFeedbackInitialMode('CREATE');
+                setActiveTab('feedbacks');
+                setSelectedOrder(null);
+              }}
+            >
+              <MessageSquare size={16} />
+              Đánh giá & Bảo hành
+            </button>
+            <button
+              type="button"
               className={`portal-nav-btn ${activeTab === 'track' ? 'active' : ''}`}
               onClick={() => {
                 setActiveTab('track');
@@ -1049,30 +1138,47 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                     </div>
                   )}
                 </div>
-                {isAuth && (() => {
-                  const matchedQuotation = findQuotationForOrder(selectedOrder.id);
-                  if (!matchedQuotation) return null;
-                  const isSent = matchedQuotation.status === 'SENT';
-                  return (
+                {isAuth && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {(() => {
+                      const matchedQuotation = findQuotationForOrder(selectedOrder.id);
+                      if (!matchedQuotation) return null;
+                      const isSent = matchedQuotation.status === 'SENT';
+                      return (
+                        <button
+                          type="button"
+                          className={`portal-quote-open-btn ${isSent ? 'is-pending' : ''}`}
+                          onClick={() =>
+                            setActiveQuotationModal({
+                              quotation: matchedQuotation,
+                              initialOrderId: selectedOrder.id,
+                            })
+                          }
+                        >
+                          <FileText size={15} />
+                          <span>
+                            {isSent
+                              ? `Xác nhận báo giá (${matchedQuotation.quoteCode})`
+                              : `Xem báo giá & Thanh toán (${matchedQuotation.quoteCode})`}
+                          </span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
-                      className={`portal-quote-open-btn ${isSent ? 'is-pending' : ''}`}
-                      onClick={() =>
-                        setActiveQuotationModal({
-                          quotation: matchedQuotation,
-                          initialOrderId: selectedOrder.id,
-                        })
-                      }
+                      className="btn-back-portal"
+                      onClick={() => {
+                        setFeedbackInitialOrderCode(selectedOrder.orderCode);
+                        setFeedbackInitialMode('CREATE');
+                        setSelectedOrder(null);
+                        setActiveTab('feedbacks');
+                      }}
                     >
-                      <FileText size={15} />
-                      <span>
-                        {isSent
-                          ? `Xác nhận báo giá (${matchedQuotation.quoteCode})`
-                          : `Xem báo giá & Thanh toán (${matchedQuotation.quoteCode})`}
-                      </span>
+                      <MessageSquare size={14} />
+                      <span>Đánh giá / Báo bảo hành</span>
                     </button>
-                  );
-                })()}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1293,6 +1399,14 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               </button>
             </form>
           </div>
+        ) : activeTab === 'feedbacks' && isAuth ? (
+          /* VIEW 2.5: CUSTOMER FEEDBACK & WARRANTY CLAIM */
+          <CustomerFeedbackPortalTab
+            orders={orders}
+            initialOrderCode={feedbackInitialOrderCode}
+            initialViewMode={feedbackInitialMode}
+            onPreviewImage={(url, caption) => setPreviewMedia({ url, caption })}
+          />
         ) : (
           /* VIEW 3: MY ORDERS LIST (When Authenticated) */
           <div>

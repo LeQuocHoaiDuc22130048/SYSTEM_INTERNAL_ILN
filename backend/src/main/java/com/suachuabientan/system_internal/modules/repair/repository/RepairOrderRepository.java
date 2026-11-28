@@ -116,4 +116,6 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
 
     List<RepairOrder> findByCustomerIdAndStatusInAndIsDeletedFalseOrderByReceivedAtDesc(
             UUID customerId, List<RepairStatus> statuses);
+
+    List<RepairOrder> findByStatusInAndIsDeletedFalseOrderByReceivedAtDesc(List<RepairStatus> statuses);
 }

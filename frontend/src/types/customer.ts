@@ -122,6 +122,8 @@ export interface CustomerOrderResponse {
   statusLabel?: string;
   friendlyStatus: string;
   confirmationStatus?: string | null;
+  quotationId?: string | null;
+  quoteCode?: string | null;
   deviceCount?: number;
   devicesCount: number;
   receivedAt?: string | null;
@@ -146,6 +148,8 @@ export interface CustomerOrderDetailResponse {
   statusLabel?: string;
   friendlyStatus: string;
   confirmationStatus?: string | null;
+  quotationId?: string | null;
+  quoteCode?: string | null;
   receivedAt?: string | null;
   receivedDate: string;
   estimatedDone?: string | null;
@@ -204,5 +208,18 @@ export interface UpdateCustomerAccountProfileRequest {
   phone?: string;
   email?: string;
 }
+
+export interface CreateCustomerFeedbackPortalRequest {
+  orderCode?: string;
+  deviceModel?: string | null;
+  rating: number;
+  type: 'SERVICE_QUALITY' | 'WARRANTY_ISSUE' | 'SUGGESTION';
+  typeName?: string;
+  tags?: string[];
+  content: string;
+  images?: string[];
+  isUrgent?: boolean;
+}
+
 
 

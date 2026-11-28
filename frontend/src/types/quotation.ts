@@ -12,8 +12,13 @@ export type QuotationItemDecision = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type PaymentProofStatus = 'PENDING_VERIFY' | 'VERIFIED' | 'REJECTED';
 
 export interface DiagnosedErrorDto {
+  catalogId?: string | null;
   label: string;
   severity?: string;
+  quantity?: number;
+  unitPrice?: number | null;
+  amount?: number | null;
+  adjustmentNote?: string | null;
 }
 
 export interface WarrantyOptionDto {
@@ -22,6 +27,7 @@ export interface WarrantyOptionDto {
   description?: string;
   months: number;
   fee: number;
+  policyContent?: string | null;
 }
 
 export interface QuotationLineItemResponse {
@@ -43,6 +49,7 @@ export interface QuotationItemResponse {
   diagnosedErrors: DiagnosedErrorDto[];
   lineItems: QuotationLineItemResponse[];
   baseCost: number;
+  discountAmount?: number;
   warrantyOptions: WarrantyOptionDto[];
   selectedWarrantyCode?: string | null;
   selectedWarrantyLabel?: string | null;
@@ -52,6 +59,11 @@ export interface QuotationItemResponse {
   decisionLabel: string;
   rejectReason?: string | null;
   decidedAt?: string | null;
+  orderStatus?: string | null;
+  orderStatusLabel?: string | null;
+  orderReceivedAt?: string | null;
+  orderDescription?: string | null;
+  latestInspectionNote?: string | null;
 }
 
 export interface PaymentProofResponse {
@@ -108,6 +120,9 @@ export interface QuotationResponse {
 export interface PendingQuotationOrderResponse {
   id: string;
   orderCode: string;
+  customerId?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
   deviceName: string;
   deviceType?: string | null;
   serialNumber?: string | null;
@@ -115,6 +130,10 @@ export interface PendingQuotationOrderResponse {
   statusLabel: string;
   receivedAt?: string | null;
   description?: string | null;
+  latestInspectionTitle?: string | null;
+  latestInspectionMessage?: string | null;
+  latestInspectionAt?: string | null;
+  hasInspectionReport?: boolean;
 }
 
 export interface CreateQuotationLineItemRequest {
@@ -128,6 +147,7 @@ export interface CreateQuotationItemRequest {
   diagnosedErrors: DiagnosedErrorDto[];
   lineItems: CreateQuotationLineItemRequest[];
   warrantyOptions?: WarrantyOptionDto[];
+  discountAmount?: number;
 }
 
 export interface CreateQuotationRequest {
@@ -136,6 +156,15 @@ export interface CreateQuotationRequest {
   note?: string;
   expiresAt?: string;
   sendImmediately?: boolean;
+  items: CreateQuotationItemRequest[];
+}
+
+export interface UpdateQuotationRequest {
+  title?: string;
+  note?: string;
+  expiresAt?: string;
+  sendImmediately?: boolean;
+  resendToCustomer?: boolean;
   items: CreateQuotationItemRequest[];
 }
 
@@ -150,3 +179,59 @@ export interface RespondQuotationRequest {
   items: QuotationItemDecisionRequest[];
 }
 
+export interface RepairServiceCatalogItem {
+  id: string;
+  code: string;
+  name: string;
+  category: 'TECHNICAL_FAULT' | 'PART' | 'LABOR' | string;
+  powerTier: 'ALL' | 'LT_10KW' | '10_50KW' | 'GT_50KW' | string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string;
+  defaultPrice: number;
+  unit: string;
+  keywords?: string | null;
+  excludedKeywords?: string | null;
+  description?: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  updatedAt?: string | null;
+}
+
+export interface RepairServiceCatalogRequest {
+  code?: string;
+  name: string;
+  category?: string;
+  powerTier?: string;
+  severity?: string;
+  defaultPrice: number;
+  unit?: string;
+  keywords?: string;
+  excludedKeywords?: string;
+  description?: string;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
+export interface RepairWarrantyPackageItem {
+  id: string;
+  code: string;
+  label: string;
+  description?: string | null;
+  policyContent?: string | null;
+  months: number;
+  defaultFee: number;
+  isDefault: boolean;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface RepairWarrantyPackageRequest {
+  code?: string;
+  label: string;
+  description?: string;
+  policyContent?: string;
+  months: number;
+  defaultFee: number;
+  isDefault?: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
+}

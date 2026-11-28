@@ -28,6 +28,7 @@ interface NotificationBellProps {
   currentUser?: UserInfo | null;
   showToast?: (message: string) => void;
   onNavigateToTab?: (tab: string) => void;
+  onPortalNotificationSelect?: (item: SystemNotification) => void;
 }
 
 function playAlertChime() {
@@ -70,6 +71,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   currentUser,
   showToast,
   onNavigateToTab,
+  onPortalNotificationSelect,
 }) => {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
@@ -78,8 +80,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
 
-  // Không hiển thị cho tài khoản khách hàng cá nhân
-  if (currentUser?.role === 'CUSTOMER') {
+  // Ẩn trên header nội bộ nếu là CUSTOMER; chỉ hiển thị trong CustomerPortalApp khi truyền onPortalNotificationSelect
+  if (currentUser?.role === 'CUSTOMER' && !onPortalNotificationSelect) {
     return null;
   }
 
@@ -165,7 +167,16 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       }
     }
 
-    if (item.type.startsWith('ATTENDANCE_') || item.refType === 'ATTENDANCE_TABLET') {
+    if (onPortalNotificationSelect) {
+      onPortalNotificationSelect(item);
+      setIsOpen(false);
+      return;
+    }
+
+    if (item.refType === 'FIELD_WORK' || item.type.startsWith('FIELD_WORK_')) {
+      onNavigateToTab?.('dashboard');
+      setIsOpen(false);
+    } else if (item.type.startsWith('ATTENDANCE_') || item.refType === 'ATTENDANCE_TABLET') {
       onNavigateToTab?.('devices');
       setIsOpen(false);
     } else if (
@@ -174,6 +185,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       item.refType === 'REPAIR_QUOTATION'
     ) {
       onNavigateToTab?.('quotations');
+      setIsOpen(false);
+    } else if (
+      item.type.startsWith('CUSTOMER_FEEDBACK_') ||
+      item.refType === 'CUSTOMER_FEEDBACK'
+    ) {
+      onNavigateToTab?.('customers');
       setIsOpen(false);
     }
   };

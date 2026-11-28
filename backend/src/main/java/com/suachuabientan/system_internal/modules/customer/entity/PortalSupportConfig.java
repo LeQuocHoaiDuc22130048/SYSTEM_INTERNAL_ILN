@@ -62,6 +62,9 @@ public class PortalSupportConfig {
     @Column(name = "bank_account_holder", length = 200)
     private String bankAccountHolder;
 
+    @Column(name = "warranty_policy", columnDefinition = "TEXT")
+    private String warrantyPolicy;
+
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;

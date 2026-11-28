@@ -46,6 +46,10 @@ public class RepairQuotationItem extends BaseEntity {
     @Builder.Default
     private BigDecimal baseCost = BigDecimal.ZERO;
 
+    @Column(name = "discount_amount", nullable = false, precision = 15, scale = 2)
+    @Builder.Default
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
     @Column(name = "warranty_options_json", columnDefinition = "TEXT")
     private String warrantyOptionsJson;
 

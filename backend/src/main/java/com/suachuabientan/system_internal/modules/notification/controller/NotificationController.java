@@ -24,7 +24,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/notifications")
 @RequiredArgsConstructor
-@PreAuthorize("hasAuthority('NOTIFICATION_VIEW') or hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasAnyAuthority('NOTIFICATION_VIEW', 'CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
 public class NotificationController {
     private final NotificationService notificationService;
 
@@ -47,7 +47,7 @@ public class NotificationController {
 
     @Operation(summary = "Đánh dấu một thông báo đã đọc")
     @PutMapping("/{id}/read")
-    @PreAuthorize("hasAuthority('NOTIFICATION_MARK_READ') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('NOTIFICATION_MARK_READ', 'CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<NotificationResponse>> markAsRead(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
@@ -58,7 +58,7 @@ public class NotificationController {
 
     @Operation(summary = "Đánh dấu tất cả thông báo đã đọc")
     @PutMapping("/read-all")
-    @PreAuthorize("hasAuthority('NOTIFICATION_MARK_READ') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('NOTIFICATION_MARK_READ', 'CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Long>>> markAllAsRead(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         long updated = notificationService.markAllAsRead(userDetails.getUserId());

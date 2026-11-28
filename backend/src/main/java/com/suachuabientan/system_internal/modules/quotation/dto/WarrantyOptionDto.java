@@ -12,10 +12,13 @@ public record WarrantyOptionDto(
         @NotBlank(message = "Tên gói bảo hành không được để trống")
         String label,
         String description,
-        @NotNull @Min(1)
+        @NotNull @Min(0)
         Integer months,
         @NotNull @Min(0)
-        BigDecimal fee
+        BigDecimal fee,
+        String policyContent
 ) {
+    public WarrantyOptionDto(String code, String label, String description, Integer months, BigDecimal fee) {
+        this(code, label, description, months, fee, null);
+    }
 }
-

@@ -26,5 +26,6 @@ public class PortalSupportConfigResponse {
     private String bankBin;
     private String bankAccountNumber;
     private String bankAccountHolder;
+    private String warrantyPolicy;
     private LocalDateTime updatedAt;
 }

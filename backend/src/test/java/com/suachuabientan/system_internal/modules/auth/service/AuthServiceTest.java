@@ -362,4 +362,40 @@ class AuthServiceTest {
 
         verify(userRepository, never()).save(any());
     }
+
+    @Test
+    void updateUserRoleRejectsChangingCustomerToInternalRole() {
+        UUID customerUserId = UUID.randomUUID();
+        UUID superAdminId = UUID.randomUUID();
+        UserEntity customerUser = new UserEntity();
+        customerUser.setId(customerUserId);
+        customerUser.setRole(UserRole.CUSTOMER);
+
+        when(userRepository.findByIdAndIsDeletedFalse(customerUserId)).thenReturn(Optional.of(customerUser));
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                authService.updateUserRole(customerUserId, "SUPER_ADMIN", superAdminId));
+
+        assertEquals(400, ex.getStatusCode());
+        verify(rbacService, never()).updateRole(any(), any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUserRoleRejectsChangingInternalUserToCustomerRole() {
+        UUID employeeUserId = UUID.randomUUID();
+        UUID superAdminId = UUID.randomUUID();
+        UserEntity employeeUser = new UserEntity();
+        employeeUser.setId(employeeUserId);
+        employeeUser.setRole(UserRole.EMPLOYEE);
+
+        when(userRepository.findByIdAndIsDeletedFalse(employeeUserId)).thenReturn(Optional.of(employeeUser));
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                authService.updateUserRole(employeeUserId, "CUSTOMER", superAdminId));
+
+        assertEquals(400, ex.getStatusCode());
+        verify(rbacService, never()).updateRole(any(), any());
+        verify(userRepository, never()).save(any());
+    }
 }

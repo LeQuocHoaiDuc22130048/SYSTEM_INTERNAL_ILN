@@ -49,14 +49,28 @@ class _FieldWorkRequestsState extends State<FieldWorkRequests> {
           );
   }
 
-  void _refresh() => setState(() => _requests = _load());
+  void _refresh() {
+    final next = _load();
+    final currentRevision = context.read<BackendDataProvider>().fieldWorkRevision;
+    setState(() {
+      _revision = currentRevision;
+      _requests = next;
+    });
+  }
+
+  String _formatDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
   Future<void> _review(FieldWorkDay day, bool approve) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text(approve ? 'Chấp nhận đi công trình?' : 'Từ chối yêu cầu?'),
-        content: Text('${day.employeeName ?? day.employeeId}\n${day.note}'),
+        content: Text(
+          'Nhân viên: ${day.employeeName ?? day.employeeId}\n'
+          'Ngày: ${_formatDate(day.workDate)}\n'
+          'Nội dung: ${day.note}',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -76,23 +90,40 @@ class _FieldWorkRequestsState extends State<FieldWorkRequests> {
         approve,
         day.version,
       ),
+      successMessage: approve
+          ? 'Đã chấp nhận yêu cầu đi công trình'
+          : 'Đã từ chối yêu cầu đi công trình',
     );
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    String successMessage = 'Đã cập nhật yêu cầu',
+  }) async {
     setState(() => _busy = true);
     try {
       await action();
       if (!mounted) return;
       _refresh();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Đã cập nhật yêu cầu')));
-    } catch (e) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(successMessage),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } on Exception catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(message),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -231,13 +262,18 @@ class _FieldWorkRequestsState extends State<FieldWorkRequests> {
                 }
                 final days = snapshot.data ?? [];
                 if (days.isEmpty) return const Text('Không có yêu cầu.');
+                final currentUserId = auth.currentUser?.id;
                 return Column(
                   children: days
-                      .map(
-                        (day) => ListTile(
+                      .map((day) {
+                        final isOwnRequest =
+                            currentUserId != null &&
+                            currentUserId.isNotEmpty &&
+                            day.employeeId == currentUserId;
+                        return ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            '${day.workDate.day}/${day.workDate.month}/${day.workDate.year}${admin ? ' — ${day.employeeName ?? day.employeeId}' : ''}',
+                            '${_formatDate(day.workDate)}${admin ? ' — ${day.employeeName ?? day.employeeId}${isOwnRequest ? ' (bạn)' : ''}' : ''}',
                           ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -246,7 +282,7 @@ class _FieldWorkRequestsState extends State<FieldWorkRequests> {
                               Text(labels[day.status] ?? day.status),
                               Wrap(
                                 spacing: 8,
-                                children: admin
+                                children: (admin && !isOwnRequest)
                                     ? [
                                         TextButton(
                                           onPressed: _busy
@@ -274,8 +310,8 @@ class _FieldWorkRequestsState extends State<FieldWorkRequests> {
                               ),
                             ],
                           ),
-                        ),
-                      )
+                        );
+                      })
                       .toList(),
                 );
               },

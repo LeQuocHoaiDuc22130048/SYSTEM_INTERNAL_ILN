@@ -41,4 +41,6 @@ public class UpdatePortalSupportConfigRequest {
     private String bankAccountNumber;
 
     private String bankAccountHolder;
+
+    private String warrantyPolicy;
 }

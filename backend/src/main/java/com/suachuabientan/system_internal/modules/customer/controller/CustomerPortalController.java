@@ -134,6 +134,16 @@ public class CustomerPortalController {
         return ResponseEntity.ok(ApiResponse.success(supportConfigService.getSupportConfig()));
     }
 
+    @Operation(summary = "Khách hàng tải ảnh minh họa cho đánh giá hoặc khiếu nại bảo hành")
+    @PostMapping(value = "/feedbacks/upload-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<java.util.Map<String, String>>> uploadFeedbackImage(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        String imageUrl = portalService.uploadFeedbackImage(userDetails.getUserId(), file);
+        return ResponseEntity.status(201).body(ApiResponse.created(java.util.Map.of("imageUrl", imageUrl)));
+    }
+
     @Operation(summary = "Khách hàng đổi mật khẩu tài khoản của mình")
     @PostMapping("/change-password")
     @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")

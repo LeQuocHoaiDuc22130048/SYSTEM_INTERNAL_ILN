@@ -52,7 +52,7 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
             
             SELECT u FROM UserEntity u
                WHERE u.isDeleted = false
-                 AND cast(u.role as String) NOT IN ('SUPER_ADMIN', 'ADMIN')
+                 AND cast(u.role as String) NOT IN ('SUPER_ADMIN', 'ADMIN', 'CUSTOMER')
                  AND (
                    COALESCE(TRIM(:keyword), '') = ''
                    OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
@@ -61,10 +61,11 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
             """)
     Page<UserEntity> searchUsers(@Param("keyword") String keyword, Pageable pageable);
 
-    /** Account management includes administrators; employee lists use searchUsers. */
+    /** Account management includes internal accounts only; customer portal accounts are managed under customers. */
     @Query("""
             SELECT u FROM UserEntity u
                WHERE u.isDeleted = false
+                 AND cast(u.role as String) <> 'CUSTOMER'
                  AND (
                    COALESCE(TRIM(:keyword), '') = ''
                    OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))

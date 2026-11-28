@@ -73,6 +73,9 @@ class CustomerPortalServiceTest {
     @Mock
     private com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService repairMediaStorageService;
 
+    @Mock
+    private com.suachuabientan.system_internal.modules.notification.service.NotificationService notificationService;
+
     @InjectMocks
     private CustomerPortalService service;
 
@@ -97,6 +100,7 @@ class CustomerPortalServiceTest {
                 .receivedAt(Instant.now())
                 .build();
         order.setId(orderId);
+        service.setNotificationService(notificationService);
     }
 
     @Test
@@ -202,6 +206,13 @@ class CustomerPortalServiceTest {
 
     @Test
     void publishCustomerUpdate_success() {
+        CustomerAccount activeAcc = CustomerAccount.builder()
+                .userId(userId)
+                .customerId(customerId)
+                .active(true)
+                .build();
+        when(customerAccountRepository.findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(customerId))
+                .thenReturn(List.of(activeAcc));
         when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId))
                 .thenReturn(Optional.of(order));
 
@@ -219,6 +230,15 @@ class CustomerPortalServiceTest {
         var result = service.publishCustomerUpdate(orderId, request, UUID.randomUUID());
         assertNotNull(result);
         assertEquals("Đã thay tụ nguồn", result.title());
+        verify(notificationService).sendToUser(
+                eq(userId),
+                eq(com.suachuabientan.system_internal.modules.notification.enums.NotificationType.CUSTOMER_ORDER_UPDATED),
+                contains("RO-20261017-001"),
+                contains("Đã thay tụ nguồn"),
+                eq("REPAIR_ORDER"),
+                eq(orderId.toString()),
+                eq(true)
+        );
     }
 
     @Test

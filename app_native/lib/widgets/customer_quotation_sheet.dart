@@ -1177,7 +1177,10 @@ class _CustomerQuotationSheetState extends State<CustomerQuotationSheet> {
         const SizedBox(height: 12),
 
         // VIETQR + BANK INFO CARD
-        if (bank != null) ...[
+        if (bank != null &&
+            (bank.bankAccountNumber.trim().isNotEmpty ||
+                bank.bankName.trim().isNotEmpty ||
+                bank.bankAccountHolder.trim().isNotEmpty)) ...[
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1213,20 +1216,24 @@ class _CustomerQuotationSheetState extends State<CustomerQuotationSheet> {
                   ),
                   const Divider(height: 22, color: Color(0xFFF1F5F9)),
                 ],
-                _buildBankRow('Ngân hàng', bank.bankName),
-                _buildBankRow(
-                  'Số tài khoản',
-                  bank.bankAccountNumber,
-                  canCopy: true,
-                ),
-                _buildBankRow('Chủ tài khoản', bank.bankAccountHolder),
+                if (bank.bankName.trim().isNotEmpty)
+                  _buildBankRow('Ngân hàng', bank.bankName),
+                if (bank.bankAccountNumber.trim().isNotEmpty)
+                  _buildBankRow(
+                    'Số tài khoản',
+                    bank.bankAccountNumber,
+                    canCopy: true,
+                  ),
+                if (bank.bankAccountHolder.trim().isNotEmpty)
+                  _buildBankRow('Chủ tài khoản', bank.bankAccountHolder),
                 _buildBankRow('Số tiền', formatVnd(transferAmount), bold: true),
-                _buildBankRow(
-                  'Nội dung CK',
-                  transferContent,
-                  canCopy: true,
-                  bold: true,
-                ),
+                if (transferContent.trim().isNotEmpty)
+                  _buildBankRow(
+                    'Nội dung CK',
+                    transferContent,
+                    canCopy: true,
+                    bold: true,
+                  ),
               ],
             ),
           ),

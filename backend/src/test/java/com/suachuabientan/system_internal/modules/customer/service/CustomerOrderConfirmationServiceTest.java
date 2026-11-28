@@ -97,7 +97,7 @@ class CustomerOrderConfirmationServiceTest {
     }
 
     @Test
-    void getConfirmationReturnsDefaultQuoteAndBankDetailsWhenMissing() {
+    void getConfirmationReturnsDefaultQuoteAndBlankBankDetailsWhenMissing() {
         when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId))
                 .thenReturn(Optional.of(account));
         when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId))
@@ -110,10 +110,37 @@ class CustomerOrderConfirmationServiceTest {
         assertEquals(orderId, res.orderId());
         assertEquals("PENDING_CUSTOMER", res.confirmationStatus());
         assertEquals(6, res.warrantyMonths());
-        assertEquals("MB Bank (Quân Đội)", res.bankName());
-        assertEquals("9964266771", res.accountNumber());
+        assertEquals("", res.bankName());
+        assertEquals("", res.accountNumber());
         assertEquals("RO-20261106-005 - 6T19B9071495", res.transferContent());
         assertEquals(List.of("Hỏng công suất vào/ra", "Cháy relay đóng ngắt"), res.diagnosisTags());
+    }
+
+    @Test
+    void getConfirmationReflectsPortalSupportConfigBankDetailsOrBlank() {
+        PortalSupportConfigService supportConfigService = mock(PortalSupportConfigService.class);
+        service.setPortalSupportConfigService(supportConfigService);
+
+        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId))
+                .thenReturn(Optional.of(account));
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId))
+                .thenReturn(Optional.of(order));
+        when(confirmationRepository.findByOrderIdAndIsDeletedFalse(orderId))
+                .thenReturn(Optional.empty());
+        when(supportConfigService.getSupportConfig()).thenReturn(
+                com.suachuabientan.system_internal.modules.customer.dto.PortalSupportConfigResponse.builder()
+                        .bankName("")
+                        .bankBin("")
+                        .bankAccountNumber("")
+                        .bankAccountHolder("")
+                        .build()
+        );
+
+        CustomerOrderConfirmationResponse blankRes = service.getConfirmation(userId, orderId);
+        assertEquals("", blankRes.bankName());
+        assertEquals("", blankRes.bankCode());
+        assertEquals("", blankRes.accountNumber());
+        assertEquals("", blankRes.accountHolder());
     }
 
     @Test

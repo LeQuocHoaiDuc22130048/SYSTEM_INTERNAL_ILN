@@ -8,7 +8,7 @@ import { PermissionModal } from './PermissionModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import type { UserInfo } from '../mockData';
 import {
-  ROLE_LABELS, ROLE_COLORS, PERMISSION_LABELS, ROLE_DEFAULT_PERMISSIONS,
+  INTERNAL_ROLE_LABELS, ROLE_LABELS, ROLE_COLORS, PERMISSION_LABELS, ROLE_DEFAULT_PERMISSIONS,
   getRoleLabel, hasPermission,
 } from '../utils/permissions';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
@@ -192,7 +192,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
           id="accounts-role-filter"
         >
           <option value="">Tất cả Role</option>
-          {Object.entries(ROLE_LABELS).map(([key, label]) => (
+          {Object.entries(INTERNAL_ROLE_LABELS).map(([key, label]) => (
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
@@ -340,8 +340,8 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
                     {/* Actions */}
                     <td>
                       <div className="accounts-actions">
-                        {/* Đổi role — chỉ SUPER_ADMIN */}
-                        {isSuperAdmin && !isMe && (
+                        {/* Đổi role — chỉ SUPER_ADMIN, không áp dụng cho tài khoản CUSTOMER */}
+                        {isSuperAdmin && !isMe && roleKey !== 'CUSTOMER' && (
                           <select
                             className="accounts-role-select"
                             value={user.role}
@@ -350,7 +350,7 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
                             id={`role-select-${user.id}`}
                             title="Thay đổi role"
                           >
-                            {Object.entries(ROLE_LABELS).map(([key, label]) => (
+                            {Object.entries(INTERNAL_ROLE_LABELS).map(([key, label]) => (
                               <option key={key} value={key}>{label}</option>
                             ))}
                           </select>
@@ -370,8 +370,8 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
                           </button>
                         )}
 
-                        {/* Phân quyền chi tiết — ADMIN+ */}
-                        {canManagePermissions && !isMe && (
+                        {/* Phân quyền chi tiết — ADMIN+, không áp dụng cho tài khoản CUSTOMER */}
+                        {canManagePermissions && !isMe && roleKey !== 'CUSTOMER' && (
                           (canAction('PERMISSION_VIEW') && (<button
                             className="btn-icon-sm"
                             onClick={() => setPermModalUser({ id: user.id, fullName: user.fullName || user.username, role: user.role })}

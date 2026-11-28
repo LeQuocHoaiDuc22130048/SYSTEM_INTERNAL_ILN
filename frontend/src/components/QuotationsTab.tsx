@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  ClipboardCheck,
+  Edit2,
   ExternalLink,
   FileText,
   Landmark,
@@ -8,15 +11,20 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   User,
   XCircle,
 } from 'lucide-react';
 import type { UserInfo } from '../mockData';
-import type { QuotationResponse } from '../types/quotation';
+import type {
+  PendingQuotationOrderResponse,
+  QuotationResponse,
+} from '../types/quotation';
 import { usePermissionCheck } from '../utils/permissionContext';
 import {
   cancelRepairQuotation,
+  getPendingQuotationOrders,
   getRepairQuotationById,
   searchRepairQuotations,
   sendRepairQuotation,
@@ -29,13 +37,18 @@ import {
   getQuotationPaymentMeta,
   getQuotationStatusClass,
 } from '../utils/quotationHelpers';
-import { CreateQuotationModal } from './orders/CreateQuotationModal';
+import {
+  CreateQuotationModal,
+  type PinnedQuotationOrder,
+} from './orders/CreateQuotationModal';
+import { RepairPricingCatalogModal } from './orders/RepairPricingCatalogModal';
 import './OrdersTab.css';
 import './orders/OrderQuotationSection.css';
 import './QuotationsTab.css';
 
 type FilterPreset =
   | 'ALL'
+  | 'PENDING_ORDERS'
   | 'SENT'
   | 'UNPAID'
   | 'PENDING_VERIFY'
@@ -51,43 +64,67 @@ interface QuotationsTabProps {
 
 export const QuotationsTab: React.FC<QuotationsTabProps> = ({
   showToast,
+  currentUser,
   refreshTrigger = 0,
 }) => {
   const canAction = usePermissionCheck();
   const canManage = useMemo(() => canManageQuotations(canAction), [canAction]);
+  const canConfigureCatalog = useMemo(() => {
+    const role = (currentUser?.role || '').toUpperCase();
+    return role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'MANAGER';
+  }, [currentUser?.role]);
 
   const [quotations, setQuotations] = useState<QuotationResponse[]>([]);
+  const [unquotedOrders, setUnquotedOrders] = useState<PendingQuotationOrderResponse[]>([]);
   const [totalElements, setTotalElements] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedPendingOrderId, setSelectedPendingOrderId] = useState<string>('');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [filterPreset, setFilterPreset] = useState<FilterPreset>('ALL');
+
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
+  const [isCatalogOpen, setIsCatalogOpen] = useState<boolean>(false);
   const [createForCustomer, setCreateForCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [pinnedOrder, setPinnedOrder] = useState<PinnedQuotationOrder | undefined>(undefined);
+  const [editingQuotation, setEditingQuotation] = useState<QuotationResponse | null>(null);
+
   const [acting, setActing] = useState<boolean>(false);
   const [rejectingProofId, setRejectingProofId] = useState<string | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
 
-  const fetchQuotations = useCallback(async (isSilent = false) => {
+  const fetchQuotationsAndOrders = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
-    const res = await searchRepairQuotations({ page: 0, size: 200 });
-    if (res.success && res.data) {
-      const list = res.data.content || [];
+    const [quoteRes, ordRes] = await Promise.all([
+      searchRepairQuotations({ page: 0, size: 200 }),
+      getPendingQuotationOrders(),
+    ]);
+
+    const nextOrders = ordRes.success && ordRes.data ? ordRes.data : [];
+    setUnquotedOrders(nextOrders);
+
+    if (quoteRes.success && quoteRes.data) {
+      const list = quoteRes.data.content || [];
       setQuotations(list);
-      setTotalElements(res.data.totalElements ?? list.length);
+      setTotalElements(quoteRes.data.totalElements ?? list.length);
       setSelectedId((prev) => {
         if (prev && list.some((q) => q.id === prev)) return prev;
         return list[0]?.id ?? '';
       });
+      // If there are no quotations yet in the system, automatically show reported/checked orders awaiting quote!
+      if (list.length === 0 && nextOrders.length > 0) {
+        setFilterPreset((cur) => (cur === 'ALL' ? 'PENDING_ORDERS' : cur));
+        setSelectedPendingOrderId((prev) => prev || nextOrders[0]?.id || '');
+      }
     } else if (!isSilent) {
-      showToast?.(res.message || 'Không thể tải danh sách báo giá');
+      showToast?.(quoteRes.message || 'Không thể tải danh sách báo giá');
     }
     setLoading(false);
   }, [showToast]);
 
   useEffect(() => {
-    void fetchQuotations();
-  }, [fetchQuotations, refreshTrigger]);
+    void fetchQuotationsAndOrders();
+  }, [fetchQuotationsAndOrders, refreshTrigger]);
 
   const refreshOne = async (quotationId: string) => {
     const detail = await getRepairQuotationById(quotationId);
@@ -95,8 +132,10 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
       setQuotations((prev) =>
         prev.map((q) => (q.id === quotationId ? detail.data! : q))
       );
+      const ordRes = await getPendingQuotationOrders();
+      if (ordRes.success && ordRes.data) setUnquotedOrders(ordRes.data);
     } else {
-      await fetchQuotations(true);
+      await fetchQuotationsAndOrders(true);
     }
   };
 
@@ -120,14 +159,19 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
     }
     return {
       total: quotations.length,
+      pendingOrders: unquotedOrders.length,
+      checkedOrReported: unquotedOrders.filter(
+        (o) => o.status === 'CHECKED' || o.hasInspectionReport
+      ).length,
       sent,
       unpaid,
       pendingVerify,
       paid,
     };
-  }, [quotations]);
+  }, [quotations, unquotedOrders]);
 
   const filteredQuotations = useMemo(() => {
+    if (filterPreset === 'PENDING_ORDERS') return [];
     const kw = searchTerm.trim().toLowerCase();
     return quotations.filter((q) => {
       const payMeta = getQuotationPaymentMeta(q);
@@ -165,6 +209,25 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
     });
   }, [quotations, filterPreset, searchTerm]);
 
+  const filteredPendingOrders = useMemo(() => {
+    const kw = searchTerm.trim().toLowerCase();
+    if (!kw) return unquotedOrders;
+    return unquotedOrders.filter((o) => {
+      const haystack = [
+        o.orderCode,
+        o.deviceName,
+        o.serialNumber || '',
+        o.customerName || '',
+        o.customerPhone || '',
+        o.description || '',
+        o.latestInspectionMessage || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(kw);
+    });
+  }, [unquotedOrders, searchTerm]);
+
   const selectedQuotation = useMemo(
     () =>
       filteredQuotations.find((q) => q.id === selectedId) ||
@@ -172,6 +235,37 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
       null,
     [filteredQuotations, quotations, selectedId]
   );
+
+  const selectedPendingOrder = useMemo(
+    () =>
+      filteredPendingOrders.find((o) => o.id === selectedPendingOrderId) ||
+      filteredPendingOrders[0] ||
+      null,
+    [filteredPendingOrders, selectedPendingOrderId]
+  );
+
+  const openQuoteFromPendingOrder = (ord: PendingQuotationOrderResponse) => {
+    if (!ord.customerId) {
+      showToast?.(
+        `Đơn ${ord.orderCode} chưa liên kết hồ sơ khách hàng. Vui lòng gán khách hàng ở tab Đơn hàng trước khi gửi báo giá.`
+      );
+      return;
+    }
+    setEditingQuotation(null);
+    setCreateForCustomer({
+      id: ord.customerId,
+      name: ord.customerName || 'Khách hàng',
+    });
+    setPinnedOrder({
+      id: ord.id,
+      orderCode: ord.orderCode,
+      deviceName: ord.deviceName,
+      serialNumber: ord.serialNumber,
+      description: ord.description,
+      latestInspectionMessage: ord.latestInspectionMessage || ord.latestInspectionTitle,
+    });
+    setIsCreateOpen(true);
+  };
 
   const handleSendDraft = async (quotation: QuotationResponse) => {
     setActing(true);
@@ -221,10 +315,12 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
     }
   };
 
+  const isPendingOrdersMode = filterPreset === 'PENDING_ORDERS';
+
   return (
     <div className="orders-container">
       <div className="orders-layout">
-        {/* Cột trái: Thống kê, tìm kiếm & danh sách báo giá */}
+        {/* Cột trái: Thống kê, tìm kiếm & danh sách báo giá / đơn chờ báo giá */}
         <div className="orders-list-panel">
           <div className="quotations-summary-bar">
             <button
@@ -233,7 +329,23 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
               onClick={() => setFilterPreset('ALL')}
             >
               <span className="quotation-stat-val">{summary.total}</span>
-              <span className="quotation-stat-lbl">Tổng báo giá</span>
+              <span className="quotation-stat-lbl">Phiếu báo giá</span>
+            </button>
+            <button
+              type="button"
+              className={`quotation-stat-btn ${filterPreset === 'PENDING_ORDERS' ? 'active' : ''}`}
+              onClick={() => {
+                setFilterPreset('PENDING_ORDERS');
+                if (!selectedPendingOrderId && unquotedOrders[0]) {
+                  setSelectedPendingOrderId(unquotedOrders[0].id);
+                }
+              }}
+              title="Các đơn sửa chữa đã kiểm tra / đã báo lỗi chờ áp giá"
+            >
+              <span className="quotation-stat-val" style={{ color: '#7c3aed' }}>
+                {summary.pendingOrders}
+              </span>
+              <span className="quotation-stat-lbl">Đơn chờ báo giá</span>
             </button>
             <button
               type="button"
@@ -242,14 +354,6 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
             >
               <span className="quotation-stat-val" style={{ color: '#b45309' }}>{summary.sent}</span>
               <span className="quotation-stat-lbl">Chờ khách duyệt</span>
-            </button>
-            <button
-              type="button"
-              className={`quotation-stat-btn ${filterPreset === 'UNPAID' ? 'active' : ''}`}
-              onClick={() => setFilterPreset('UNPAID')}
-            >
-              <span className="quotation-stat-val" style={{ color: '#c2410c' }}>{summary.unpaid}</span>
-              <span className="quotation-stat-lbl">Chưa xác nhận TT</span>
             </button>
             <button
               type="button"
@@ -286,6 +390,8 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                   type="button"
                   className="quotation-create-btn"
                   onClick={() => {
+                    setEditingQuotation(null);
+                    setPinnedOrder(undefined);
                     setCreateForCustomer(null);
                     setIsCreateOpen(true);
                   }}
@@ -296,13 +402,16 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
               )}
             </div>
 
-            <div className="quotation-toolbar-row">
+            <div className="quotation-toolbar-row" style={{ flexWrap: 'wrap', gap: 6 }}>
               <select
                 value={filterPreset}
                 onChange={(e) => setFilterPreset(e.target.value as FilterPreset)}
                 aria-label="Lọc trạng thái báo giá"
               >
-                <option value="ALL">Tất cả trạng thái ({totalElements})</option>
+                <option value="ALL">Tất cả phiếu báo giá ({totalElements})</option>
+                <option value="PENDING_ORDERS">
+                  Đơn đã kiểm tra / báo lỗi chờ lập giá ({summary.pendingOrders})
+                </option>
                 <option value="SENT">Chờ khách duyệt ({summary.sent})</option>
                 <option value="UNPAID">Đã duyệt - Chưa xác nhận thanh toán ({summary.unpaid})</option>
                 <option value="PENDING_VERIFY">Có chứng từ chờ đối soát ({summary.pendingVerify})</option>
@@ -311,25 +420,120 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                 <option value="CLOSED">Từ chối / Đã hủy / Hết hạn</option>
               </select>
 
-              <button
-                type="button"
-                className="quotation-btn-sm"
-                onClick={() => void fetchQuotations()}
-                disabled={loading}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-              >
-                <RefreshCw size={13} className={loading ? 'spin' : ''} />
-                Tải lại
-              </button>
+              <div style={{ display: 'inline-flex', gap: 6 }}>
+                {canConfigureCatalog && (
+                  <button
+                    type="button"
+                    className="quotation-btn-sm"
+                    onClick={() => setIsCatalogOpen(true)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    title="Thiết lập bảng giá chuẩn cho lỗi kỹ thuật & gói bảo hành"
+                  >
+                    <Settings size={13} />
+                    Bảng giá sửa chữa
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="quotation-btn-sm"
+                  onClick={() => void fetchQuotationsAndOrders()}
+                  disabled={loading}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <RefreshCw size={13} className={loading ? 'spin' : ''} />
+                  Tải lại
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="quotations-list-scroll">
             {loading ? (
-              <div className="quotation-picker-empty">Đang tải danh sách báo giá...</div>
+              <div className="quotation-picker-empty">Đang tải dữ liệu báo giá &amp; đơn hàng...</div>
+            ) : isPendingOrdersMode ? (
+              filteredPendingOrders.length === 0 ? (
+                <div className="quotation-picker-empty">
+                  Không có đơn sửa chữa nào đang chờ lập báo giá.
+                </div>
+              ) : (
+                filteredPendingOrders.map((ord) => {
+                  const isSelected = selectedPendingOrder?.id === ord.id;
+                  const sameCustomerCount = ord.customerId
+                    ? unquotedOrders.filter((x) => x.customerId === ord.customerId).length
+                    : 1;
+                  const inspectionPreview =
+                    ord.latestInspectionMessage || ord.latestInspectionTitle || ord.description;
+                  return (
+                    <button
+                      key={ord.id}
+                      type="button"
+                      className={`quotation-list-card ${isSelected ? 'selected' : ''}`}
+                      onClick={() => setSelectedPendingOrderId(ord.id)}
+                    >
+                      <div className="quotation-list-top">
+                        <div className="quotation-badges-row">
+                          <span className="quotation-code-pill">{ord.orderCode}</span>
+                          {sameCustomerCount > 1 && (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#7c3aed' }}>
+                              Cùng KH ({sameCustomerCount} máy)
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`quotation-status-pill ${
+                            ord.status === 'CHECKED' ? 'approved' : 'sent'
+                          }`}
+                        >
+                          {ord.statusLabel}
+                        </span>
+                      </div>
+
+                      <div className="quotation-list-customer">
+                        {ord.deviceName} — <span style={{ fontWeight: 500 }}>{ord.customerName || 'Chưa gán KH'}</span>
+                      </div>
+                      <div className="quotation-list-sub">
+                        <span>{ord.customerPhone || 'Chưa có SĐT'}</span>
+                        {ord.serialNumber && (
+                          <>
+                            <span>•</span>
+                            <span>S/N: {ord.serialNumber}</span>
+                          </>
+                        )}
+                      </div>
+
+                      {inspectionPreview && (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            padding: '5px 8px',
+                            borderRadius: 6,
+                            background: '#f8fafc',
+                            border: '1px solid #e2e8f0',
+                            fontSize: '0.75rem',
+                            color: '#334155',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <strong>Lỗi đã ghi nhận:</strong> {inspectionPreview}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
+              )
             ) : filteredQuotations.length === 0 ? (
               <div className="quotation-picker-empty">
-                Không có báo giá nào khớp bộ lọc hiện tại.
+                <div>Không có phiếu báo giá nào khớp bộ lọc hiện tại.</div>
+                {unquotedOrders.length > 0 && (
+                  <button
+                    type="button"
+                    className="quotation-btn-sm primary"
+                    style={{ marginTop: 10 }}
+                    onClick={() => setFilterPreset('PENDING_ORDERS')}
+                  >
+                    Xem {unquotedOrders.length} đơn đã tiếp nhận / báo lỗi chờ lập giá
+                  </button>
+                )}
               </div>
             ) : (
               filteredQuotations.map((q) => {
@@ -399,12 +603,120 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
           </div>
         </div>
 
-        {/* Cột phải: Chi tiết phiếu báo giá & đối soát chứng từ */}
+        {/* Cột phải: Chi tiết đơn chờ báo giá HOẶC Chi tiết phiếu báo giá */}
         <div className="quotation-detail-panel">
-          {!selectedQuotation ? (
+          {isPendingOrdersMode ? (
+            !selectedPendingOrder ? (
+              <div className="quotation-picker-empty" style={{ margin: 'auto' }}>
+                <ClipboardCheck size={32} style={{ color: '#94a3b8', marginBottom: 8 }} />
+                <div>Chọn một đơn sửa chữa bên trái để xem thông tin lỗi đã báo và tổng hợp báo giá.</div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="quotation-detail-header">
+                  <div>
+                    <div className="quotation-badges-row">
+                      <span className="quotation-code-pill">{selectedPendingOrder.orderCode}</span>
+                      <span
+                        className={`quotation-status-pill ${
+                          selectedPendingOrder.status === 'CHECKED' ? 'approved' : 'sent'
+                        }`}
+                      >
+                        {selectedPendingOrder.statusLabel}
+                      </span>
+                      {selectedPendingOrder.hasInspectionReport && (
+                        <span className="quotation-status-pill approved">Đã có kết quả kiểm tra</span>
+                      )}
+                    </div>
+                    <h3 style={{ margin: '8px 0 4px', fontSize: '1.08rem', color: '#0f172a' }}>
+                      {selectedPendingOrder.deviceName}
+                      {selectedPendingOrder.serialNumber
+                        ? ` (S/N: ${selectedPendingOrder.serialNumber})`
+                        : ''}
+                    </h3>
+                    <div className="quotation-list-sub">
+                      <User size={13} />
+                      <strong>{selectedPendingOrder.customerName || 'Chưa liên kết hồ sơ KH'}</strong>
+                      {selectedPendingOrder.customerPhone && (
+                        <span>• {selectedPendingOrder.customerPhone}</span>
+                      )}
+                      {selectedPendingOrder.receivedAt && (
+                        <span>• Tiếp nhận: {formatQuoteDateTime(selectedPendingOrder.receivedAt)}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {canManage && (
+                    <button
+                      type="button"
+                      className="quotation-create-btn"
+                      onClick={() => openQuoteFromPendingOrder(selectedPendingOrder)}
+                    >
+                      <Plus size={15} />
+                      Áp giá &amp; Lập báo giá cho đơn này
+                    </button>
+                  )}
+                </div>
+
+                {!selectedPendingOrder.customerId && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      fontSize: '0.82rem',
+                      color: '#92400e',
+                    }}
+                  >
+                    <AlertTriangle size={16} />
+                    <span>
+                      Đơn sửa chữa này chưa được liên kết vào hồ sơ khách hàng chuẩn. Vui lòng liên kết khách hàng tại mục <strong>Đơn hàng</strong> để gửi báo giá trực tuyến.
+                    </span>
+                  </div>
+                )}
+
+                <div className="quotation-device-detail-card">
+                  <h4 style={{ margin: '0 0 8px', fontSize: '0.9rem', color: '#0f172a' }}>
+                    Thông tin kiểm tra kỹ thuật &amp; tình trạng lỗi đã báo
+                  </h4>
+                  <div style={{ fontSize: '0.84rem', color: '#334155', lineHeight: 1.55 }}>
+                    <div style={{ marginBottom: 8 }}>
+                      <strong>Mô tả tình trạng trên đơn:</strong>{' '}
+                      {selectedPendingOrder.description || (
+                        <span style={{ color: '#94a3b8' }}>Chưa ghi mô tả trên đơn</span>
+                      )}
+                    </div>
+                    {selectedPendingOrder.latestInspectionMessage && (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          color: '#1e3a8a',
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                          Bản tin kỹ thuật đã báo cho khách
+                          {selectedPendingOrder.latestInspectionAt
+                            ? ` (${formatQuoteDateTime(selectedPendingOrder.latestInspectionAt)})`
+                            : ''}:
+                        </div>
+                        <div>{selectedPendingOrder.latestInspectionMessage}</div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          ) : !selectedQuotation ? (
             <div className="quotation-picker-empty" style={{ margin: 'auto' }}>
               <FileText size={32} style={{ color: '#94a3b8', marginBottom: 8 }} />
-              <div>Chọn một phiếu báo giá bên trái để xem chi tiết, thiết bị và đối soát thanh toán.</div>
+              <div>Chọn một phiếu báo giá bên trái để xem chi tiết, chỉnh sửa giá và đối soát thanh toán.</div>
             </div>
           ) : (
             (() => {
@@ -443,6 +755,21 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
 
                     {canManage && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {selectedQuotation.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            className="quotation-btn-sm"
+                            disabled={acting}
+                            onClick={() => {
+                              setEditingQuotation(selectedQuotation);
+                              setPinnedOrder(undefined);
+                              setIsCreateOpen(true);
+                            }}
+                          >
+                            <Edit2 size={13} style={{ display: 'inline', marginRight: 4 }} />
+                            Chỉnh sửa báo giá / Giá tiền
+                          </button>
+                        )}
                         {selectedQuotation.status === 'DRAFT' && (
                           <button
                             type="button"
@@ -468,6 +795,8 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                           type="button"
                           className="quotation-btn-sm"
                           onClick={() => {
+                            setEditingQuotation(null);
+                            setPinnedOrder(undefined);
                             setCreateForCustomer({
                               id: selectedQuotation.customerId,
                               name: selectedQuotation.customerName,
@@ -522,7 +851,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                   {/* Chi tiết từng thiết bị / đơn sửa chữa */}
                   <div>
                     <h4 style={{ margin: '0 0 10px', fontSize: '0.9rem', color: '#0f172a' }}>
-                      Chi tiết thiết bị trong báo giá ({selectedQuotation.items.length})
+                      Chi tiết thiết bị &amp; Đơn hàng gốc ({selectedQuotation.items.length})
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {selectedQuotation.items.map((item) => (
@@ -535,6 +864,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                               <div style={{ fontSize: '0.77rem', color: '#64748b', marginTop: 2 }}>
                                 {item.deviceType ? `Loại: ${item.deviceType} • ` : ''}
                                 S/N: {item.serialNumber || 'Chưa cập nhật'}
+                                {item.orderStatusLabel ? ` • Trạng thái đơn: ${item.orderStatusLabel}` : ''}
                               </div>
                             </div>
                             <span
@@ -550,11 +880,31 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                             </span>
                           </div>
 
+                          {(item.orderDescription || item.latestInspectionNote) && (
+                            <div
+                              style={{
+                                margin: '8px 0',
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                background: '#f8fafc',
+                                border: '1px solid #e2e8f0',
+                                fontSize: '0.76rem',
+                                color: '#475569',
+                              }}
+                            >
+                              <strong>Thông tin kiểm tra từ đơn hàng:</strong>{' '}
+                              {item.latestInspectionNote || item.orderDescription}
+                            </div>
+                          )}
+
                           {item.diagnosedErrors && item.diagnosedErrors.length > 0 && (
                             <div className="quotation-error-chips">
                               {item.diagnosedErrors.map((err, idx) => (
                                 <span key={`${err.label}-${idx}`} className="quotation-error-chip">
                                   {err.label}
+                                  {err.unitPrice !== undefined && err.unitPrice !== null && err.unitPrice > 0
+                                    ? ` (${formatVnd(err.amount ?? err.unitPrice)})`
+                                    : ''}
                                 </span>
                               ))}
                             </div>
@@ -602,7 +952,13 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                                 : `Tùy chọn BH: ${item.warrantyOptions.map((w) => w.label).join(' / ') || 'Tiêu chuẩn'}`}
                             </span>
                             <span>
-                              Thành tiền máy: <strong style={{ color: '#25437a' }}>{formatVnd(item.finalAmount)}</strong>
+                              {(item.discountAmount ?? 0) > 0 && (
+                                <span style={{ color: '#059669', marginRight: 10 }}>
+                                  Giảm giá: -{formatVnd(item.discountAmount!)}
+                                </span>
+                              )}
+                              Thành tiền máy:{' '}
+                              <strong style={{ color: '#25437a' }}>{formatVnd(item.finalAmount)}</strong>
                             </span>
                           </div>
 
@@ -616,29 +972,45 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Thông tin tài khoản nhận thanh toán VietQR */}
-                  {selectedQuotation.bankInfo && (
-                    <div className="quotation-bank-box">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                        <Landmark size={15} />
-                        Thông tin chuyển khoản VietQR trên phiếu báo giá
+                  {/* Thông tin tài khoản nhận thanh toán VietQR (chỉ hiện khi có cấu hình ngân hàng) */}
+                  {selectedQuotation.bankInfo &&
+                    Boolean(
+                      selectedQuotation.bankInfo.bankAccountNumber?.trim() ||
+                        selectedQuotation.bankInfo.bankName?.trim() ||
+                        selectedQuotation.bankInfo.bankAccountHolder?.trim()
+                    ) && (
+                      <div className="quotation-bank-box">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                          <Landmark size={15} />
+                          Thông tin chuyển khoản VietQR trên phiếu báo giá
+                        </div>
+                        <div className="quotation-bank-grid">
+                          {selectedQuotation.bankInfo.bankName?.trim() && (
+                            <div>
+                              Ngân hàng: <strong>{selectedQuotation.bankInfo.bankName}</strong>
+                              {selectedQuotation.bankInfo.bankBin?.trim()
+                                ? ` (${selectedQuotation.bankInfo.bankBin})`
+                                : ''}
+                            </div>
+                          )}
+                          {selectedQuotation.bankInfo.bankAccountNumber?.trim() && (
+                            <div>
+                              Số TK: <code>{selectedQuotation.bankInfo.bankAccountNumber}</code>
+                            </div>
+                          )}
+                          {selectedQuotation.bankInfo.bankAccountHolder?.trim() && (
+                            <div>
+                              Chủ TK: <strong>{selectedQuotation.bankInfo.bankAccountHolder}</strong>
+                            </div>
+                          )}
+                          {selectedQuotation.bankInfo.transferContent?.trim() && (
+                            <div>
+                              Nội dung CK: <code>{selectedQuotation.bankInfo.transferContent}</code>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div className="quotation-bank-grid">
-                        <div>
-                          Ngân hàng: <strong>{selectedQuotation.bankInfo.bankName}</strong> ({selectedQuotation.bankInfo.bankBin})
-                        </div>
-                        <div>
-                          Số TK: <code>{selectedQuotation.bankInfo.bankAccountNumber}</code>
-                        </div>
-                        <div>
-                          Chủ TK: <strong>{selectedQuotation.bankInfo.bankAccountHolder}</strong>
-                        </div>
-                        <div>
-                          Nội dung CK: <code>{selectedQuotation.bankInfo.transferContent}</code>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                    )}
 
                   {/* Chứng từ thanh toán & Đối soát */}
                   <div className="quotation-proof-box" style={{ marginTop: 0 }}>
@@ -647,7 +1019,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                     </div>
                     {selectedQuotation.paymentProofs.length === 0 ? (
                       <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                        Khách hàng chưa tải lên chứng từ chuyển khoản nào cho báo giá này.
+                        Khách hàng chưa tải lên chứng từ chuyển khoản nào cho báo giá này (Không bắt buộc nếu thanh toán trực tiếp / trả sau).
                       </div>
                     ) : (
                       selectedQuotation.paymentProofs.map((proof) => (
@@ -660,10 +1032,12 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                             fontSize: '0.8rem',
                           }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                            <span>
-                              <strong>{formatVnd(proof.amount)}</strong> · ND: <code>{proof.transferContent}</code>
-                            </span>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                            <div>
+                              <strong>{formatVnd(proof.amount)}</strong> • Nội dung:{' '}
+                              <code>{proof.transferContent}</code> • Gửi lúc{' '}
+                              {formatQuoteDateTime(proof.createdAt)}
+                            </div>
                             <span
                               className={`quotation-status-pill ${
                                 proof.status === 'VERIFIED'
@@ -677,21 +1051,19 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                             </span>
                           </div>
 
-                          <div style={{ marginTop: 4, color: '#64748b', fontSize: '0.75rem' }}>
-                            Gửi lúc: {formatQuoteDateTime(proof.createdAt)}
-                            {proof.verifiedAt ? ` • Đối soát: ${formatQuoteDateTime(proof.verifiedAt)}` : ''}
-                            {proof.note ? ` • Ghi chú: ${proof.note}` : ''}
-                          </div>
+                          {proof.note && (
+                            <div style={{ color: '#475569', marginTop: 4 }}>Ghi chú KH: {proof.note}</div>
+                          )}
 
-                          <div style={{ marginTop: 6 }}>
+                          <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 12 }}>
                             <a
                               href={proof.proofFileUrl}
                               target="_blank"
                               rel="noreferrer"
-                              style={{ color: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              style={{ color: '#2563eb', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                             >
-                              <ExternalLink size={12} />
-                              Xem ảnh/file ({proof.proofFileName || 'Chứng từ'})
+                              <ExternalLink size={13} />
+                              Mở xem chứng từ ({proof.proofFileName || 'Tệp đính kèm'})
                             </a>
                           </div>
 
@@ -702,69 +1074,77 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                           )}
 
                           {canManage && proof.status === 'PENDING_VERIFY' && (
-                            <>
-                              <div className="quotation-proof-actions">
-                                <button
-                                  type="button"
-                                  className="quotation-btn-sm primary"
-                                  disabled={acting}
-                                  onClick={() => void handleVerifyProof(selectedQuotation.id, proof.id, true)}
-                                >
-                                  <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} />
-                                  Xác nhận đã nhận tiền
-                                </button>
-                                <button
-                                  type="button"
-                                  className="quotation-btn-sm danger"
-                                  disabled={acting}
-                                  onClick={() => {
-                                    setRejectingProofId(proof.id);
-                                    setRejectReasonInput('');
-                                  }}
-                                >
-                                  <XCircle size={12} style={{ display: 'inline', marginRight: 4 }} />
-                                  Từ chối chứng từ
-                                </button>
-                              </div>
-
-                              {rejectingProofId === proof.id && (
-                                <div className="quotation-reject-inline">
+                            <div style={{ marginTop: 8 }}>
+                              {rejectingProofId === proof.id ? (
+                                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                                   <input
                                     type="text"
-                                    placeholder="Nhập lý do từ chối chứng từ (VD: Sai số tiền / Chưa nhận được tiền)..."
+                                    placeholder="Nhập lý do từ chối chứng từ..."
                                     value={rejectReasonInput}
                                     onChange={(e) => setRejectReasonInput(e.target.value)}
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 220,
+                                      padding: '6px 10px',
+                                      borderRadius: 8,
+                                      border: '1px solid #cbd5e1',
+                                      fontSize: '0.8rem',
+                                    }}
                                   />
-                                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                                    <button
-                                      type="button"
-                                      className="quotation-btn-sm"
-                                      onClick={() => {
-                                        setRejectingProofId(null);
-                                        setRejectReasonInput('');
-                                      }}
-                                    >
-                                      Hủy
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="quotation-btn-sm danger"
-                                      disabled={acting || !rejectReasonInput.trim()}
-                                      onClick={() =>
-                                        void handleVerifyProof(
-                                          selectedQuotation.id,
-                                          proof.id,
-                                          false,
-                                          rejectReasonInput
-                                        )
-                                      }
-                                    >
-                                      Xác nhận từ chối
-                                    </button>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    className="quotation-btn-sm danger"
+                                    disabled={acting}
+                                    onClick={() =>
+                                      void handleVerifyProof(
+                                        selectedQuotation.id,
+                                        proof.id,
+                                        false,
+                                        rejectReasonInput
+                                      )
+                                    }
+                                  >
+                                    Xác nhận từ chối
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="quotation-btn-sm"
+                                    onClick={() => {
+                                      setRejectingProofId(null);
+                                      setRejectReasonInput('');
+                                    }}
+                                  >
+                                    Hủy
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="quotation-proof-actions">
+                                  <button
+                                    type="button"
+                                    className="quotation-btn-sm primary"
+                                    disabled={acting}
+                                    onClick={() =>
+                                      void handleVerifyProof(selectedQuotation.id, proof.id, true)
+                                    }
+                                  >
+                                    <CheckCircle2 size={13} style={{ display: 'inline', marginRight: 4 }} />
+                                    Xác nhận đã nhận tiền
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="quotation-btn-sm danger"
+                                    disabled={acting}
+                                    onClick={() => {
+                                      setRejectingProofId(proof.id);
+                                      setRejectReasonInput('');
+                                    }}
+                                  >
+                                    <XCircle size={13} style={{ display: 'inline', marginRight: 4 }} />
+                                    Từ chối chứng từ
+                                  </button>
                                 </div>
                               )}
-                            </>
+                            </div>
                           )}
                         </div>
                       ))
@@ -779,21 +1159,37 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
 
       <CreateQuotationModal
         isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        initialCustomerId={createForCustomer?.id}
-        initialCustomerName={createForCustomer?.name}
-        onCreated={(created, sentNow) => {
+        onClose={() => {
+          setIsCreateOpen(false);
+          setEditingQuotation(null);
+          setPinnedOrder(undefined);
+        }}
+        initialCustomerId={createForCustomer?.id || null}
+        initialCustomerName={createForCustomer?.name || null}
+        pinnedOrder={pinnedOrder}
+        editingQuotation={editingQuotation}
+        onCreated={(saved, sentNow) => {
           showToast?.(
-            sentNow
-              ? `Đã tạo và gửi báo giá ${created.quoteCode} (${created.itemCount} máy) cho khách hàng`
-              : `Đã lưu nháp báo giá ${created.quoteCode}`
+            editingQuotation
+              ? `Đã cập nhật báo giá ${saved.quoteCode}`
+              : sentNow
+              ? `Đã tạo và gửi báo giá ${saved.quoteCode} (${saved.itemCount} máy)`
+              : `Đã lưu nháp báo giá ${saved.quoteCode}`
           );
           setIsCreateOpen(false);
-          setSelectedId(created.id);
-          void fetchQuotations(true);
+          setEditingQuotation(null);
+          setPinnedOrder(undefined);
+          setSelectedId(saved.id);
+          setFilterPreset('ALL');
+          void fetchQuotationsAndOrders(true);
         }}
+      />
+
+      <RepairPricingCatalogModal
+        isOpen={isCatalogOpen}
+        onClose={() => setIsCatalogOpen(false)}
+        showToast={showToast}
       />
     </div>
   );
 };
-

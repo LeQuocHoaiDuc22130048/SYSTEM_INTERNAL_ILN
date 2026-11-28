@@ -1,9 +1,9 @@
 package com.suachuabientan.system_internal.modules.quotation.dto;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,11 +12,18 @@ public record CreateQuotationItemRequest(
         UUID repairOrderId,
         @Valid
         List<DiagnosedErrorDto> diagnosedErrors,
-        @NotEmpty(message = "Mỗi thiết bị phải có ít nhất 1 hạng mục báo giá")
         @Valid
         List<QuotationLineItemRequest> lineItems,
         @Valid
-        List<WarrantyOptionDto> warrantyOptions
+        List<WarrantyOptionDto> warrantyOptions,
+        BigDecimal discountAmount
 ) {
+    public CreateQuotationItemRequest(
+            UUID repairOrderId,
+            List<DiagnosedErrorDto> diagnosedErrors,
+            List<QuotationLineItemRequest> lineItems,
+            List<WarrantyOptionDto> warrantyOptions
+    ) {
+        this(repairOrderId, diagnosedErrors, lineItems, warrantyOptions, BigDecimal.ZERO);
+    }
 }
-

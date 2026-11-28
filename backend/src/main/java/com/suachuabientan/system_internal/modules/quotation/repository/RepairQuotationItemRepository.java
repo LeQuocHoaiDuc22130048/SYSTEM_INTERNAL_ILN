@@ -33,5 +33,15 @@ public interface RepairQuotationItemRepository extends JpaRepository<RepairQuota
             ORDER BY q.createdAt DESC
             """)
     List<RepairQuotationItem> findByRepairOrderIdWithQuotation(@Param("repairOrderId") UUID repairOrderId);
+
+    @Query("""
+            SELECT i FROM RepairQuotationItem i
+            JOIN FETCH i.quotation q
+            WHERE i.isDeleted = false
+              AND q.isDeleted = false
+              AND i.repairOrderId IN :orderIds
+            ORDER BY q.createdAt DESC
+            """)
+    List<RepairQuotationItem> findByRepairOrderIdInWithQuotation(@Param("orderIds") Collection<UUID> orderIds);
 }
 

@@ -81,4 +81,43 @@ class PortalSupportConfigServiceTest {
         assertEquals("https://zalo.me/0903999888", response.getZaloUrl());
         verify(repository, times(1)).save(any(PortalSupportConfig.class));
     }
+
+    @Test
+    void updateSupportConfig_allowsClearingBankDetailsToBlank() {
+        sampleConfig.setBankName("MB Bank (Quân Đội)");
+        sampleConfig.setBankBin("970422");
+        sampleConfig.setBankAccountNumber("9964266771");
+        sampleConfig.setBankAccountHolder("CONG TY TNHH KY THUAT CONG NGHE");
+
+        when(repository.findById(defaultConfigId)).thenReturn(Optional.of(sampleConfig));
+        when(repository.save(any(PortalSupportConfig.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UpdatePortalSupportConfigRequest request = UpdatePortalSupportConfigRequest.builder()
+                .hotlineNumber("0964 266 771")
+                .hotlineLabel("Liên hệ kỹ thuật")
+                .zaloUrl("https://zalo.me/0964266771")
+                .bankName("   ")
+                .bankBin("")
+                .bankAccountNumber(" ")
+                .bankAccountHolder("")
+                .build();
+
+        PortalSupportConfigResponse response = service.updateSupportConfig(request, UUID.randomUUID());
+
+        assertEquals("", response.getBankName());
+        assertEquals("", response.getBankBin());
+        assertEquals("", response.getBankAccountNumber());
+        assertEquals("", response.getBankAccountHolder());
+
+        // Even when a cached client omits cleared bank fields (null), PUT must clear them to empty string
+        sampleConfig.setBankName("MB Bank (Quân Đội)");
+        sampleConfig.setBankAccountNumber("9964266771");
+        UpdatePortalSupportConfigRequest omittedBankReq = UpdatePortalSupportConfigRequest.builder()
+                .hotlineNumber("0964 266 771")
+                .zaloUrl("https://zalo.me/0964266771")
+                .build();
+        PortalSupportConfigResponse clearedFromNull = service.updateSupportConfig(omittedBankReq, UUID.randomUUID());
+        assertEquals("", clearedFromNull.getBankName());
+        assertEquals("", clearedFromNull.getBankAccountNumber());
+    }
 }

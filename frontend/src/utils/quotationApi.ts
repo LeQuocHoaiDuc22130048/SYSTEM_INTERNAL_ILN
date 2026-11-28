@@ -6,17 +6,22 @@ import type {
   PendingQuotationOrderResponse,
   QuotationResponse,
   QuotationStatus,
+  RepairServiceCatalogItem,
+  RepairServiceCatalogRequest,
+  RepairWarrantyPackageItem,
+  RepairWarrantyPackageRequest,
   RespondQuotationRequest,
+  UpdateQuotationRequest,
 } from '../types/quotation';
 
 export async function getPendingQuotationOrders(
-  customerId: string
+  customerId?: string
 ): Promise<ApiResult<PendingQuotationOrderResponse[]>> {
   try {
-    const res = await fetch(
-      `/api/v1/repair-quotations/pending-orders?customerId=${encodeURIComponent(customerId)}`,
-      { headers: getAuthHeaders() }
-    );
+    const url = customerId
+      ? `/api/v1/repair-quotations/pending-orders?customerId=${encodeURIComponent(customerId)}`
+      : '/api/v1/repair-quotations/pending-orders';
+    const res = await fetch(url, { headers: getAuthHeaders() });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.data) {
       return { success: true, data: json.data, statusCode: res.status };
@@ -136,6 +141,31 @@ export async function createRepairQuotation(
   }
 }
 
+export async function updateRepairQuotation(
+  quotationId: string,
+  req: UpdateQuotationRequest
+): Promise<ApiResult<QuotationResponse>> {
+  try {
+    const res = await fetch(`/api/v1/repair-quotations/${encodeURIComponent(quotationId)}`, {
+      method: 'PUT',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể cập nhật báo giá',
+      errors: json?.errors,
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
 export async function sendRepairQuotation(
   quotationId: string
 ): Promise<ApiResult<QuotationResponse>> {
@@ -198,6 +228,235 @@ export async function verifyQuotationPaymentProof(
     return {
       success: false,
       message: json?.message || 'Không thể đối soát chứng từ',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+// ── Repair Service Pricing Catalog & Warranty Packages APIs ───────────────
+
+export async function getRepairPricingCatalog(
+  includeInactive = false
+): Promise<ApiResult<RepairServiceCatalogItem[]>> {
+  try {
+    const res = await fetch(`/api/v1/repair-pricing/catalog?includeInactive=${includeInactive}`, {
+      headers: getAuthHeaders(),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể tải bảng giá sửa chữa',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function createRepairPricingCatalogItem(
+  req: RepairServiceCatalogRequest
+): Promise<ApiResult<RepairServiceCatalogItem>> {
+  try {
+    const res = await fetch('/api/v1/repair-pricing/catalog', {
+      method: 'POST',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể thêm hạng mục bảng giá',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function updateRepairPricingCatalogItem(
+  id: string,
+  req: RepairServiceCatalogRequest
+): Promise<ApiResult<RepairServiceCatalogItem>> {
+  try {
+    const res = await fetch(`/api/v1/repair-pricing/catalog/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể cập nhật hạng mục bảng giá',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function deleteRepairPricingCatalogItem(id: string): Promise<ApiResult<void>> {
+  try {
+    const res = await fetch(`/api/v1/repair-pricing/catalog/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok) {
+      return { success: true, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể xóa hạng mục bảng giá',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function getRepairWarrantyPackages(
+  includeInactive = false
+): Promise<ApiResult<RepairWarrantyPackageItem[]>> {
+  try {
+    const res = await fetch(
+      `/api/v1/repair-pricing/warranty-packages?includeInactive=${includeInactive}`,
+      { headers: getAuthHeaders() }
+    );
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể tải danh sách gói bảo hành',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function createRepairWarrantyPackage(
+  req: RepairWarrantyPackageRequest
+): Promise<ApiResult<RepairWarrantyPackageItem>> {
+  try {
+    const res = await fetch('/api/v1/repair-pricing/warranty-packages', {
+      method: 'POST',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể thêm gói bảo hành',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function updateRepairWarrantyPackage(
+  id: string,
+  req: RepairWarrantyPackageRequest
+): Promise<ApiResult<RepairWarrantyPackageItem>> {
+  try {
+    const res = await fetch(`/api/v1/repair-pricing/warranty-packages/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể cập nhật gói bảo hành',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function deleteRepairWarrantyPackage(id: string): Promise<ApiResult<void>> {
+  try {
+    const res = await fetch(`/api/v1/repair-pricing/warranty-packages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok) {
+      return { success: true, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể xóa gói bảo hành',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function getRepairWarrantyPolicy(): Promise<ApiResult<string>> {
+  try {
+    const res = await fetch('/api/v1/repair-pricing/warranty-policy', {
+      headers: getAuthHeaders(),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data !== undefined) {
+      return {
+        success: true,
+        data: json.data?.warrantyPolicy ?? '',
+        statusCode: res.status,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể tải chính sách bảo hành',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function updateRepairWarrantyPolicy(
+  warrantyPolicy: string
+): Promise<ApiResult<string>> {
+  try {
+    const res = await fetch('/api/v1/repair-pricing/warranty-policy', {
+      method: 'PUT',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify({ warrantyPolicy }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data !== undefined) {
+      return {
+        success: true,
+        data: json.data?.warrantyPolicy ?? '',
+        statusCode: res.status,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể lưu chính sách bảo hành',
       statusCode: res.status,
     };
   } catch (err: any) {
@@ -302,4 +561,3 @@ export async function submitCustomerPaymentProof(
     return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
   }
 }
-

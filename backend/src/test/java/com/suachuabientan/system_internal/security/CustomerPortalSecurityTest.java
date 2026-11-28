@@ -10,6 +10,8 @@ import com.suachuabientan.system_internal.modules.customer.controller.PortalPubl
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerOrderDetailResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.PortalTrackRequest;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerPortalService;
+import com.suachuabientan.system_internal.modules.notification.controller.NotificationController;
+import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
 import com.suachuabientan.system_internal.modules.repair.controller.RepairController;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
 import com.suachuabientan.system_internal.modules.repair.service.RepairService;
@@ -40,9 +42,10 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({CustomerPortalController.class, PortalPublicController.class, RepairController.class, WarehouseController.class})
+@WebMvcTest({CustomerPortalController.class, PortalPublicController.class, RepairController.class, WarehouseController.class, NotificationController.class})
 @Import(SecurityConfig.class)
 class CustomerPortalSecurityTest {
 
@@ -51,6 +54,9 @@ class CustomerPortalSecurityTest {
 
     @MockBean
     private CustomerPortalService portalService;
+
+    @MockBean
+    private NotificationService notificationService;
 
     @MockBean
     private RepairService repairService;
@@ -139,6 +145,21 @@ class CustomerPortalSecurityTest {
         mvc.perform(post("/api/v1/portal/track")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void customerWithPortalPermissionCanReadAndMarkOwnNotifications() throws Exception {
+        when(notificationService.getMyNotifications(any(), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+        when(notificationService.countUnread(any())).thenReturn(2L);
+        when(notificationService.markAllAsRead(any())).thenReturn(2L);
+
+        mvc.perform(get("/api/v1/notifications").with(user(customerUser())))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/notifications/unread-count").with(user(customerUser())))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/v1/notifications/read-all").with(user(customerUser())))
                 .andExpect(status().isOk());
     }
 }

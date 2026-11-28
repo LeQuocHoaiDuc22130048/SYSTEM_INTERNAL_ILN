@@ -196,6 +196,9 @@ public class EmployeeService implements InitializingBean {
             }
             try {
                 UserRole newRole = UserRole.valueOf(request.role().toUpperCase());
+                if (user.getRole() == UserRole.CUSTOMER || newRole == UserRole.CUSTOMER) {
+                    throw new BusinessException("Không thể chuyển đổi giữa tài khoản khách hàng (CUSTOMER) và tài khoản nội bộ", 400);
+                }
                 user.setRole(newRole);
                 rbacService.updateRole(user.getId(), newRole);
             } catch (IllegalArgumentException e) {

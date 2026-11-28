@@ -438,6 +438,32 @@ export const CustomerQuotationModal: React.FC<CustomerQuotationModalProps> = ({
                       );
                     })}
                   </div>
+                  {(() => {
+                    const selectedOpt = activeItem.warrantyOptions.find(
+                      (o) => o.code === activeWarrantyCode
+                    );
+                    if (!selectedOpt?.policyContent?.trim()) return null;
+                    return (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          padding: '9px 12px',
+                          borderRadius: 10,
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          fontSize: '0.74rem',
+                          color: '#334155',
+                          lineHeight: 1.5,
+                          whiteSpace: 'pre-line',
+                        }}
+                      >
+                        <strong style={{ color: '#1e3a8a', display: 'block', marginBottom: 3 }}>
+                          Chính sách gói {selectedOpt.label}:
+                        </strong>
+                        {selectedOpt.policyContent}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -537,84 +563,99 @@ export const CustomerQuotationModal: React.FC<CustomerQuotationModalProps> = ({
                 </div>
               </div>
 
-              {quotation.bankInfo && (
+              {quotation.bankInfo &&
+                Boolean(
+                  quotation.bankInfo.bankAccountNumber?.trim() ||
+                    quotation.bankInfo.bankName?.trim() ||
+                    quotation.bankInfo.bankAccountHolder?.trim()
+                ) && (
                 <article className="cq-section-card">
                   <div className="cq-section-label" style={{ justifyContent: 'space-between' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <QrCode size={14} color="#25437a" />
                       Mã QR & Chuyển khoản ngân hàng
                     </span>
-                    <span style={{ color: '#25437a' }}>Napas247</span>
+                    {quotation.bankInfo.vietQrPayload && <span style={{ color: '#25437a' }}>Napas247</span>}
                   </div>
 
                   <div className="cq-qr-row">
-                    <div className="cq-qr-frame">
-                      {qrDataUrl ? (
-                        <img src={qrDataUrl} alt="VietQR" style={{ width: 120, height: 120 }} />
-                      ) : (
-                        <div style={{ width: 120, height: 120, display: 'grid', placeItems: 'center', fontSize: '0.72rem', color: '#64748b' }}>
-                          VietQR
+                    {quotation.bankInfo.vietQrPayload && (
+                      <div className="cq-qr-frame">
+                        {qrDataUrl ? (
+                          <img src={qrDataUrl} alt="VietQR" style={{ width: 120, height: 120 }} />
+                        ) : (
+                          <div style={{ width: 120, height: 120, display: 'grid', placeItems: 'center', fontSize: '0.72rem', color: '#64748b' }}>
+                            VietQR
+                          </div>
+                        )}
+                        <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#25437a', marginTop: 4 }}>
+                          Quét mã VietQR 24/7
                         </div>
-                      )}
-                      <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#25437a', marginTop: 4 }}>
-                        Quét mã VietQR 24/7
                       </div>
-                    </div>
+                    )}
 
                     <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 7, fontSize: '0.76rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                        <span style={{ color: '#64748b' }}>Ngân hàng:</span>
-                        <strong>{quotation.bankInfo.bankName}</strong>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ color: '#64748b' }}>Số tài khoản:</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <strong style={{ color: '#25437a', fontFamily: 'monospace', fontSize: '0.84rem' }}>
-                            {quotation.bankInfo.bankAccountNumber}
+                      {quotation.bankInfo.bankName?.trim() && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                          <span style={{ color: '#64748b' }}>Ngân hàng:</span>
+                          <strong>{quotation.bankInfo.bankName}</strong>
+                        </div>
+                      )}
+                      {quotation.bankInfo.bankAccountNumber?.trim() && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ color: '#64748b' }}>Số tài khoản:</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <strong style={{ color: '#25437a', fontFamily: 'monospace', fontSize: '0.84rem' }}>
+                              {quotation.bankInfo.bankAccountNumber}
+                            </strong>
+                            <button
+                              type="button"
+                              className="cq-copy-btn"
+                              onClick={() => handleCopy('stk', quotation.bankInfo?.bankAccountNumber || '')}
+                            >
+                              {copiedKey === 'stk' ? <Check size={13} /> : <Copy size={13} />}
+                            </button>
+                          </span>
+                        </div>
+                      )}
+                      {quotation.bankInfo.bankAccountHolder?.trim() && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                          <span style={{ color: '#64748b' }}>Chủ TK:</span>
+                          <strong style={{ textAlign: 'right', fontSize: '0.72rem' }}>
+                            {quotation.bankInfo.bankAccountHolder}
                           </strong>
-                          <button
-                            type="button"
-                            className="cq-copy-btn"
-                            onClick={() => handleCopy('stk', quotation.bankInfo?.bankAccountNumber || '')}
-                          >
-                            {copiedKey === 'stk' ? <Check size={13} /> : <Copy size={13} />}
-                          </button>
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                        <span style={{ color: '#64748b' }}>Chủ TK:</span>
-                        <strong style={{ textAlign: 'right', fontSize: '0.72rem' }}>
-                          {quotation.bankInfo.bankAccountHolder}
-                        </strong>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '0.7rem', color: '#64748b', marginBottom: 3 }}>
-                          Nội dung chuyển khoản (Bắt buộc chính xác):
                         </div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            background: '#fffbeb',
-                            border: '1px solid #fde68a',
-                            borderRadius: 8,
-                            padding: '6px 10px',
-                            fontFamily: 'monospace',
-                            fontWeight: 700,
-                            color: '#78350f',
-                          }}
-                        >
-                          <span>{quotation.bankInfo.transferContent}</span>
-                          <button
-                            type="button"
-                            className="cq-copy-btn"
-                            onClick={() => handleCopy('ndck', quotation.bankInfo?.transferContent || '')}
+                      )}
+                      {quotation.bankInfo.transferContent?.trim() && (
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748b', marginBottom: 3 }}>
+                            Nội dung chuyển khoản (Bắt buộc chính xác):
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              background: '#fffbeb',
+                              border: '1px solid #fde68a',
+                              borderRadius: 8,
+                              padding: '6px 10px',
+                              fontFamily: 'monospace',
+                              fontWeight: 700,
+                              color: '#78350f',
+                            }}
                           >
-                            {copiedKey === 'ndck' ? <Check size={13} /> : <Copy size={13} />}
-                          </button>
+                            <span>{quotation.bankInfo.transferContent}</span>
+                            <button
+                              type="button"
+                              className="cq-copy-btn"
+                              onClick={() => handleCopy('ndck', quotation.bankInfo?.transferContent || '')}
+                            >
+                              {copiedKey === 'ndck' ? <Check size={13} /> : <Copy size={13} />}
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </div>
                 </article>

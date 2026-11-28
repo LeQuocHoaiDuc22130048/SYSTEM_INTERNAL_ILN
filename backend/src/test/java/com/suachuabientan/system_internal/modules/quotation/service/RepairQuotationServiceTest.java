@@ -331,4 +331,91 @@ class RepairQuotationServiceTest {
         assertEquals(PaymentProofStatus.VERIFIED, verified.status());
         assertEquals(staffId, verified.verifiedBy());
     }
+
+    @Test
+    void createAndUpdateQuotation_supportsFaultPricingDiscountAndEditing() {
+        UUID orderId = UUID.randomUUID();
+        RepairOrder order = RepairOrder.builder()
+                .orderCode("RO-20261128-001")
+                .deviceName("Kaco 92kw")
+                .serialNumber("KC-001")
+                .customerId(customerId)
+                .customerName("Anh Quang Solar")
+                .status(RepairStatus.CHECKED)
+                .description("chết công suất, hỏng relay")
+                .receivedBy(staffId)
+                .receivedAt(Instant.now())
+                .build();
+        order.setId(orderId);
+
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(quotationItemRepository.findOrderIdsWithActiveQuotations(any(), any())).thenReturn(List.of());
+        when(customerRepository.findByIdAndIsDeletedFalse(customerId)).thenReturn(Optional.of(customer));
+        when(quotationRepository.existsByQuoteCode(any())).thenReturn(false);
+
+        final RepairQuotation[] savedRef = new RepairQuotation[1];
+        when(quotationRepository.save(any())).thenAnswer(inv -> {
+            RepairQuotation q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(UUID.randomUUID());
+            q.getItems().forEach(i -> {
+                if (i.getId() == null) i.setId(UUID.randomUUID());
+            });
+            savedRef[0] = q;
+            return q;
+        });
+
+        // Create quotation directly from priced technical faults + discount (without manual lineItems)
+        CreateQuotationRequest createReq = new CreateQuotationRequest(
+                customerId,
+                "Báo giá Kaco 92kw",
+                "Áp giá theo lỗi kỹ thuật",
+                null,
+                false,
+                List.of(new CreateQuotationItemRequest(
+                        orderId,
+                        List.of(
+                                new DiagnosedErrorDto(null, "Chết công suất IGBT", "CRITICAL", 1, new BigDecimal("2800000"), null, "Cháy nặng +300k"),
+                                new DiagnosedErrorDto(null, "Hỏng relay đóng ngắt", "MEDIUM", 2, new BigDecimal("750000"), null, null)
+                        ),
+                        List.of(),
+                        null,
+                        new BigDecimal("300000")
+                ))
+        );
+
+        QuotationResponse created = service.createQuotation(createReq, staffId);
+        // Gross = 2,800,000 + 2*750,000 = 4,300,000; Discount = 300,000 -> Net baseCost = 4,000,000
+        assertEquals(QuotationStatus.DRAFT, created.status());
+        assertEquals(0, new BigDecimal("4000000").compareTo(created.totalEstimatedAmount()));
+        assertEquals(0, new BigDecimal("300000").compareTo(created.items().get(0).discountAmount()));
+        assertEquals(2, created.items().get(0).lineItems().size());
+
+        when(quotationRepository.findByIdAndIsDeletedFalse(created.id())).thenReturn(Optional.of(savedRef[0]));
+        when(customerAccountRepository.findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(customerId))
+                .thenReturn(List.of(customerAccount));
+
+        // Now edit the quotation prices and send to customer
+        UpdateQuotationRequest updateReq = new UpdateQuotationRequest(
+                "Báo giá Kaco 92kw (Đã điều chỉnh)",
+                "Hỗ trợ thêm giá cho khách quen",
+                null,
+                true,
+                false,
+                List.of(new CreateQuotationItemRequest(
+                        orderId,
+                        List.of(
+                                new DiagnosedErrorDto(null, "Chết công suất IGBT", "CRITICAL", 1, new BigDecimal("2500000"), null, null),
+                                new DiagnosedErrorDto(null, "Hỏng relay đóng ngắt", "MEDIUM", 1, new BigDecimal("700000"), null, null)
+                        ),
+                        List.of(),
+                        null,
+                        new BigDecimal("200000")
+                ))
+        );
+
+        QuotationResponse updated = service.updateQuotation(created.id(), updateReq, staffId);
+        assertEquals(QuotationStatus.SENT, updated.status());
+        assertEquals("Báo giá Kaco 92kw (Đã điều chỉnh)", updated.title());
+        assertEquals(0, new BigDecimal("3000000").compareTo(updated.totalEstimatedAmount()));
+    }
 }
