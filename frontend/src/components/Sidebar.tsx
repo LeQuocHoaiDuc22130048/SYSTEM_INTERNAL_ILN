@@ -46,7 +46,7 @@ export type SidebarTab =
   | 'terminal'
   | 'media-cleanup';
 
-type GroupKey = 'attendance' | 'device' | 'business' | 'accounts';
+type GroupKey = 'attendance' | 'device' | 'orders' | 'customers' | 'accounts';
 
 interface SidebarProps {
   activeTab: SidebarTab;
@@ -73,12 +73,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const showAccountsTab = useMemo(() => canAccessTab(currentUser, 'accounts') || canAccessTab(currentUser, 'terminal') || canAccessTab(currentUser, 'media-cleanup'), [currentUser]);
   const canViewCustomers = useMemo(() => hasPermission(currentUser, 'CUSTOMER_VIEW'), [currentUser]);
+  const showOrdersGroup = useMemo(
+    () =>
+      canAccessTab(currentUser, 'orders') ||
+      canAccessTab(currentUser, 'quotations') ||
+      canAccessTab(currentUser, 'warehouse') ||
+      canAccessTab(currentUser, 'locations'),
+    [currentUser]
+  );
+  const showCustomersGroup = useMemo(
+    () => canViewCustomers || canAccessTab(currentUser, 'customer-requests'),
+    [canViewCustomers, currentUser]
+  );
 
   // Xác định nhóm cha tương ứng với tab
   const getGroupByTab = (tab: SidebarTab): GroupKey | null => {
     if (tab === 'monthly' || tab === 'daily') return 'attendance';
     if (tab === 'devices' || tab === 'updates' || tab === 'banners') return 'device';
-    if (tab === 'orders' || tab === 'quotations' || tab === 'customers' || tab === 'customer-requests' || tab === 'warehouse' || tab === 'locations') return 'business';
+    if (tab === 'orders' || tab === 'quotations' || tab === 'warehouse' || tab === 'locations') return 'orders';
+    if (tab === 'customers' || tab === 'customer-requests') return 'customers';
     if (tab === 'accounts' || tab === 'terminal' || tab === 'media-cleanup') return 'accounts';
     return null;
   };
@@ -118,7 +131,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Kiểm tra nhóm nào có chứa tab đang active
   const isAttendanceActive = activeTab === 'monthly' || activeTab === 'daily';
   const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners';
-  const isBusinessActive = activeTab === 'orders' || activeTab === 'quotations' || activeTab === 'customers' || activeTab === 'customer-requests' || activeTab === 'warehouse' || activeTab === 'locations';
+  const isOrdersGroupActive = activeTab === 'orders' || activeTab === 'quotations' || activeTab === 'warehouse' || activeTab === 'locations';
+  const isCustomersGroupActive = activeTab === 'customers' || activeTab === 'customer-requests';
   const isAccountsActive = activeTab === 'accounts' || activeTab === 'terminal' || activeTab === 'media-cleanup';
 
   return (
@@ -363,151 +377,195 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* NHÓM 3: NGHIỆP VỤ */}
-        <div className={`sidebar-nav-item-wrap menu-group ${openGroup === 'business' ? 'open' : ''}`}>
-          <button
-            type="button"
-            className={`menu-group-header ${openGroup === 'business' ? 'open' : ''} ${isBusinessActive ? 'has-active' : ''}`}
-            onClick={() => handleToggleGroup('business')}
-            title={isCollapsed ? 'Nghiệp vụ' : undefined}
-          >
-            {/* Thanh trạng thái ẩn hiện ở cạnh trái */}
-            <span
-              className={`group-status-bar ${openGroup === 'business' ? 'open' : ''} ${isBusinessActive ? 'active' : ''}`}
-            />
-            <div className="menu-group-title">
-              <Wrench size={19} className="group-icon" />
-              <span className="menu-label">Nghiệp vụ</span>
-            </div>
-            <div className="group-header-right">
-              {isBusinessActive && openGroup !== 'business' && (
-                <span className="group-active-dot" title="Có mục đang chọn" />
-              )}
-              <ChevronDown
-                size={16}
-                className={`group-chevron ${openGroup === 'business' ? 'rotated' : ''}`}
+        {/* NHÓM 3A: ĐƠN HÀNG */}
+        {showOrdersGroup && (
+          <div className={`sidebar-nav-item-wrap menu-group ${openGroup === 'orders' ? 'open' : ''}`}>
+            <button
+              type="button"
+              className={`menu-group-header ${openGroup === 'orders' ? 'open' : ''} ${isOrdersGroupActive ? 'has-active' : ''}`}
+              onClick={() => handleToggleGroup('orders')}
+              title={isCollapsed ? 'Đơn hàng' : undefined}
+            >
+              <span
+                className={`group-status-bar ${openGroup === 'orders' ? 'open' : ''} ${isOrdersGroupActive ? 'active' : ''}`}
               />
-            </div>
-          </button>
-
-          {/* Submenu inline cho chế độ bình thường */}
-          <div className={`menu-sub-items-wrapper ${openGroup === 'business' ? 'open' : ''}`}>
-            <div className="menu-sub-items">
-              <button
-                className={`menu-item ${activeTab === 'orders' ? 'active' : ''}`}
-                onClick={() => handleTabClick('orders')}
-                style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
-              >
-                <ClipboardList size={16} className="item-icon" />
-                <span>Đơn sửa chữa</span>
-              </button>
-              <button
-                className={`menu-item ${activeTab === 'quotations' ? 'active' : ''}`}
-                onClick={() => handleTabClick('quotations')}
-                style={{ display: canAccessTab(currentUser, 'quotations') ? undefined : 'none' }}
-              >
-                <FileText size={16} className="item-icon" />
-                <span>Quản lý báo giá</span>
-              </button>
-              {canViewCustomers && (
-                <button
-                  className={`menu-item ${activeTab === 'customers' ? 'active' : ''}`}
-                  onClick={() => handleTabClick('customers')}
-                  style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
-                >
-                  <Users size={16} className="item-icon" />
-                  <span>Hồ sơ khách hàng</span>
-                </button>
-              )}
-              <button
-                className={`menu-item ${activeTab === 'customer-requests' ? 'active' : ''}`}
-                onClick={() => handleTabClick('customer-requests')}
-                style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
-              >
-                <MessageSquare size={16} className="item-icon" />
-                <span>Yêu cầu &amp; Đánh giá KH</span>
-              </button>
-              <button
-                className={`menu-item ${activeTab === 'warehouse' ? 'active' : ''}`}
-                onClick={() => handleTabClick('warehouse')}
-                style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
-              >
-                <Boxes size={16} className="item-icon" />
-                <span>Kho bo mạch & Linh kiện</span>
-              </button>
-              <button
-                className={`menu-item ${activeTab === 'locations' ? 'active' : ''}`}
-                onClick={() => handleTabClick('locations')}
-                style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
-              >
-                <MapPin size={16} className="item-icon" />
-                <span>Vị trí & Kệ kho</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Submenu flyout nổi cho chế độ thu gọn (mini-sidebar) */}
-          {isCollapsed && (
-            <div className="sidebar-flyout-menu">
-              <div className="flyout-header">
-                <Wrench size={16} />
-                <span>Nghiệp vụ</span>
+              <div className="menu-group-title">
+                <Wrench size={19} className="group-icon" />
+                <span className="menu-label">Đơn hàng</span>
               </div>
-              <div className="flyout-items">
+              <div className="group-header-right">
+                {isOrdersGroupActive && openGroup !== 'orders' && (
+                  <span className="group-active-dot" title="Có mục đang chọn" />
+                )}
+                <ChevronDown
+                  size={16}
+                  className={`group-chevron ${openGroup === 'orders' ? 'rotated' : ''}`}
+                />
+              </div>
+            </button>
+
+            <div className={`menu-sub-items-wrapper ${openGroup === 'orders' ? 'open' : ''}`}>
+              <div className="menu-sub-items">
                 <button
-                  className={`flyout-item ${activeTab === 'orders' ? 'active' : ''}`}
+                  className={`menu-item ${activeTab === 'orders' ? 'active' : ''}`}
                   onClick={() => handleTabClick('orders')}
                   style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
                 >
-                  <ClipboardList size={15} />
+                  <ClipboardList size={16} className="item-icon" />
                   <span>Đơn sửa chữa</span>
                 </button>
                 <button
-                  className={`flyout-item ${activeTab === 'quotations' ? 'active' : ''}`}
+                  className={`menu-item ${activeTab === 'quotations' ? 'active' : ''}`}
                   onClick={() => handleTabClick('quotations')}
                   style={{ display: canAccessTab(currentUser, 'quotations') ? undefined : 'none' }}
                 >
-                  <FileText size={15} />
+                  <FileText size={16} className="item-icon" />
                   <span>Quản lý báo giá</span>
                 </button>
-                {canViewCustomers && (
-                  <button
-                    className={`flyout-item ${activeTab === 'customers' ? 'active' : ''}`}
-                    onClick={() => handleTabClick('customers')}
-                    style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
-                  >
-                    <Users size={15} />
-                    <span>Hồ sơ khách hàng</span>
-                  </button>
-                )}
                 <button
-                  className={`flyout-item ${activeTab === 'customer-requests' ? 'active' : ''}`}
-                  onClick={() => handleTabClick('customer-requests')}
-                  style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
-                >
-                  <MessageSquare size={15} />
-                  <span>Yêu cầu &amp; Đánh giá KH</span>
-                </button>
-                <button
-                  className={`flyout-item ${activeTab === 'warehouse' ? 'active' : ''}`}
+                  className={`menu-item ${activeTab === 'warehouse' ? 'active' : ''}`}
                   onClick={() => handleTabClick('warehouse')}
                   style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
                 >
-                  <Boxes size={15} />
+                  <Boxes size={16} className="item-icon" />
                   <span>Kho bo mạch & Linh kiện</span>
                 </button>
                 <button
-                  className={`flyout-item ${activeTab === 'locations' ? 'active' : ''}`}
+                  className={`menu-item ${activeTab === 'locations' ? 'active' : ''}`}
                   onClick={() => handleTabClick('locations')}
                   style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
                 >
-                  <MapPin size={15} />
+                  <MapPin size={16} className="item-icon" />
                   <span>Vị trí & Kệ kho</span>
                 </button>
               </div>
             </div>
-          )}
-        </div>
+
+            {isCollapsed && (
+              <div className="sidebar-flyout-menu">
+                <div className="flyout-header">
+                  <Wrench size={16} />
+                  <span>Đơn hàng</span>
+                </div>
+                <div className="flyout-items">
+                  <button
+                    className={`flyout-item ${activeTab === 'orders' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('orders')}
+                    style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
+                  >
+                    <ClipboardList size={15} />
+                    <span>Đơn sửa chữa</span>
+                  </button>
+                  <button
+                    className={`flyout-item ${activeTab === 'quotations' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('quotations')}
+                    style={{ display: canAccessTab(currentUser, 'quotations') ? undefined : 'none' }}
+                  >
+                    <FileText size={15} />
+                    <span>Quản lý báo giá</span>
+                  </button>
+                  <button
+                    className={`flyout-item ${activeTab === 'warehouse' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('warehouse')}
+                    style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
+                  >
+                    <Boxes size={15} />
+                    <span>Kho bo mạch & Linh kiện</span>
+                  </button>
+                  <button
+                    className={`flyout-item ${activeTab === 'locations' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('locations')}
+                    style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
+                  >
+                    <MapPin size={15} />
+                    <span>Vị trí & Kệ kho</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* NHÓM 3B: KHÁCH HÀNG */}
+        {showCustomersGroup && (
+          <div className={`sidebar-nav-item-wrap menu-group ${openGroup === 'customers' ? 'open' : ''}`}>
+            <button
+              type="button"
+              className={`menu-group-header ${openGroup === 'customers' ? 'open' : ''} ${isCustomersGroupActive ? 'has-active' : ''}`}
+              onClick={() => handleToggleGroup('customers')}
+              title={isCollapsed ? 'Khách hàng' : undefined}
+            >
+              <span
+                className={`group-status-bar ${openGroup === 'customers' ? 'open' : ''} ${isCustomersGroupActive ? 'active' : ''}`}
+              />
+              <div className="menu-group-title">
+                <Users size={19} className="group-icon" />
+                <span className="menu-label">Khách hàng</span>
+              </div>
+              <div className="group-header-right">
+                {isCustomersGroupActive && openGroup !== 'customers' && (
+                  <span className="group-active-dot" title="Có mục đang chọn" />
+                )}
+                <ChevronDown
+                  size={16}
+                  className={`group-chevron ${openGroup === 'customers' ? 'rotated' : ''}`}
+                />
+              </div>
+            </button>
+
+            <div className={`menu-sub-items-wrapper ${openGroup === 'customers' ? 'open' : ''}`}>
+              <div className="menu-sub-items">
+                {canViewCustomers && (
+                  <button
+                    className={`menu-item ${activeTab === 'customers' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('customers')}
+                    style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
+                  >
+                    <Users size={16} className="item-icon" />
+                    <span>Hồ sơ khách hàng</span>
+                  </button>
+                )}
+                <button
+                  className={`menu-item ${activeTab === 'customer-requests' ? 'active' : ''}`}
+                  onClick={() => handleTabClick('customer-requests')}
+                  style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
+                >
+                  <MessageSquare size={16} className="item-icon" />
+                  <span>Yêu cầu &amp; Đánh giá KH</span>
+                </button>
+              </div>
+            </div>
+
+            {isCollapsed && (
+              <div className="sidebar-flyout-menu">
+                <div className="flyout-header">
+                  <Users size={16} />
+                  <span>Khách hàng</span>
+                </div>
+                <div className="flyout-items">
+                  {canViewCustomers && (
+                    <button
+                      className={`flyout-item ${activeTab === 'customers' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('customers')}
+                      style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
+                    >
+                      <Users size={15} />
+                      <span>Hồ sơ khách hàng</span>
+                    </button>
+                  )}
+                  <button
+                    className={`flyout-item ${activeTab === 'customer-requests' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('customer-requests')}
+                    style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
+                  >
+                    <MessageSquare size={15} />
+                    <span>Yêu cầu &amp; Đánh giá KH</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* NHÓM 4: QUẢN LÝ TÀI KHOẢN — chỉ ADMIN+ */}
         {showAccountsTab && (
