@@ -48,5 +48,9 @@ test('does not warn when customer approved, submitted payment, rejected, or orde
     isOrderAwaitingCustomerConfirmation({ status: 'CANCELLED', confirmationStatus: 'PENDING_CUSTOMER' }),
     false,
   );
+  assert.equal(
+    isOrderAwaitingCustomerConfirmation({ status: 'RETURNED', confirmationStatus: 'PENDING_CUSTOMER' }),
+    false,
+  );
 });
 

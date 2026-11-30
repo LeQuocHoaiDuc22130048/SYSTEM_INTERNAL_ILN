@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/app_banner.dart';
 import '../models/repair_quotation.dart';
+import '../models/repair_workflow_step.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
 import '../utils/api_client.dart';
@@ -34,6 +35,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   bool _isLoading = true;
   String? _error;
   List<Map<String, dynamic>> _orders = [];
+  List<RepairWorkflowStep> _workflowSteps = List<RepairWorkflowStep>.from(
+    RepairWorkflowStep.defaults,
+  );
   List<RepairQuotationModel> _quotations = [];
   List<AppBanner> _banners = const [];
   bool _isLoadingBanners = true;
@@ -80,6 +84,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   @override
   void initState() {
     super.initState();
+    _fetchWorkflowSteps();
     _fetchOrders();
     _fetchQuotations();
     _fetchBanners();
@@ -87,6 +92,23 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     _fetchAccountProfile();
     _fetchMyFeedbacks();
     _fetchPortalNotifications();
+  }
+
+  Future<void> _fetchWorkflowSteps() async {
+    try {
+      final api = context.read<AuthProvider>().api;
+      final data = await api.get('/api/v1/portal/repair-workflow/steps');
+      if (data is List && data.isNotEmpty && mounted) {
+        setState(() {
+          _workflowSteps = data
+              .whereType<Map<String, dynamic>>()
+              .map(RepairWorkflowStep.fromJson)
+              .toList();
+        });
+      }
+    } catch (_) {
+      // Keep default workflow steps on failure
+    }
   }
 
   @override
@@ -590,6 +612,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         'COMPLETED',
         'DELIVERED',
         'CANCELLED',
+        'RETURNED',
       };
       if (!rawCodes.contains(upperLabel)) {
         return cleanLabel.replaceAll('test', 'kiểm tra');
@@ -597,21 +620,23 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
     switch (normalizedStatus) {
       case 'PENDING':
-        return 'Đã tiếp nhận';
+        return 'Chưa kiểm tra';
       case 'WAITING_FOR_CHECK':
         return 'Chờ kiểm tra';
       case 'CHECKING':
-        return 'Đang kiểm tra & chẩn đoán';
+        return 'Đang kiểm tra';
       case 'CHECKED':
         return 'Đã kiểm tra';
       case 'IN_PROGRESS':
-        return 'Đang tiến hành sửa chữa';
+        return 'Đang sửa';
       case 'COMPLETED':
-        return 'Đã sửa xong & kiểm tra thành công';
+        return 'Hoàn thành';
       case 'DELIVERED':
-        return 'Đã bàn giao cho khách';
+        return 'Có thể hoàn thành';
       case 'CANCELLED':
-        return 'Đã trả thiết bị / Hủy đơn';
+        return 'Đã hủy';
+      case 'RETURNED':
+        return 'Đã trả hàng';
       default:
         return 'Đang xử lý';
     }
@@ -718,7 +743,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       } else if (_selectedFilter == 'DELIVERED') {
         if (status != 'DELIVERED') return false;
       } else if (_selectedFilter == 'HISTORY') {
-        final match = status == 'DELIVERED' || status == 'COMPLETED' || status == 'CANCELLED';
+        final match = status == 'DELIVERED' || status == 'COMPLETED' || status == 'CANCELLED' || status == 'RETURNED';
         if (!match) return false;
       }
 
@@ -1204,9 +1229,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       elevation: 0,
                     ),
-                    onPressed: () {
+                    onPressed: () async {
                       final model = modelController.text.trim();
+                      final serial = serialController.text.trim();
                       final issue = issueController.text.trim();
+                      final address = addressController.text.trim();
                       if (model.isEmpty || issue.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
@@ -1216,8 +1243,43 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         );
                         return;
                       }
-                      Navigator.of(ctx).pop();
-                      _showRequestSuccessDialog(model);
+                      final fullIssue = address.isNotEmpty
+                          ? '$issue\nĐịa chỉ nhận thiết bị: $address'
+                          : issue;
+                      try {
+                        final api = context.read<AuthProvider>().api;
+                        final res = await api.post(
+                          '/api/v1/customer/repair-requests',
+                          body: {
+                            'deviceName': model,
+                            if (serial.isNotEmpty) 'serialNumber': serial,
+                            'issueDescription': fullIssue,
+                            'priority': 'NORMAL',
+                          },
+                        );
+                        if (!ctx.mounted) return;
+                        final code = res is Map<String, dynamic>
+                            ? res['requestCode']?.toString()
+                            : null;
+                        Navigator.of(ctx).pop();
+                        _showRequestSuccessDialog(model, requestCode: code);
+                      } on ApiException catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(e.message),
+                            backgroundColor: const Color(0xFFDC2626),
+                          ),
+                        );
+                      } catch (_) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Không thể gửi yêu cầu sửa chữa. Vui lòng thử lại.'),
+                            backgroundColor: Color(0xFFDC2626),
+                          ),
+                        );
+                      }
                     },
                     child: const Text('Gửi phiếu yêu cầu sửa chữa', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                   ),
@@ -1230,8 +1292,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
-  void _showRequestSuccessDialog(String model) {
-    final ticketCode = 'YC-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+  void _showRequestSuccessDialog(String model, {String? requestCode}) {
+    final ticketCode = (requestCode != null && requestCode.isNotEmpty)
+        ? requestCode
+        : 'RQ-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2677,6 +2741,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         return const Color(0xFF0D9488); // Teal
       case 'CANCELLED':
         return const Color(0xFFE11D48); // Rose
+      case 'RETURNED':
+        return const Color(0xFFDB2777); // Pink
       default:
         return const Color(0xFF475569);
     }
@@ -2700,6 +2766,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         return const Color(0xFFCCFBF1);
       case 'CANCELLED':
         return const Color(0xFFFFE4E6);
+      case 'RETURNED':
+        return const Color(0xFFFCE7F3);
       default:
         return const Color(0xFFF1F5F9);
     }
@@ -2723,6 +2791,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         return const Color(0xFF99F6E4);
       case 'CANCELLED':
         return const Color(0xFFFECDD3);
+      case 'RETURNED':
+        return const Color(0xFFF9A8D4);
       default:
         return const Color(0xFFE2E8F0);
     }
@@ -2745,6 +2815,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         return LucideIcons.packageCheck;
       case 'CANCELLED':
         return LucideIcons.xCircle;
+      case 'RETURNED':
+        return LucideIcons.rotateCcw;
       default:
         return LucideIcons.activity;
     }
@@ -3748,11 +3820,14 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 5-Step Process Stepper (Stitch Design)
+                      // Dynamic Process Stepper
                       _buildMiniProgressTimeline(
                         timelineStep,
                         isCompleted: status == 'COMPLETED',
                         isDelivered: status == 'DELIVERED',
+                        statusCode: status,
+                        workflowStepId: ord['workflowStepId']?.toString(),
+                        workflowStepName: ord['workflowStepName']?.toString(),
                       ),
                       const SizedBox(height: 14),
 
@@ -3850,7 +3925,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   static bool _isAwaitingCustomerConfirmation(Map<String, dynamic> ord) {
     final status = (ord['status'] ?? '').toString().trim().toUpperCase();
-    if (status == 'DELIVERED' || status == 'CANCELLED') {
+    if (status == 'DELIVERED' || status == 'CANCELLED' || status == 'RETURNED') {
       return false;
     }
     final confirmStatus = (ord['confirmationStatus'] ?? 'PENDING_CUSTOMER')
@@ -3860,13 +3935,76 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     return confirmStatus.isEmpty || confirmStatus == 'PENDING_CUSTOMER';
   }
 
-  // 5-Step Stepper inside card (Stitch Design)
+  // Dynamic Workflow Stepper inside card
   Widget _buildMiniProgressTimeline(
     int currentStep, {
     bool isCompleted = false,
     bool isDelivered = false,
+    String? statusCode,
+    String? workflowStepId,
+    String? workflowStepName,
   }) {
-    final stages = ['Tiếp nhận', 'Kiểm tra', 'Sửa chữa', 'Kiểm tra tải', 'Bàn giao'];
+    final normalizedCode = (statusCode ?? '').toUpperCase();
+    if (normalizedCode == 'CANCELLED' || normalizedCode == 'RETURNED') {
+      final isReturned = normalizedCode == 'RETURNED';
+      final color = isReturned ? const Color(0xFFDB2777) : const Color(0xFFE11D48);
+      final bgColor = isReturned ? const Color(0xFFFCE7F3) : const Color(0xFFFFE4E6);
+      final label = (workflowStepName != null && workflowStepName.trim().isNotEmpty)
+          ? workflowStepName.trim()
+          : (isReturned ? 'Đã trả hàng' : 'Đã hủy');
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isReturned ? LucideIcons.rotateCcw : LucideIcons.xCircle,
+              size: 14,
+              color: color,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final mainSteps = _workflowSteps
+        .where((s) => !s.isTerminal && s.active)
+        .toList();
+    final stages = mainSteps.isNotEmpty
+        ? mainSteps.map((s) => s.name).toList()
+        : const ['Chưa kiểm tra', 'Đang kiểm tra', 'Đang sửa', 'Hoàn thành', 'Có thể hoàn thành'];
+
+    int resolvedIdx = currentStep;
+    if (mainSteps.isNotEmpty) {
+      if (workflowStepId != null && workflowStepId.isNotEmpty) {
+        final idxById = mainSteps.indexWhere((s) => s.id == workflowStepId);
+        if (idxById >= 0) resolvedIdx = idxById;
+      } else if (normalizedCode.isNotEmpty) {
+        final norm = normalizedCode == 'WAITING_FOR_CHECK'
+            ? 'PENDING'
+            : (normalizedCode == 'CHECKED' ? 'CHECKING' : normalizedCode);
+        final idxByStatus = mainSteps.indexWhere((s) => s.mappedStatus == norm);
+        if (idxByStatus >= 0) resolvedIdx = idxByStatus;
+      }
+    }
+    if (resolvedIdx < 0) resolvedIdx = 0;
+    if (resolvedIdx >= stages.length) resolvedIdx = stages.length - 1;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
@@ -3882,7 +4020,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             children: [
               const Expanded(
                 child: Text(
-                  'TIẾN TRÌNH KỸ THUẬT',
+                  'QUY TRÌNH SỬA CHỮA',
                   style: TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
@@ -3895,9 +4033,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               ),
               const SizedBox(width: 8),
               Text(
-                isDelivered
-                    ? 'đã bàn giao'
-                    : (isCompleted ? 'đã kiểm tra tải' : 'bước ${currentStep + 1}/5'),
+                'Bước ${resolvedIdx + 1}/${stages.length}: ${stages[resolvedIdx]}',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
@@ -3912,14 +4048,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: List.generate(stages.length, (stepIdx) {
-              final isDone = isDelivered || stepIdx < currentStep || (isCompleted && stepIdx <= 3);
-              final isCurrent = !isDelivered && stepIdx == currentStep && !(isCompleted && stepIdx <= 3);
+              final isDone = isDelivered || stepIdx < resolvedIdx;
+              final isCurrent = !isDelivered && stepIdx == resolvedIdx;
 
               Color bg;
               if (isDone) {
                 bg = const Color(0xFF10B981);
               } else if (isCurrent) {
-                bg = const Color(0xFF2563EB);
+                bg = mainSteps.isNotEmpty && stepIdx < mainSteps.length
+                    ? mainSteps[stepIdx].colorValue
+                    : const Color(0xFF2563EB);
               } else {
                 bg = const Color(0xFFE2E8F0);
               }
@@ -6668,12 +6806,19 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
 
                                     // Event 2..N: Updates from technical logs
                                     for (final up in updates) {
-                                      final upTitle = (up['title'] ?? '').toString().trim();
+                                      final upTitle = (up['workflowStepName'] ?? up['title'] ?? '').toString().trim();
                                       final upDate = _CustomerPortalMobilePageState._formatVietnameseDate(
                                         (up['publishedAt'] ?? up['createdAt'])?.toString(),
                                       );
                                       final upMessage = (up['message'] ?? up['content'] ?? '').toString().trim();
                                       final upActor = (up['author'] ?? up['authorName'] ?? up['staffName'])?.toString().trim();
+                                      final upMedia = (up['media'] is List) ? (up['media'] as List) : const [];
+                                      Color evDotColor = const Color(0xFF10B981);
+                                      final rawHex = (up['workflowStepColor'] ?? '').toString().trim().replaceFirst('#', '');
+                                      if (rawHex.length == 6) {
+                                        final parsed = int.tryParse('FF$rawHex', radix: 16);
+                                        if (parsed != null) evDotColor = Color(parsed);
+                                      }
                                       timelineEvents.add({
                                         'title': upTitle.isNotEmpty ? upTitle : 'Ghi nhận tiến độ kỹ thuật',
                                         'date': upDate,
@@ -6684,7 +6829,8 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                                 ? 'KTV: $assignedTechName'
                                                 : 'Bộ phận Kỹ thuật & Đo kiểm'),
                                         'icon': LucideIcons.wrench,
-                                        'color': const Color(0xFF10B981),
+                                        'color': evDotColor,
+                                        'media': upMedia,
                                       });
                                     }
 
@@ -6747,6 +6893,7 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                         final evActor = ev['actor'] as String;
                                         final evIcon = ev['icon'] as IconData;
                                         final evColor = ev['color'] as Color;
+                                        final evMedia = (ev['media'] is List) ? (ev['media'] as List) : const [];
 
                                         return IntrinsicHeight(
                                           child: Row(
@@ -6825,6 +6972,47 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                                             fontSize: 12,
                                                             color: Color(0xFF475569),
                                                             height: 1.35,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                      if (evMedia.isNotEmpty) ...[
+                                                        const SizedBox(height: 8),
+                                                        SizedBox(
+                                                          height: 70,
+                                                          child: ListView.separated(
+                                                            scrollDirection: Axis.horizontal,
+                                                            itemCount: evMedia.length,
+                                                            separatorBuilder: (_, _) => const SizedBox(width: 8),
+                                                            itemBuilder: (context, mIdx) {
+                                                              final item = evMedia[mIdx];
+                                                              final rawUrl = (item is Map
+                                                                      ? (item['fileUrl'] ?? item['mediaUrl'] ?? item['imageUrl'] ?? '')
+                                                                      : '')
+                                                                  .toString();
+                                                              if (rawUrl.isEmpty) return const SizedBox.shrink();
+                                                              final api = context.read<AuthProvider>().api;
+                                                              final resolvedUrl = api.resolveUrl(rawUrl);
+                                                              final headers = api.mediaHeadersFor(resolvedUrl);
+                                                              return GestureDetector(
+                                                                onTap: () => _showFullImage(rawUrl),
+                                                                child: ClipRRect(
+                                                                  borderRadius: BorderRadius.circular(8),
+                                                                  child: Image.network(
+                                                                    resolvedUrl,
+                                                                    headers: headers.isNotEmpty ? headers : null,
+                                                                    width: 70,
+                                                                    height: 70,
+                                                                    fit: BoxFit.cover,
+                                                                    errorBuilder: (_, _, _) => Container(
+                                                                      width: 70,
+                                                                      height: 70,
+                                                                      color: const Color(0xFFF1F5F9),
+                                                                      child: const Icon(LucideIcons.image, size: 20, color: Color(0xFF94A3B8)),
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              );
+                                                            },
                                                           ),
                                                         ),
                                                       ],

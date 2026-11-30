@@ -26,6 +26,7 @@ import {
   cancelRepairQuotation,
   getPendingQuotationOrders,
   getRepairQuotationById,
+  reviewQuotationApproval,
   searchRepairQuotations,
   sendRepairQuotation,
   verifyQuotationPaymentProof,
@@ -49,6 +50,7 @@ import './QuotationsTab.css';
 type FilterPreset =
   | 'ALL'
   | 'PENDING_ORDERS'
+  | 'PENDING_APPROVAL'
   | 'SENT'
   | 'UNPAID'
   | 'PENDING_VERIFY'
@@ -92,6 +94,8 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
   const [acting, setActing] = useState<boolean>(false);
   const [rejectingProofId, setRejectingProofId] = useState<string | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
+  const [rejectingApprovalId, setRejectingApprovalId] = useState<string | null>(null);
+  const [approvalRejectReason, setApprovalRejectReason] = useState<string>('');
 
   const fetchQuotationsAndOrders = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
@@ -140,12 +144,14 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
   };
 
   const summary = useMemo(() => {
+    let pendingApproval = 0;
     let sent = 0;
     let unpaid = 0;
     let pendingVerify = 0;
     let paid = 0;
 
     for (const q of quotations) {
+      if (q.status === 'PENDING_APPROVAL') pendingApproval += 1;
       if (q.status === 'SENT') sent += 1;
       const payMeta = getQuotationPaymentMeta(q);
       if (payMeta.state === 'PENDING_VERIFY') {
@@ -163,6 +169,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
       checkedOrReported: unquotedOrders.filter(
         (o) => o.status === 'CHECKED' || o.hasInspectionReport
       ).length,
+      pendingApproval,
       sent,
       unpaid,
       pendingVerify,
@@ -175,6 +182,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
     const kw = searchTerm.trim().toLowerCase();
     return quotations.filter((q) => {
       const payMeta = getQuotationPaymentMeta(q);
+      if (filterPreset === 'PENDING_APPROVAL' && q.status !== 'PENDING_APPROVAL') return false;
       if (filterPreset === 'SENT' && q.status !== 'SENT') return false;
       if (
         filterPreset === 'UNPAID' &&
@@ -272,10 +280,42 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
     const res = await sendRepairQuotation(quotation.id);
     setActing(false);
     if (res.success) {
-      showToast?.(`Đã gửi báo giá ${quotation.quoteCode} tới khách hàng`);
+      showToast?.(
+        res.message ||
+          (res.data?.status === 'PENDING_APPROVAL'
+            ? `Đã gửi báo giá ${quotation.quoteCode} tới quản lý duyệt`
+            : `Đã gửi báo giá ${quotation.quoteCode} tới khách hàng`)
+      );
       await refreshOne(quotation.id);
     } else {
       showToast?.(res.message || 'Không thể gửi báo giá');
+    }
+  };
+
+  const handleReviewApproval = async (
+    quotation: QuotationResponse,
+    approved: boolean,
+    reason?: string
+  ) => {
+    if (!approved && (!reason || !reason.trim())) {
+      showToast?.('Vui lòng nhập lý do từ chối duyệt báo giá');
+      return;
+    }
+    setActing(true);
+    const res = await reviewQuotationApproval(quotation.id, approved, reason?.trim());
+    setActing(false);
+    if (res.success) {
+      showToast?.(
+        res.message ||
+          (approved
+            ? `Đã duyệt và gửi báo giá ${quotation.quoteCode} tới khách hàng`
+            : `Đã trả báo giá ${quotation.quoteCode} về nháp để nhân viên chỉnh sửa`)
+      );
+      setRejectingApprovalId(null);
+      setApprovalRejectReason('');
+      await refreshOne(quotation.id);
+    } else {
+      showToast?.(res.message || 'Không thể duyệt báo giá');
     }
   };
 
@@ -349,6 +389,17 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
             </button>
             <button
               type="button"
+              className={`quotation-stat-btn ${filterPreset === 'PENDING_APPROVAL' ? 'active' : ''}`}
+              onClick={() => setFilterPreset('PENDING_APPROVAL')}
+              title="Báo giá do nhân viên lập đang chờ Admin / Quản lý duyệt trước khi gửi khách"
+            >
+              <span className="quotation-stat-val" style={{ color: '#6d28d9' }}>
+                {summary.pendingApproval}
+              </span>
+              <span className="quotation-stat-lbl">Chờ QL duyệt</span>
+            </button>
+            <button
+              type="button"
               className={`quotation-stat-btn ${filterPreset === 'SENT' ? 'active' : ''}`}
               onClick={() => setFilterPreset('SENT')}
             >
@@ -411,6 +462,9 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                 <option value="ALL">Tất cả phiếu báo giá ({totalElements})</option>
                 <option value="PENDING_ORDERS">
                   Đơn đã kiểm tra / báo lỗi chờ lập giá ({summary.pendingOrders})
+                </option>
+                <option value="PENDING_APPROVAL">
+                  Chờ quản lý duyệt ({summary.pendingApproval})
                 </option>
                 <option value="SENT">Chờ khách duyệt ({summary.sent})</option>
                 <option value="UNPAID">Đã duyệt - Chưa xác nhận thanh toán ({summary.unpaid})</option>
@@ -548,6 +602,8 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                       setSelectedId(q.id);
                       setRejectingProofId(null);
                       setRejectReasonInput('');
+                      setRejectingApprovalId(null);
+                      setApprovalRejectReason('');
                     }}
                   >
                     <div className="quotation-list-top">
@@ -778,10 +834,12 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                             onClick={() => void handleSendDraft(selectedQuotation)}
                           >
                             <Send size={13} style={{ display: 'inline', marginRight: 4 }} />
-                            Gửi khách hàng
+                            {canConfigureCatalog ? 'Gửi khách hàng' : 'Gửi quản lý duyệt'}
                           </button>
                         )}
-                        {(selectedQuotation.status === 'DRAFT' || selectedQuotation.status === 'SENT') && (
+                        {(selectedQuotation.status === 'DRAFT' ||
+                          selectedQuotation.status === 'PENDING_APPROVAL' ||
+                          selectedQuotation.status === 'SENT') && (
                           <button
                             type="button"
                             className="quotation-btn-sm danger"
@@ -809,6 +867,123 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {selectedQuotation.status === 'PENDING_APPROVAL' && (
+                    <div
+                      style={{
+                        background: '#f5f3ff',
+                        border: '1px solid #c4b5fd',
+                        borderRadius: 12,
+                        padding: '12px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: '0.84rem', color: '#4c1d95', lineHeight: 1.45 }}>
+                        <strong>Phiếu báo giá đang chờ Admin / Quản lý phê duyệt</strong> trước khi gửi tới khách hàng.
+                        {selectedQuotation.submittedByName && (
+                          <> Người lập: <strong>{selectedQuotation.submittedByName}</strong></>
+                        )}
+                        {selectedQuotation.submittedForApprovalAt && (
+                          <> • Gửi duyệt lúc {formatQuoteDateTime(selectedQuotation.submittedForApprovalAt)}</>
+                        )}
+                      </div>
+
+                      {canConfigureCatalog ? (
+                        rejectingApprovalId === selectedQuotation.id ? (
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              placeholder="Nhập lý do từ chối / yêu cầu nhân viên chỉnh sửa..."
+                              value={approvalRejectReason}
+                              onChange={(e) => setApprovalRejectReason(e.target.value)}
+                              style={{
+                                flex: 1,
+                                minWidth: 240,
+                                padding: '7px 10px',
+                                borderRadius: 8,
+                                border: '1px solid #cbd5e1',
+                                fontSize: '0.82rem',
+                                background: '#ffffff',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="quotation-btn-sm danger"
+                              disabled={acting}
+                              onClick={() =>
+                                void handleReviewApproval(
+                                  selectedQuotation,
+                                  false,
+                                  approvalRejectReason
+                                )
+                              }
+                            >
+                              Xác nhận yêu cầu sửa
+                            </button>
+                            <button
+                              type="button"
+                              className="quotation-btn-sm"
+                              onClick={() => {
+                                setRejectingApprovalId(null);
+                                setApprovalRejectReason('');
+                              }}
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="quotation-btn-sm primary"
+                              disabled={acting}
+                              onClick={() => void handleReviewApproval(selectedQuotation, true)}
+                            >
+                              <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 5 }} />
+                              Chấp nhận &amp; Gửi khách hàng
+                            </button>
+                            <button
+                              type="button"
+                              className="quotation-btn-sm danger"
+                              disabled={acting}
+                              onClick={() => {
+                                setRejectingApprovalId(selectedQuotation.id);
+                                setApprovalRejectReason('');
+                              }}
+                            >
+                              <XCircle size={14} style={{ display: 'inline', marginRight: 5 }} />
+                              Từ chối / Yêu cầu chỉnh sửa
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <div style={{ fontSize: '0.78rem', color: '#6d28d9' }}>
+                          Bạn có thể tiếp tục chỉnh sửa báo giá trong lúc chờ quản lý xem xét. Sau khi quản lý chấp nhận, báo giá sẽ tự động gửi tới khách hàng.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedQuotation.status === 'DRAFT' && selectedQuotation.adminRejectionReason && (
+                    <div
+                      style={{
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        borderRadius: 10,
+                        padding: '10px 12px',
+                        fontSize: '0.82rem',
+                        color: '#991b1b',
+                      }}
+                    >
+                      <strong>
+                        Quản lý yêu cầu chỉnh sửa
+                        {selectedQuotation.approvedByName ? ` (${selectedQuotation.approvedByName})` : ''}:
+                      </strong>{' '}
+                      {selectedQuotation.adminRejectionReason}
+                    </div>
+                  )}
 
                   {selectedQuotation.note && (
                     <div
@@ -1168,9 +1343,12 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
         initialCustomerName={createForCustomer?.name || null}
         pinnedOrder={pinnedOrder}
         editingQuotation={editingQuotation}
+        isManagerOrAbove={canConfigureCatalog}
         onCreated={(saved, sentNow) => {
           showToast?.(
-            editingQuotation
+            saved.status === 'PENDING_APPROVAL'
+              ? `Đã lưu báo giá ${saved.quoteCode} và gửi Admin / Quản lý phê duyệt`
+              : editingQuotation
               ? `Đã cập nhật báo giá ${saved.quoteCode}`
               : sentNow
               ? `Đã tạo và gửi báo giá ${saved.quoteCode} (${saved.itemCount} máy)`

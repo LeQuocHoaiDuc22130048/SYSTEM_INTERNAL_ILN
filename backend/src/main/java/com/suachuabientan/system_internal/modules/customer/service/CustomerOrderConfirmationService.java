@@ -91,6 +91,7 @@ public class CustomerOrderConfirmationService {
         return quotationItemRepository.findByRepairOrderIdWithQuotation(orderId).stream()
                 .filter(it -> it.getQuotation() != null
                         && it.getQuotation().getStatus() != QuotationStatus.DRAFT
+                        && it.getQuotation().getStatus() != QuotationStatus.PENDING_APPROVAL
                         && it.getQuotation().getStatus() != QuotationStatus.CANCELLED)
                 .findFirst()
                 .orElse(null);

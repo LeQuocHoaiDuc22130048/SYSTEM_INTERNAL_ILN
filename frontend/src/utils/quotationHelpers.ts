@@ -34,6 +34,8 @@ export function formatQuoteDateTime(value?: string | null): string {
 /** Ánh xạ trạng thái báo giá sang CSS class badge. */
 export function getQuotationStatusClass(status: string): string {
   switch (status) {
+    case 'PENDING_APPROVAL':
+      return 'pending-approval';
     case 'SENT':
       return 'sent';
     case 'APPROVED':
@@ -73,6 +75,13 @@ export function getQuotationPaymentMeta(quotation: QuotationResponse): Quotation
       state: 'UNPAID',
       label: 'Chưa xác nhận thanh toán',
       pillClass: 'sent',
+    };
+  }
+  if (quotation.status === 'PENDING_APPROVAL') {
+    return {
+      state: 'NOT_APPLICABLE',
+      label: 'Chờ quản lý duyệt',
+      pillClass: 'pending-approval',
     };
   }
   if (quotation.status === 'SENT') {

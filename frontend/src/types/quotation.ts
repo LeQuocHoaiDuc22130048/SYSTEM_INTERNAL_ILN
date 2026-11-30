@@ -1,5 +1,6 @@
 export type QuotationStatus =
   | 'DRAFT'
+  | 'PENDING_APPROVAL'
   | 'SENT'
   | 'PARTIAL_APPROVED'
   | 'APPROVED'
@@ -115,6 +116,13 @@ export interface QuotationResponse {
   bankInfo?: QuotationBankInfoResponse | null;
   items: QuotationItemResponse[];
   paymentProofs: PaymentProofResponse[];
+  submittedBy?: string | null;
+  submittedByName?: string | null;
+  submittedForApprovalAt?: string | null;
+  approvedBy?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+  adminRejectionReason?: string | null;
 }
 
 export interface PendingQuotationOrderResponse {

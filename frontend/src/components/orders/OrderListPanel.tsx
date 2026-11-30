@@ -1,7 +1,8 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React from 'react';
-import { Search, Filter, Calendar, Plus, X, User, Phone, AlertTriangle } from 'lucide-react';
+import { Search, Filter, Calendar, Plus, X, User, Phone, AlertTriangle, Settings2 } from 'lucide-react';
 import { isOrderAwaitingCustomerConfirmation, type RepairOrder } from '../../types/orders';
+import type { RepairWorkflowStep } from '../../types/workflow';
 
 interface OrderListPanelProps {
   searchTerm: string;
@@ -21,8 +22,11 @@ interface OrderListPanelProps {
   filteredOrders: RepairOrder[];
   selectedOrder: RepairOrder | null;
   handleSelectOrder: (order: RepairOrder) => void;
-  getStatusMeta: (status: string) => { label: string; color: string };
+  getStatusMeta: (statusOrOrder: string | RepairOrder) => { label: string; color: string; hexColor?: string };
   visibleCount: number;
+  workflowSteps?: RepairWorkflowStep[];
+  canManageWorkflow?: boolean;
+  onOpenWorkflowConfig?: () => void;
 }
 
 export const OrderListPanel: React.FC<OrderListPanelProps> = ({
@@ -45,8 +49,13 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
   handleSelectOrder,
   getStatusMeta,
   visibleCount,
+  workflowSteps = [],
+  canManageWorkflow = false,
+  onOpenWorkflowConfig,
 }) => {
   const canAction = usePermissionCheck();
+  const mainSteps = workflowSteps.filter((s) => s.stepType !== 'TERMINAL');
+  const terminalSteps = workflowSteps.filter((s) => s.stepType === 'TERMINAL');
   return (
     <>
       {/* Top Filter Card */}
@@ -66,6 +75,18 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
             />
           </div>
 
+          {canManageWorkflow && onOpenWorkflowConfig && (
+            <button
+              type="button"
+              className="btn-workflow-config"
+              onClick={onOpenWorkflowConfig}
+              title="Chỉnh sửa các bước quy trình sửa chữa"
+            >
+              <Settings2 size={15} />
+              <span>Quy trình</span>
+            </button>
+          )}
+
           {canAction('REPAIR_CREATE') && (<button  className="btn-create-order" onClick={openCreateModal}>
             <Plus size={16} />
             <span>Tạo đơn mới</span>
@@ -83,14 +104,36 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
               }}
             >
               <option value="ALL">Tất cả trạng thái</option>
-              <option value="PENDING">Chưa kiểm tra</option>
-              <option value="WAITING_FOR_CHECK">Chờ kiểm tra</option>
-              <option value="CHECKING">Đang kiểm tra</option>
-              <option value="CHECKED">Đã kiểm tra</option>
-              <option value="IN_PROGRESS">Đang sửa</option>
-              <option value="COMPLETED">Hoàn thành</option>
-              <option value="DELIVERED">Đã giao</option>
-              <option value="CANCELLED">Đã trả</option>
+              {workflowSteps.length > 0 ? (
+                <>
+                  <optgroup label="Quy trình sửa chữa">
+                    {mainSteps.map((step, idx) => (
+                      <option key={step.id} value={`STEP:${step.id}`}>
+                        {idx + 1}. {step.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {terminalSteps.length > 0 && (
+                    <optgroup label="Trạng thái kết thúc / ngoại lệ">
+                      {terminalSteps.map((step) => (
+                        <option key={step.id} value={`STEP:${step.id}`}>
+                          {step.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              ) : (
+                <>
+                  <option value="PENDING">Chưa kiểm tra</option>
+                  <option value="CHECKING">Đang kiểm tra</option>
+                  <option value="IN_PROGRESS">Đang sửa</option>
+                  <option value="COMPLETED">Hoàn thành</option>
+                  <option value="DELIVERED">Có thể hoàn thành</option>
+                  <option value="CANCELLED">Đã hủy</option>
+                  <option value="RETURNED">Đã trả hàng</option>
+                </>
+              )}
             </select>
           </div>
 
@@ -154,7 +197,7 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
             )}
             <div className="orders-cards-list">
               {displayedOrders.map((order) => {
-                const statusMeta = getStatusMeta(order.status);
+                const statusMeta = getStatusMeta(order);
                 const isSelected = selectedOrder?.id === order.id;
 
                 return (
@@ -165,7 +208,18 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
                   >
                     <div className="card-header-row">
                       <span className="order-code-tag">{order.orderCode}</span>
-                      <span className={`status-badge ${statusMeta.color}`}>
+                      <span
+                        className={`status-badge ${statusMeta.color}`}
+                        style={
+                          statusMeta.hexColor
+                            ? {
+                                backgroundColor: `${statusMeta.hexColor}1a`,
+                                color: statusMeta.hexColor,
+                                border: `1px solid ${statusMeta.hexColor}44`,
+                              }
+                            : undefined
+                        }
+                      >
                         {statusMeta.label}
                       </span>
                     </div>

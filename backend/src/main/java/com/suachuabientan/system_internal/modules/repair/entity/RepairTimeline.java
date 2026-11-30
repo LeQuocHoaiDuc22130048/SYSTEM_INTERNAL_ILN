@@ -41,4 +41,16 @@ public class RepairTimeline {
 
     @Column(name = "created_by")
     private UUID createdBy;
+
+    @Column(name = "workflow_step_id")
+    private UUID workflowStepId;
+
+    @Column(name = "workflow_step_key", length = 60)
+    private String workflowStepKey;
+
+    @Column(name = "workflow_step_name", length = 120)
+    private String workflowStepName;
+
+    @Column(name = "status_code", length = 30)
+    private String statusCode;
 }

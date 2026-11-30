@@ -4,6 +4,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.suachuabientan.system_internal.common.exception.BusinessException;
 import com.suachuabientan.system_internal.common.exception.ResourceNotFoundException;
+import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
+import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
+import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
 import com.suachuabientan.system_internal.modules.customer.dto.PortalSupportConfigResponse;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
@@ -26,14 +29,19 @@ import com.suachuabientan.system_internal.modules.quotation.repository.RepairPay
 import com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationItemRepository;
 import com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationRepository;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairCustomerUpdate;
+import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairTimeline;
+import com.suachuabientan.system_internal.modules.repair.entity.RepairWorkflowStep;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairCustomerUpdateRepository;
+import com.suachuabientan.system_internal.modules.repair.repository.RepairDeviceRepository;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairOrderRepository;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairTimelineRepository;
 import com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService;
+import com.suachuabientan.system_internal.modules.repair.service.RepairWorkflowService;
+import com.suachuabientan.system_internal.security.model.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -64,7 +72,17 @@ public class RepairQuotationService {
     );
     private static final List<QuotationStatus> ACTIVE_QUOTATION_STATUSES = List.of(
             QuotationStatus.DRAFT,
+            QuotationStatus.PENDING_APPROVAL,
             QuotationStatus.SENT
+    );
+    private static final List<QuotationStatus> CUSTOMER_HIDDEN_QUOTATION_STATUSES = List.of(
+            QuotationStatus.DRAFT,
+            QuotationStatus.PENDING_APPROVAL
+    );
+    private static final List<UserRole> QUOTATION_APPROVER_ROLES = List.of(
+            UserRole.SUPER_ADMIN,
+            UserRole.ADMIN,
+            UserRole.MANAGER
     );
 
     private final RepairQuotationRepository quotationRepository;
@@ -82,6 +100,9 @@ public class RepairQuotationService {
     private RepairOrderConfirmationRepository confirmationRepository;
     private RepairPricingCatalogService pricingCatalogService;
     private RepairCustomerUpdateRepository repairCustomerUpdateRepository;
+    private RepairWorkflowService repairWorkflowService;
+    private RepairDeviceRepository repairDeviceRepository;
+    private UserRepository userRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setConfirmationRepository(RepairOrderConfirmationRepository confirmationRepository) {
@@ -96,6 +117,21 @@ public class RepairQuotationService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setRepairCustomerUpdateRepository(RepairCustomerUpdateRepository repairCustomerUpdateRepository) {
         this.repairCustomerUpdateRepository = repairCustomerUpdateRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRepairWorkflowService(RepairWorkflowService repairWorkflowService) {
+        this.repairWorkflowService = repairWorkflowService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRepairDeviceRepository(RepairDeviceRepository repairDeviceRepository) {
+        this.repairDeviceRepository = repairDeviceRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     // ── Staff APIs ────────────────────────────────────────────────────────────
@@ -147,6 +183,18 @@ public class RepairQuotationService {
 
     @Transactional
     public QuotationResponse createQuotation(CreateQuotationRequest request, UUID staffUserId) {
+        return createQuotation(request, staffUserId, true);
+    }
+
+    @Transactional
+    public QuotationResponse createQuotation(CreateQuotationRequest request, CustomUserDetails userDetails) {
+        return createQuotation(
+                request,
+                userDetails != null ? userDetails.getUserId() : null,
+                userDetails != null && userDetails.isManagerOrAbove());
+    }
+
+    private QuotationResponse createQuotation(CreateQuotationRequest request, UUID staffUserId, boolean isManagerOrAbove) {
         if (request.items() == null || request.items().isEmpty()) {
             throw new BusinessException("Báo giá phải có ít nhất 1 thiết bị");
         }
@@ -162,7 +210,9 @@ public class RepairQuotationService {
         for (UUID orderId : orderIds) {
             RepairOrder order = repairOrderRepository.findByIdAndIsDeletedFalse(orderId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn sửa chữa: " + orderId));
-            if (order.getStatus() == RepairStatus.DELIVERED || order.getStatus() == RepairStatus.CANCELLED) {
+            if (order.getStatus() == RepairStatus.DELIVERED
+                    || order.getStatus() == RepairStatus.CANCELLED
+                    || order.getStatus() == RepairStatus.RETURNED) {
                 throw new BusinessException("Đơn " + order.getOrderCode() + " đã kết thúc, không thể tạo báo giá");
             }
             if (order.getCustomerId() == null) {
@@ -190,6 +240,9 @@ public class RepairQuotationService {
                 .collect(Collectors.toMap(RepairOrder::getId, Function.identity()));
 
         boolean sendNow = request.sendImmediately() == null || Boolean.TRUE.equals(request.sendImmediately());
+        QuotationStatus initialStatus = !sendNow
+                ? QuotationStatus.DRAFT
+                : (isManagerOrAbove ? QuotationStatus.SENT : QuotationStatus.PENDING_APPROVAL);
         Instant now = Instant.now();
 
         RepairQuotation quotation = RepairQuotation.builder()
@@ -203,8 +256,12 @@ public class RepairQuotationService {
                         ? "Báo giá sửa chữa " + orders.get(0).getDeviceName()
                         : "Báo giá sửa chữa tổng hợp (" + orders.size() + " thiết bị)"))
                 .note(request.note() != null ? request.note().trim() : null)
-                .status(sendNow ? QuotationStatus.SENT : QuotationStatus.DRAFT)
-                .sentAt(sendNow ? now : null)
+                .status(initialStatus)
+                .sentAt(initialStatus == QuotationStatus.SENT ? now : null)
+                .submittedBy(staffUserId)
+                .submittedForApprovalAt(initialStatus == QuotationStatus.PENDING_APPROVAL ? now : null)
+                .approvedBy(initialStatus == QuotationStatus.SENT && isManagerOrAbove ? staffUserId : null)
+                .approvedAt(initialStatus == QuotationStatus.SENT && isManagerOrAbove ? now : null)
                 .expiresAt(request.expiresAt())
                 .build();
 
@@ -225,7 +282,7 @@ public class RepairQuotationService {
 
         RepairQuotation saved = quotationRepository.save(quotation);
 
-        if (sendNow) {
+        if (initialStatus == QuotationStatus.SENT) {
             syncOrderConfirmationsFromQuotation(saved, null, null);
             recordOrderTimelineForQuotation(saved, "Gửi báo giá cho khách hàng",
                     "Đã gửi báo giá " + saved.getQuoteCode() + " tới khách hàng", staffUserId);
@@ -233,6 +290,12 @@ public class RepairQuotationService {
                     NotificationType.QUOTATION_SENT,
                     "Bạn có báo giá mới cần xác nhận",
                     "Báo giá " + saved.getQuoteCode() + " (" + saved.getItems().size() + " thiết bị) đang chờ bạn duyệt.");
+        } else if (initialStatus == QuotationStatus.PENDING_APPROVAL) {
+            recordOrderTimelineForQuotation(saved, "Gửi báo giá chờ quản lý duyệt",
+                    String.format("Nhân viên đã tạo báo giá %s (dự kiến %,.0f đ) và gửi quản lý phê duyệt",
+                            saved.getQuoteCode(), saved.getTotalEstimatedAmount()),
+                    staffUserId);
+            notifyManagersForApproval(saved, staffUserId);
         }
 
         return toResponse(saved);
@@ -240,6 +303,19 @@ public class RepairQuotationService {
 
     @Transactional
     public QuotationResponse updateQuotation(UUID quotationId, UpdateQuotationRequest request, UUID staffUserId) {
+        return updateQuotation(quotationId, request, staffUserId, true);
+    }
+
+    @Transactional
+    public QuotationResponse updateQuotation(UUID quotationId, UpdateQuotationRequest request, CustomUserDetails userDetails) {
+        return updateQuotation(
+                quotationId,
+                request,
+                userDetails != null ? userDetails.getUserId() : null,
+                userDetails != null && userDetails.isManagerOrAbove());
+    }
+
+    private QuotationResponse updateQuotation(UUID quotationId, UpdateQuotationRequest request, UUID staffUserId, boolean isManagerOrAbove) {
         RepairQuotation quotation = findQuotationById(quotationId);
         if (quotation.getStatus() == QuotationStatus.CANCELLED) {
             throw new BusinessException("Báo giá đã hủy không thể chỉnh sửa");
@@ -284,12 +360,15 @@ public class RepairQuotationService {
                 ? quotation.getItems().stream().collect(Collectors.toMap(RepairQuotationItem::getRepairOrderId, Function.identity(), (a, b) -> a))
                 : Map.of();
 
-        boolean wasAlreadyDecided = quotation.getStatus() == QuotationStatus.APPROVED
-                || quotation.getStatus() == QuotationStatus.PARTIAL_APPROVED
-                || quotation.getStatus() == QuotationStatus.REJECTED
-                || quotation.getStatus() == QuotationStatus.EXPIRED;
+        QuotationStatus previousStatus = quotation.getStatus();
+        boolean wasAlreadyDecided = previousStatus == QuotationStatus.APPROVED
+                || previousStatus == QuotationStatus.PARTIAL_APPROVED
+                || previousStatus == QuotationStatus.REJECTED
+                || previousStatus == QuotationStatus.EXPIRED;
         boolean resendToCustomer = Boolean.TRUE.equals(request.resendToCustomer());
-        boolean sendDraftNow = quotation.getStatus() == QuotationStatus.DRAFT && Boolean.TRUE.equals(request.sendImmediately());
+        boolean sendDraftNow = previousStatus == QuotationStatus.DRAFT && Boolean.TRUE.equals(request.sendImmediately());
+        boolean wasPendingApproval = previousStatus == QuotationStatus.PENDING_APPROVAL;
+        boolean wasSent = previousStatus == QuotationStatus.SENT;
 
         if (request.title() != null) {
             quotation.setTitle(!request.title().isBlank()
@@ -332,9 +411,23 @@ public class RepairQuotationService {
 
         Instant now = Instant.now();
         String timelineAction = "Điều chỉnh nội dung / giá báo giá";
+        boolean shouldNotifyManagers = false;
 
-        if (sendDraftNow || resendToCustomer) {
+        if (!isManagerOrAbove && (sendDraftNow || resendToCustomer || wasSent || wasPendingApproval)) {
+            quotation.setStatus(QuotationStatus.PENDING_APPROVAL);
+            quotation.setSubmittedBy(staffUserId);
+            quotation.setSubmittedForApprovalAt(now);
+            quotation.setAdminRejectionReason(null);
+            quotation.setSentAt(null);
+            quotation.setRespondedAt(null);
+            quotation.setTotalApprovedAmount(BigDecimal.ZERO);
+            timelineAction = "Cập nhật và gửi báo giá chờ quản lý duyệt";
+            shouldNotifyManagers = true;
+        } else if (isManagerOrAbove && (sendDraftNow || resendToCustomer)) {
             quotation.setStatus(QuotationStatus.SENT);
+            quotation.setApprovedBy(staffUserId);
+            quotation.setApprovedAt(now);
+            quotation.setAdminRejectionReason(null);
             quotation.setSentAt(now);
             quotation.setRespondedAt(null);
             quotation.setTotalApprovedAmount(BigDecimal.ZERO);
@@ -342,20 +435,22 @@ public class RepairQuotationService {
         } else if (wasAlreadyDecided) {
             quotation.setTotalApprovedAmount(totalApproved);
             timelineAction = "Điều chỉnh giá chốt nội bộ báo giá";
-        } else if (quotation.getStatus() == QuotationStatus.SENT) {
+        } else if (wasSent && isManagerOrAbove) {
             quotation.setSentAt(now);
         }
 
         RepairQuotation saved = quotationRepository.save(quotation);
 
-        if (saved.getStatus() != QuotationStatus.DRAFT) {
+        if (saved.getStatus() != QuotationStatus.DRAFT && saved.getStatus() != QuotationStatus.PENDING_APPROVAL) {
             syncOrderConfirmationsFromQuotation(saved, null, null);
         }
         recordOrderTimelineForQuotation(saved, timelineAction,
                 String.format("Cập nhật báo giá %s (Tổng dự kiến: %,.0f đ)", saved.getQuoteCode(), saved.getTotalEstimatedAmount()),
                 staffUserId);
 
-        if (sendDraftNow || resendToCustomer || saved.getStatus() == QuotationStatus.SENT) {
+        if (shouldNotifyManagers) {
+            notifyManagersForApproval(saved, staffUserId);
+        } else if (saved.getStatus() == QuotationStatus.SENT && (sendDraftNow || resendToCustomer || wasSent)) {
             notifyCustomerAccounts(saved,
                     NotificationType.QUOTATION_SENT,
                     "Báo giá " + saved.getQuoteCode() + " vừa được cập nhật",
@@ -489,12 +584,43 @@ public class RepairQuotationService {
 
     @Transactional
     public QuotationResponse sendQuotation(UUID quotationId, UUID staffUserId) {
+        return sendQuotation(quotationId, staffUserId, true);
+    }
+
+    @Transactional
+    public QuotationResponse sendQuotation(UUID quotationId, CustomUserDetails userDetails) {
+        return sendQuotation(
+                quotationId,
+                userDetails != null ? userDetails.getUserId() : null,
+                userDetails != null && userDetails.isManagerOrAbove());
+    }
+
+    private QuotationResponse sendQuotation(UUID quotationId, UUID staffUserId, boolean isManagerOrAbove) {
         RepairQuotation quotation = findQuotationById(quotationId);
         if (quotation.getStatus() != QuotationStatus.DRAFT) {
-            throw new BusinessException("Chỉ báo giá ở trạng thái Nháp mới có thể gửi cho khách hàng");
+            throw new BusinessException("Chỉ báo giá ở trạng thái Nháp mới có thể gửi");
         }
+        Instant now = Instant.now();
+        if (!isManagerOrAbove) {
+            quotation.setStatus(QuotationStatus.PENDING_APPROVAL);
+            quotation.setSubmittedBy(staffUserId);
+            quotation.setSubmittedForApprovalAt(now);
+            quotation.setAdminRejectionReason(null);
+            RepairQuotation saved = quotationRepository.save(quotation);
+
+            recordOrderTimelineForQuotation(saved, "Gửi báo giá chờ quản lý duyệt",
+                    String.format("Nhân viên đã gửi báo giá %s (dự kiến %,.0f đ) tới quản lý phê duyệt",
+                            saved.getQuoteCode(), saved.getTotalEstimatedAmount()),
+                    staffUserId);
+            notifyManagersForApproval(saved, staffUserId);
+            return toResponse(saved);
+        }
+
         quotation.setStatus(QuotationStatus.SENT);
-        quotation.setSentAt(Instant.now());
+        quotation.setSentAt(now);
+        quotation.setApprovedBy(staffUserId);
+        quotation.setApprovedAt(now);
+        quotation.setAdminRejectionReason(null);
         RepairQuotation saved = quotationRepository.save(quotation);
 
         syncOrderConfirmationsFromQuotation(saved, null, null);
@@ -509,10 +635,65 @@ public class RepairQuotationService {
     }
 
     @Transactional
+    public QuotationResponse reviewQuotationApproval(
+            UUID quotationId,
+            ReviewQuotationApprovalRequest request,
+            CustomUserDetails managerDetails) {
+        if (managerDetails == null || !managerDetails.isManagerOrAbove()) {
+            throw new BusinessException("Chỉ Quản trị viên / Quản lý mới có quyền duyệt báo giá gửi khách hàng", 403);
+        }
+        RepairQuotation quotation = findQuotationById(quotationId);
+        if (quotation.getStatus() != QuotationStatus.PENDING_APPROVAL) {
+            throw new BusinessException("Chỉ báo giá ở trạng thái Chờ quản lý duyệt mới có thể phê duyệt");
+        }
+
+        Instant now = Instant.now();
+        UUID managerId = managerDetails.getUserId();
+
+        if (Boolean.TRUE.equals(request.approved())) {
+            quotation.setStatus(QuotationStatus.SENT);
+            quotation.setApprovedBy(managerId);
+            quotation.setApprovedAt(now);
+            quotation.setSentAt(now);
+            quotation.setAdminRejectionReason(null);
+            RepairQuotation saved = quotationRepository.save(quotation);
+
+            syncOrderConfirmationsFromQuotation(saved, null, null);
+            recordOrderTimelineForQuotation(saved, "Quản lý duyệt và gửi báo giá",
+                    "Quản lý đã duyệt báo giá " + saved.getQuoteCode() + " và gửi tới khách hàng",
+                    managerId);
+            notifyCustomerAccounts(saved,
+                    NotificationType.QUOTATION_SENT,
+                    "Bạn có báo giá mới cần xác nhận",
+                    "Báo giá " + saved.getQuoteCode() + " (" + saved.getItems().size() + " thiết bị) đang chờ bạn duyệt.");
+            notifyQuotationSubmitter(saved, managerId, true, null);
+            return toResponse(saved);
+        }
+
+        if (request.rejectionReason() == null || request.rejectionReason().isBlank()) {
+            throw new BusinessException("Vui lòng nhập lý do từ chối duyệt báo giá");
+        }
+        String reason = request.rejectionReason().trim();
+        quotation.setStatus(QuotationStatus.DRAFT);
+        quotation.setApprovedBy(managerId);
+        quotation.setApprovedAt(now);
+        quotation.setAdminRejectionReason(reason);
+        RepairQuotation saved = quotationRepository.save(quotation);
+
+        recordOrderTimelineForQuotation(saved, "Quản lý yêu cầu chỉnh sửa báo giá",
+                "Quản lý không duyệt báo giá " + saved.getQuoteCode() + " — Lý do: " + reason,
+                managerId);
+        notifyQuotationSubmitter(saved, managerId, false, reason);
+        return toResponse(saved);
+    }
+
+    @Transactional
     public QuotationResponse cancelQuotation(UUID quotationId, UUID staffUserId) {
         RepairQuotation quotation = findQuotationById(quotationId);
-        if (quotation.getStatus() != QuotationStatus.DRAFT && quotation.getStatus() != QuotationStatus.SENT) {
-            throw new BusinessException("Chỉ có thể hủy báo giá ở trạng thái Nháp hoặc Chờ khách duyệt");
+        if (quotation.getStatus() != QuotationStatus.DRAFT
+                && quotation.getStatus() != QuotationStatus.PENDING_APPROVAL
+                && quotation.getStatus() != QuotationStatus.SENT) {
+            throw new BusinessException("Chỉ có thể hủy báo giá ở trạng thái Nháp, Chờ quản lý duyệt hoặc Chờ khách duyệt");
         }
         quotation.setStatus(QuotationStatus.CANCELLED);
         RepairQuotation saved = quotationRepository.save(quotation);
@@ -581,11 +762,14 @@ public class RepairQuotationService {
     @Transactional(readOnly = true)
     public Page<QuotationResponse> getMyQuotations(UUID customerUserId, QuotationStatus status, Pageable pageable) {
         CustomerAccount account = requireCustomerAccount(customerUserId);
+        if (status != null && CUSTOMER_HIDDEN_QUOTATION_STATUSES.contains(status)) {
+            return Page.empty(pageable);
+        }
         Page<RepairQuotation> page = status != null
                 ? quotationRepository.findByCustomerIdAndStatusAndIsDeletedFalseOrderByCreatedAtDesc(
                 account.getCustomerId(), status, pageable)
-                : quotationRepository.findByCustomerIdAndIsDeletedFalseAndStatusNotOrderByCreatedAtDesc(
-                account.getCustomerId(), QuotationStatus.DRAFT, pageable);
+                : quotationRepository.findByCustomerIdAndIsDeletedFalseAndStatusNotInOrderByCreatedAtDesc(
+                account.getCustomerId(), CUSTOMER_HIDDEN_QUOTATION_STATUSES, pageable);
         return page.map(this::toResponse);
     }
 
@@ -594,7 +778,7 @@ public class RepairQuotationService {
         CustomerAccount account = requireCustomerAccount(customerUserId);
         RepairQuotation quotation = quotationRepository.findByIdAndCustomerIdAndIsDeletedFalse(quotationId, account.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy báo giá: " + quotationId));
-        if (quotation.getStatus() == QuotationStatus.DRAFT) {
+        if (CUSTOMER_HIDDEN_QUOTATION_STATUSES.contains(quotation.getStatus())) {
             throw new ResourceNotFoundException("Báo giá chưa được gửi");
         }
         return toResponse(quotation);
@@ -652,19 +836,36 @@ public class RepairQuotationService {
 
                 totalApprovedAmount = totalApprovedAmount.add(item.getFinalAmount());
 
-                if (order.getStatus() != RepairStatus.COMPLETED && order.getStatus() != RepairStatus.DELIVERED) {
+                if (order.getStatus() != RepairStatus.COMPLETED
+                        && order.getStatus() != RepairStatus.DELIVERED
+                        && order.getStatus() != RepairStatus.RETURNED) {
+                    RepairWorkflowStep step = repairWorkflowService != null
+                            ? repairWorkflowService.resolveStep(null, RepairStatus.IN_PROGRESS)
+                            : null;
                     order.setStatus(RepairStatus.IN_PROGRESS);
+                    if (step != null) {
+                        order.setWorkflowStepId(step.getId());
+                    }
                     if (order.getStartedAt() == null) {
                         order.setStartedAt(now);
                     }
                     order.setUnderWarranty(true);
                     repairOrderRepository.save(order);
+                    syncDevicesStatus(order.getId(), RepairStatus.IN_PROGRESS);
+                    addTimeline(order.getId(),
+                            step != null ? step.getName() : "Khách hàng duyệt báo giá",
+                            String.format("Khách duyệt sửa theo báo giá %s (%s). Tổng: %,.0f đ",
+                                    quotation.getQuoteCode(), selectedOption.label(), item.getFinalAmount()),
+                            customerUserId,
+                            step,
+                            RepairStatus.IN_PROGRESS);
+                } else {
+                    addTimeline(order.getId(),
+                            "Khách hàng duyệt báo giá",
+                            String.format("Khách duyệt sửa theo báo giá %s (%s). Tổng: %,.0f đ",
+                                    quotation.getQuoteCode(), selectedOption.label(), item.getFinalAmount()),
+                            customerUserId);
                 }
-                addTimeline(order.getId(),
-                        "Khách hàng duyệt báo giá",
-                        String.format("Khách duyệt sửa theo báo giá %s (%s). Tổng: %,.0f đ",
-                                quotation.getQuoteCode(), selectedOption.label(), item.getFinalAmount()),
-                        customerUserId);
             } else {
                 rejectedCount++;
                 item.setWarrantyFee(BigDecimal.ZERO);
@@ -672,15 +873,31 @@ public class RepairQuotationService {
                 item.setRejectReason(decisionReq.rejectReason() != null && !decisionReq.rejectReason().isBlank()
                         ? decisionReq.rejectReason().trim() : null);
 
-                if (order.getStatus() != RepairStatus.COMPLETED && order.getStatus() != RepairStatus.DELIVERED) {
-                    order.setStatus(RepairStatus.CANCELLED);
-                    repairOrderRepository.save(order);
-                }
                 String reasonSuffix = item.getRejectReason() != null ? " — Lý do: " + item.getRejectReason() : "";
-                addTimeline(order.getId(),
-                        "Khách hàng từ chối báo giá",
-                        "Khách từ chối sửa theo báo giá " + quotation.getQuoteCode() + reasonSuffix,
-                        customerUserId);
+                if (order.getStatus() != RepairStatus.COMPLETED
+                        && order.getStatus() != RepairStatus.DELIVERED
+                        && order.getStatus() != RepairStatus.RETURNED) {
+                    RepairWorkflowStep cancelStep = repairWorkflowService != null
+                            ? repairWorkflowService.resolveStep(null, RepairStatus.CANCELLED)
+                            : null;
+                    order.setStatus(RepairStatus.CANCELLED);
+                    if (cancelStep != null) {
+                        order.setWorkflowStepId(cancelStep.getId());
+                    }
+                    repairOrderRepository.save(order);
+                    syncDevicesStatus(order.getId(), RepairStatus.CANCELLED);
+                    addTimeline(order.getId(),
+                            cancelStep != null ? cancelStep.getName() : "Khách hàng từ chối báo giá",
+                            "Khách từ chối sửa theo báo giá " + quotation.getQuoteCode() + reasonSuffix,
+                            customerUserId,
+                            cancelStep,
+                            RepairStatus.CANCELLED);
+                } else {
+                    addTimeline(order.getId(),
+                            "Khách hàng từ chối báo giá",
+                            "Khách từ chối sửa theo báo giá " + quotation.getQuoteCode() + reasonSuffix,
+                            customerUserId);
+                }
             }
         }
 
@@ -822,6 +1039,16 @@ public class RepairQuotationService {
     }
 
     private void addTimeline(UUID orderId, String action, String note, UUID performedBy) {
+        addTimeline(orderId, action, note, performedBy, null, null);
+    }
+
+    private void addTimeline(
+            UUID orderId,
+            String action,
+            String note,
+            UUID performedBy,
+            RepairWorkflowStep step,
+            RepairStatus status) {
         repairTimelineRepository.save(RepairTimeline.builder()
                 .orderId(orderId)
                 .action(action)
@@ -829,7 +1056,22 @@ public class RepairQuotationService {
                 .performedBy(performedBy)
                 .createdAt(Instant.now())
                 .createdBy(performedBy)
+                .workflowStepId(step != null ? step.getId() : null)
+                .workflowStepKey(step != null ? step.getStepKey() : null)
+                .workflowStepName(step != null ? step.getName() : null)
+                .statusCode(status != null ? status.name() : null)
                 .build());
+    }
+
+    private void syncDevicesStatus(UUID orderId, RepairStatus status) {
+        if (repairDeviceRepository == null) return;
+        List<RepairDevice> devices = repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(orderId);
+        if (devices != null && !devices.isEmpty()) {
+            for (RepairDevice d : devices) {
+                d.setStatus(status);
+            }
+            repairDeviceRepository.saveAll(devices);
+        }
     }
 
     private void syncOrderConfirmationsFromQuotation(
@@ -910,6 +1152,75 @@ public class RepairQuotationService {
         } catch (Exception ex) {
             log.warn("Không thể gửi thông báo tới khách hàng cho báo giá {}: {}", quotation.getQuoteCode(), ex.getMessage());
         }
+    }
+
+    private void notifyManagersForApproval(RepairQuotation quotation, UUID submitterUserId) {
+        try {
+            String submitterName = resolveUserName(submitterUserId);
+            String prefix = submitterName != null ? submitterName + " vừa lập " : "Nhân viên vừa lập ";
+            notificationService.sendToRoles(
+                    QUOTATION_APPROVER_ROLES,
+                    NotificationType.QUOTATION_PENDING_APPROVAL,
+                    "Có báo giá mới chờ duyệt: " + quotation.getQuoteCode(),
+                    String.format("%sbáo giá %s cho khách hàng %s (%d thiết bị, dự kiến %,.0f đ). Vui lòng kiểm tra và duyệt trước khi gửi khách.",
+                            prefix,
+                            quotation.getQuoteCode(),
+                            quotation.getCustomerName(),
+                            quotation.getItems() != null ? quotation.getItems().size() : 0,
+                            quotation.getTotalEstimatedAmount() != null ? quotation.getTotalEstimatedAmount() : BigDecimal.ZERO),
+                    "REPAIR_QUOTATION",
+                    quotation.getId().toString(),
+                    true
+            );
+        } catch (Exception ex) {
+            log.warn("Không thể gửi thông báo duyệt báo giá {} cho quản lý: {}", quotation.getQuoteCode(), ex.getMessage());
+        }
+    }
+
+    private void notifyQuotationSubmitter(RepairQuotation quotation, UUID reviewerId, boolean approved, String reason) {
+        try {
+            Set<UUID> recipients = new LinkedHashSet<>();
+            if (quotation.getSubmittedBy() != null && !quotation.getSubmittedBy().equals(reviewerId)) {
+                recipients.add(quotation.getSubmittedBy());
+            }
+            if (quotation.getCreatedBy() != null && !quotation.getCreatedBy().equals(reviewerId)) {
+                recipients.add(quotation.getCreatedBy());
+            }
+            if (recipients.isEmpty()) return;
+
+            String title = approved
+                    ? "Báo giá " + quotation.getQuoteCode() + " đã được duyệt gửi khách"
+                    : "Báo giá " + quotation.getQuoteCode() + " cần chỉnh sửa lại";
+            String body = approved
+                    ? String.format("Quản lý đã chấp nhận báo giá %s (%s) và hệ thống đã gửi tới khách hàng.",
+                            quotation.getQuoteCode(), quotation.getCustomerName())
+                    : String.format("Quản lý chưa duyệt báo giá %s (%s). Lý do: %s",
+                            quotation.getQuoteCode(), quotation.getCustomerName(), reason);
+
+            for (UUID recipientId : recipients) {
+                notificationService.sendToUser(
+                        recipientId,
+                        NotificationType.QUOTATION_APPROVAL_REVIEWED,
+                        title,
+                        body,
+                        "REPAIR_QUOTATION",
+                        quotation.getId().toString(),
+                        true
+                );
+            }
+        } catch (Exception ex) {
+            log.warn("Không thể gửi thông báo kết quả duyệt báo giá {} cho nhân viên: {}", quotation.getQuoteCode(), ex.getMessage());
+        }
+    }
+
+    private String resolveUserName(UUID userId) {
+        if (userId == null || userRepository == null) {
+            return null;
+        }
+        return userRepository.findByIdAndIsDeletedFalse(userId)
+                .map(UserEntity::getFullName)
+                .filter(name -> name != null && !name.isBlank())
+                .orElse(null);
     }
 
     private void notifyStaffForQuotationEvent(RepairQuotation quotation, NotificationType type, String title, String body) {
@@ -1014,7 +1325,14 @@ public class RepairQuotationService {
                 pendingCount,
                 bankInfo,
                 itemResponses,
-                proofs
+                proofs,
+                quotation.getSubmittedBy(),
+                resolveUserName(quotation.getSubmittedBy()),
+                quotation.getSubmittedForApprovalAt(),
+                quotation.getApprovedBy(),
+                resolveUserName(quotation.getApprovedBy()),
+                quotation.getApprovedAt(),
+                quotation.getAdminRejectionReason()
         );
     }
 

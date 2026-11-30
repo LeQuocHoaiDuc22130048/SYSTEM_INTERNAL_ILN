@@ -13,6 +13,7 @@ import {
   FileText,
   Boxes,
   Users,
+  MessageSquare,
   ShieldCheck,
   LayoutDashboard,
   X,
@@ -38,6 +39,7 @@ export type SidebarTab =
   | 'orders'
   | 'quotations'
   | 'customers'
+  | 'customer-requests'
   | 'warehouse'
   | 'locations'
   | 'accounts'
@@ -76,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const getGroupByTab = (tab: SidebarTab): GroupKey | null => {
     if (tab === 'monthly' || tab === 'daily') return 'attendance';
     if (tab === 'devices' || tab === 'updates' || tab === 'banners') return 'device';
-    if (tab === 'orders' || tab === 'quotations' || tab === 'customers' || tab === 'warehouse' || tab === 'locations') return 'business';
+    if (tab === 'orders' || tab === 'quotations' || tab === 'customers' || tab === 'customer-requests' || tab === 'warehouse' || tab === 'locations') return 'business';
     if (tab === 'accounts' || tab === 'terminal' || tab === 'media-cleanup') return 'accounts';
     return null;
   };
@@ -116,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Kiểm tra nhóm nào có chứa tab đang active
   const isAttendanceActive = activeTab === 'monthly' || activeTab === 'daily';
   const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners';
-  const isBusinessActive = activeTab === 'orders' || activeTab === 'quotations' || activeTab === 'customers' || activeTab === 'warehouse' || activeTab === 'locations';
+  const isBusinessActive = activeTab === 'orders' || activeTab === 'quotations' || activeTab === 'customers' || activeTab === 'customer-requests' || activeTab === 'warehouse' || activeTab === 'locations';
   const isAccountsActive = activeTab === 'accounts' || activeTab === 'terminal' || activeTab === 'media-cleanup';
 
   return (
@@ -132,15 +134,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 dataSource === 'error'
                   ? 'Hệ thống: Mất kết nối máy chủ'
                   : dataSource === 'loading'
-                  ? 'Hệ thống: Đang kết nối...'
-                  : 'Hệ thống: Hoạt động bình thường'
+                    ? 'Hệ thống: Đang kết nối...'
+                    : 'Hệ thống: Hoạt động bình thường'
               }
               aria-label={
                 dataSource === 'error'
                   ? 'Hệ thống: Mất kết nối máy chủ'
                   : dataSource === 'loading'
-                  ? 'Hệ thống: Đang kết nối...'
-                  : 'Hệ thống: Hoạt động bình thường'
+                    ? 'Hệ thống: Đang kết nối...'
+                    : 'Hệ thống: Hoạt động bình thường'
               }
             />
           </div>
@@ -171,7 +173,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             className={`menu-item-direct ${activeTab === 'dashboard' ? 'active' : ''}`}
             onClick={() => handleTabClick('dashboard')}
-                style={{ display: canAccessTab(currentUser, 'dashboard') ? undefined : 'none' }}
+            style={{ display: canAccessTab(currentUser, 'dashboard') ? undefined : 'none' }}
             id="sidebar-dashboard-btn"
             title={isCollapsed ? 'Dashboard tổng hợp' : undefined}
           >
@@ -241,7 +243,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`flyout-item ${activeTab === 'monthly' ? 'active' : ''}`}
                   onClick={() => handleTabClick('monthly')}
-                style={{ display: canAccessTab(currentUser, 'monthly') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'monthly') ? undefined : 'none' }}
                 >
                   <Calendar size={15} />
                   <span>Xem theo tháng</span>
@@ -249,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`flyout-item ${activeTab === 'daily' ? 'active' : ''}`}
                   onClick={() => handleTabClick('daily')}
-                style={{ display: canAccessTab(currentUser, 'daily') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'daily') ? undefined : 'none' }}
                 >
                   <Clock size={15} />
                   <span>Xem theo ngày</span>
@@ -301,7 +303,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`menu-item ${activeTab === 'updates' ? 'active' : ''}`}
                   onClick={() => handleTabClick('updates')}
-                style={{ display: canAccessTab(currentUser, 'updates') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'updates') ? undefined : 'none' }}
                 >
                   <RefreshCw size={16} className="item-icon" />
                   <span>Cập nhật ứng dụng</span>
@@ -311,7 +313,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`menu-item ${activeTab === 'banners' ? 'active' : ''}`}
                   onClick={() => handleTabClick('banners')}
-                style={{ display: canAccessTab(currentUser, 'banners') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'banners') ? undefined : 'none' }}
                 >
                   <ImageIcon size={16} className="item-icon" />
                   <span>Banner ứng dụng</span>
@@ -331,26 +333,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`flyout-item ${activeTab === 'devices' ? 'active' : ''}`}
                   onClick={() => handleTabClick('devices')}
-                style={{ display: canAccessTab(currentUser, 'devices') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'devices') ? undefined : 'none' }}
                 >
                   <Smartphone size={15} />
                   <span>Trạng thái thiết bị</span>
                 </button>
                 {canAccessTab(currentUser, 'updates') && (
-                <button
+                  <button
                     className={`flyout-item ${activeTab === 'updates' ? 'active' : ''}`}
                     onClick={() => handleTabClick('updates')}
-                style={{ display: canAccessTab(currentUser, 'updates') ? undefined : 'none' }}
+                    style={{ display: canAccessTab(currentUser, 'updates') ? undefined : 'none' }}
                   >
                     <RefreshCw size={15} />
                     <span>Cập nhật ứng dụng</span>
                   </button>
                 )}
                 {canAccessTab(currentUser, 'banners') && (
-                <button
+                  <button
                     className={`flyout-item ${activeTab === 'banners' ? 'active' : ''}`}
                     onClick={() => handleTabClick('banners')}
-                style={{ display: canAccessTab(currentUser, 'banners') ? undefined : 'none' }}
+                    style={{ display: canAccessTab(currentUser, 'banners') ? undefined : 'none' }}
                   >
                     <ImageIcon size={15} />
                     <span>Banner ứng dụng</span>
@@ -411,12 +413,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`menu-item ${activeTab === 'customers' ? 'active' : ''}`}
                   onClick={() => handleTabClick('customers')}
-                style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
                 >
                   <Users size={16} className="item-icon" />
-                  <span>Khách hàng</span>
+                  <span>Hồ sơ khách hàng</span>
                 </button>
               )}
+              <button
+                className={`menu-item ${activeTab === 'customer-requests' ? 'active' : ''}`}
+                onClick={() => handleTabClick('customer-requests')}
+                style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
+              >
+                <MessageSquare size={16} className="item-icon" />
+                <span>Yêu cầu &amp; Đánh giá KH</span>
+              </button>
               <button
                 className={`menu-item ${activeTab === 'warehouse' ? 'active' : ''}`}
                 onClick={() => handleTabClick('warehouse')}
@@ -447,7 +457,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`flyout-item ${activeTab === 'orders' ? 'active' : ''}`}
                   onClick={() => handleTabClick('orders')}
-                style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
                 >
                   <ClipboardList size={15} />
                   <span>Đơn sửa chữa</span>
@@ -464,16 +474,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     className={`flyout-item ${activeTab === 'customers' ? 'active' : ''}`}
                     onClick={() => handleTabClick('customers')}
-                style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
+                    style={{ display: canAccessTab(currentUser, 'customers') ? undefined : 'none' }}
                   >
                     <Users size={15} />
-                    <span>Khách hàng</span>
+                    <span>Hồ sơ khách hàng</span>
                   </button>
                 )}
                 <button
+                  className={`flyout-item ${activeTab === 'customer-requests' ? 'active' : ''}`}
+                  onClick={() => handleTabClick('customer-requests')}
+                  style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
+                >
+                  <MessageSquare size={15} />
+                  <span>Yêu cầu &amp; Đánh giá KH</span>
+                </button>
+                <button
                   className={`flyout-item ${activeTab === 'warehouse' ? 'active' : ''}`}
                   onClick={() => handleTabClick('warehouse')}
-                style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
                 >
                   <Boxes size={15} />
                   <span>Kho bo mạch & Linh kiện</span>
@@ -481,7 +499,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   className={`flyout-item ${activeTab === 'locations' ? 'active' : ''}`}
                   onClick={() => handleTabClick('locations')}
-                style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
+                  style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
                 >
                   <MapPin size={15} />
                   <span>Vị trí & Kệ kho</span>

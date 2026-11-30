@@ -40,6 +40,8 @@ import type {
   CustomerAccountProfileResponse,
 } from '../../types/customer';
 import type { QuotationResponse } from '../../types/quotation';
+import { DEFAULT_WORKFLOW_STEPS, type RepairWorkflowStep } from '../../types/workflow';
+import { getPublicWorkflowSteps } from '../../utils/workflowApi';
 import {
   trackPortalOrder,
   getMyCustomerOrders,
@@ -55,6 +57,7 @@ import { getPortalSupportConfig } from '../../utils/portalConfigApi';
 import { NotificationBell, type SystemNotification } from '../NotificationBell';
 import { CustomerQuotationModal } from './CustomerQuotationModal';
 import { CustomerFeedbackPortalTab } from './CustomerFeedbackPortalTab';
+import { CustomerRepairRequestPortalTab } from './CustomerRepairRequestPortalTab';
 import './CustomerPortalApp.css';
 
 interface CustomerPortalAppProps {
@@ -70,8 +73,8 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 }) => {
   const isAuth = !!currentUser && currentUser.role === 'CUSTOMER';
 
-  // Navigation tab: 'orders' | 'feedbacks' | 'track'
-  const [activeTab, setActiveTab] = useState<'orders' | 'feedbacks' | 'track'>(isAuth ? 'orders' : 'track');
+  // Navigation tab: 'orders' | 'requests' | 'feedbacks' | 'track'
+  const [activeTab, setActiveTab] = useState<'orders' | 'requests' | 'feedbacks' | 'track'>(isAuth ? 'orders' : 'track');
   const [feedbackInitialOrderCode, setFeedbackInitialOrderCode] = useState<string | null>(null);
   const [feedbackInitialMode, setFeedbackInitialMode] = useState<'CREATE' | 'HISTORY'>('CREATE');
 
@@ -102,6 +105,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     initialOrderId?: string | null;
   } | null>(null);
   const [portalHotline, setPortalHotline] = useState<string>('0964 266 771');
+  const [workflowSteps, setWorkflowSteps] = useState<RepairWorkflowStep[]>(DEFAULT_WORKFLOW_STEPS);
 
   // Filter & Sort States
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
@@ -183,6 +187,13 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
         }
       })
       .catch(() => {});
+    getPublicWorkflowSteps()
+      .then((res) => {
+        if (res.success && res.data && res.data.length > 0) {
+          setWorkflowSteps(res.data);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -252,6 +263,15 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 
   const handlePortalNotificationClick = useCallback(
     async (item: SystemNotification) => {
+      if (
+        item.refType === 'CUSTOMER_REPAIR_REQUEST' ||
+        item.type.startsWith('CUSTOMER_REPAIR_REQUEST_')
+      ) {
+        setSelectedOrder(null);
+        setActiveTab('requests');
+        return;
+      }
+
       if (
         item.refType === 'CUSTOMER_FEEDBACK' ||
         item.type.startsWith('CUSTOMER_FEEDBACK_')
@@ -502,29 +522,43 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     }
   };
 
-  // Status labels mapping (Vietnamese)
+  // Status labels mapping (Vietnamese, prioritizing configured workflow step name)
   const getVietnameseStatus = (status: string, rawLabel?: string | null) => {
-    const rawCodes = ['PENDING', 'WAITING_FOR_CHECK', 'CHECKING', 'CHECKED', 'IN_PROGRESS', 'COMPLETED', 'DELIVERED', 'CANCELLED'];
+    const rawCodes = [
+      'PENDING',
+      'WAITING_FOR_CHECK',
+      'CHECKING',
+      'CHECKED',
+      'IN_PROGRESS',
+      'COMPLETED',
+      'DELIVERED',
+      'CANCELLED',
+      'RETURNED',
+    ];
     if (rawLabel && rawLabel.trim() && !rawCodes.includes(rawLabel.trim().toUpperCase())) {
       return rawLabel.trim().replace(/test/gi, 'kiểm tra');
     }
+    const matched = workflowSteps.find((s) => s.mappedStatus === (status || '').toUpperCase());
+    if (matched) return matched.name;
     switch ((status || '').toUpperCase()) {
       case 'PENDING':
-        return 'Đang tiếp nhận';
+        return 'Chưa kiểm tra';
       case 'WAITING_FOR_CHECK':
         return 'Chờ kiểm tra';
       case 'CHECKING':
-        return 'Đang kiểm tra & chẩn đoán';
+        return 'Đang kiểm tra';
       case 'CHECKED':
-        return 'Đã kiểm tra xong';
+        return 'Đã kiểm tra';
       case 'IN_PROGRESS':
-        return 'Đang sửa chữa';
+        return 'Đang sửa';
       case 'COMPLETED':
-        return 'Đã sửa xong';
+        return 'Hoàn thành';
       case 'DELIVERED':
-        return 'Đã bàn giao cho khách';
+        return 'Có thể hoàn thành';
       case 'CANCELLED':
-        return 'Đã trả thiết bị / Hủy';
+        return 'Đã hủy';
+      case 'RETURNED':
+        return 'Đã trả hàng';
       default:
         return 'Đang xử lý';
     }
@@ -549,13 +583,20 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
         return 'delivered';
       case 'CANCELLED':
         return 'cancelled';
+      case 'RETURNED':
+        return 'returned';
       default:
         return 'progress';
     }
   };
 
   // Render Status Badge with distinctive colors, clear text and intuitive icons
-  const renderStatusBadge = (status: string, rawLabel?: string | null, isLarge: boolean = false) => {
+  const renderStatusBadge = (
+    status: string,
+    rawLabel?: string | null,
+    isLarge: boolean = false,
+    stepColor?: string | null
+  ) => {
     const st = (status || '').toUpperCase();
     const label = getVietnameseStatus(status, rawLabel);
     let className = `portal-status-pill ${getStatusBadgeClass(st)}`;
@@ -589,6 +630,9 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       case 'CANCELLED':
         iconNode = <AlertCircle size={isLarge ? 15 : 12} />;
         break;
+      case 'RETURNED':
+        iconNode = <RotateCcw size={isLarge ? 15 : 12} />;
+        break;
       default:
         iconNode = <Clock size={isLarge ? 15 : 12} />;
     }
@@ -598,7 +642,18 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     }
 
     return (
-      <span className={className}>
+      <span
+        className={className}
+        style={
+          stepColor
+            ? {
+                backgroundColor: `${stepColor}1a`,
+                color: stepColor,
+                borderColor: `${stepColor}44`,
+              }
+            : undefined
+        }
+      >
         {hasPulse && <span className="status-pulse-dot" />}
         {iconNode}
         <span>{label}</span>
@@ -606,25 +661,28 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     );
   };
 
-  // Calculate step index for stepper
-  // Steps: 0: Tiếp nhận, 1: Kiểm tra, 2: Đang sửa, 3: Hoàn thành, 4: Đã giao
-  const getStepIndex = (status: string): number => {
-    switch ((status || '').toUpperCase()) {
-      case 'PENDING':
-      case 'WAITING_FOR_CHECK':
-        return 0;
-      case 'CHECKING':
-      case 'CHECKED':
-        return 1;
-      case 'IN_PROGRESS':
-        return 2;
-      case 'COMPLETED':
-        return 3;
-      case 'DELIVERED':
-        return 4;
-      default:
-        return 1;
+  // Resolve dynamic workflow steps & index for an order
+  const activeMainWorkflowSteps = useMemo(
+    () =>
+      workflowSteps
+        .filter((s) => s.stepType !== 'TERMINAL' && s.active !== false)
+        .sort((a, b) => a.displayOrder - b.displayOrder),
+    [workflowSteps]
+  );
+
+  const resolveOrderStepIndex = (
+    order: { status: string; workflowStepId?: string | null },
+    stepsList: RepairWorkflowStep[]
+  ): number => {
+    if (stepsList.length === 0) return 0;
+    if (order.workflowStepId) {
+      const idx = stepsList.findIndex((s) => s.id === order.workflowStepId);
+      if (idx >= 0) return idx;
     }
+    const st = (order.status || '').toUpperCase();
+    const normalized = st === 'WAITING_FOR_CHECK' ? 'PENDING' : st === 'CHECKED' ? 'CHECKING' : st;
+    const byStatus = stepsList.findIndex((s) => s.mappedStatus === normalized);
+    return byStatus >= 0 ? byStatus : 0;
   };
 
   // Filter Helper: Time filter
@@ -653,9 +711,21 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     return true;
   };
 
-  // Filter Helper: Status filter
+  // Filter Helper: Status filter (supports workflow STEP:<id> and system status groups)
   const filterByStatus = (order: CustomerOrderResponse, filterKey: string): boolean => {
     if (filterKey === 'ALL') return true;
+    if (filterKey.startsWith('STEP:')) {
+      const targetStepId = filterKey.slice(5);
+      if (order.workflowStepId) {
+        return order.workflowStepId === targetStepId;
+      }
+      const stepObj = workflowSteps.find((s) => s.id === targetStepId);
+      if (!stepObj) return false;
+      const stNorm = (order.status || '').toUpperCase();
+      const mapped =
+        stNorm === 'WAITING_FOR_CHECK' ? 'PENDING' : stNorm === 'CHECKED' ? 'CHECKING' : stNorm;
+      return mapped === stepObj.mappedStatus;
+    }
     const st = (order.status || '').toUpperCase();
     if (filterKey === 'PROCESSING') {
       return ['PENDING', 'WAITING_FOR_CHECK', 'CHECKING', 'CHECKED', 'IN_PROGRESS'].includes(st);
@@ -677,6 +747,9 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     }
     if (filterKey === 'CANCELLED') {
       return st === 'CANCELLED';
+    }
+    if (filterKey === 'RETURNED') {
+      return st === 'RETURNED';
     }
     return st === filterKey;
   };
@@ -701,6 +774,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     let completed = 0;
     let delivered = 0;
     let cancelled = 0;
+    let returned = 0;
 
     orders.forEach((ord) => {
       const st = (ord.status || '').toUpperCase();
@@ -712,10 +786,12 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
         delivered++;
       } else if (st === 'CANCELLED') {
         cancelled++;
+      } else if (st === 'RETURNED') {
+        returned++;
       }
     });
 
-    return { total, processing, completed, delivered, cancelled };
+    return { total, processing, completed, delivered, cancelled, returned };
   }, [orders]);
 
   // Count by status filter tab
@@ -729,6 +805,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       COMPLETED: 0,
       DELIVERED: 0,
       CANCELLED: 0,
+      RETURNED: 0,
     };
     orders.forEach((ord) => {
       const st = (ord.status || '').toUpperCase();
@@ -747,6 +824,8 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
         counts.DELIVERED++;
       } else if (st === 'CANCELLED') {
         counts.CANCELLED++;
+      } else if (st === 'RETURNED') {
+        counts.RETURNED++;
       }
     });
     return counts;
@@ -834,21 +913,27 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
   };
 
   const getStatusFilterLabel = (key: string) => {
+    if (key.startsWith('STEP:')) {
+      const step = workflowSteps.find((s) => s.id === key.slice(5));
+      if (step) return step.name;
+    }
     switch (key) {
       case 'PROCESSING':
         return 'Đang xử lý';
       case 'PENDING':
-        return 'Tiếp nhận';
+        return 'Chưa kiểm tra';
       case 'CHECKING':
         return 'Đang kiểm tra';
       case 'IN_PROGRESS':
         return 'Đang sửa';
       case 'COMPLETED':
-        return 'Đã sửa xong';
+        return 'Hoàn thành';
       case 'DELIVERED':
-        return 'Đã bàn giao';
+        return 'Có thể hoàn thành';
       case 'CANCELLED':
-        return 'Đã hủy/trả';
+        return 'Đã hủy';
+      case 'RETURNED':
+        return 'Đã trả hàng';
       default:
         return 'Tất cả';
     }
@@ -1071,6 +1156,17 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             </button>
             <button
               type="button"
+              className={`portal-nav-btn ${activeTab === 'requests' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('requests');
+                setSelectedOrder(null);
+              }}
+            >
+              <Wrench size={16} />
+              Yêu cầu sửa chữa
+            </button>
+            <button
+              type="button"
               className={`portal-nav-btn ${activeTab === 'feedbacks' ? 'active' : ''}`}
               onClick={() => {
                 setFeedbackInitialOrderCode(null);
@@ -1193,40 +1289,80 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               </div>
             )}
 
-            {selectedOrder.status !== 'CANCELLED' ? (
-              <div className="portal-stepper">
-                {[
-                  { label: 'Tiếp nhận', sub: 'Nhận thiết bị', step: 0 },
-                  { label: 'Kiểm tra', sub: 'Chẩn đoán lỗi', step: 1 },
-                  { label: 'Sửa chữa', sub: 'Xử lý kỹ thuật', step: 2 },
-                  { label: 'Hoàn tất', sub: 'Kiểm thử OK', step: 3 },
-                  { label: 'Bàn giao', sub: 'Đã giao khách', step: 4 },
-                ].map((s) => {
-                  const currentStep = getStepIndex(selectedOrder.status);
-                  const isDone = s.step < currentStep;
-                  const isCurr = s.step === currentStep;
-                  return (
-                    <div
-                      key={s.step}
-                      className={`portal-step-item ${isDone ? 'completed' : ''} ${
-                        isCurr ? 'current' : ''
-                      }`}
-                    >
-                      <div className="step-circle">
-                        {isDone ? <CheckCircle2 size={18} /> : s.step + 1}
-                      </div>
-                      <span className="step-label">{s.label}</span>
-                      <span className="step-sub">{s.sub}</span>
+            {(() => {
+              const detailWorkflowSteps = (
+                selectedOrder.workflowSteps && selectedOrder.workflowSteps.length > 0
+                  ? selectedOrder.workflowSteps
+                  : workflowSteps
+              )
+                .filter((s) => s.stepType !== 'TERMINAL' && s.active !== false)
+                .sort((a, b) => a.displayOrder - b.displayOrder);
+
+              const isTerminal =
+                selectedOrder.workflowStepType === 'TERMINAL' ||
+                selectedOrder.status === 'CANCELLED' ||
+                selectedOrder.status === 'RETURNED';
+
+              if (isTerminal) {
+                const isReturned = selectedOrder.status === 'RETURNED';
+                const terminalColor = selectedOrder.workflowStepColor || (isReturned ? '#EC4899' : '#EF4444');
+                const terminalName =
+                  selectedOrder.workflowStepName ||
+                  selectedOrder.statusLabel ||
+                  (isReturned ? 'Đã trả hàng' : 'Đã hủy');
+                return (
+                  <div
+                    className="portal-terminal-status-banner"
+                    style={{
+                      borderColor: `${terminalColor}55`,
+                      backgroundColor: `${terminalColor}12`,
+                      color: terminalColor,
+                    }}
+                  >
+                    {isReturned ? <RotateCcw size={18} /> : <AlertCircle size={18} />}
+                    <div>
+                      <strong>{terminalName}</strong>
+                      <span>
+                        {isReturned
+                          ? 'Thiết bị đã được hoàn trả cho Quý khách.'
+                          : 'Đơn sửa chữa này đã được hủy xử lý.'}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="track-error-banner" style={{ marginBottom: '20px' }}>
-                <AlertCircle size={18} />
-                <span>Đơn hàng này đã được xác nhận trả thiết bị / hủy xử lý.</span>
-              </div>
-            )}
+                  </div>
+                );
+              }
+
+              const currentStep = resolveOrderStepIndex(selectedOrder, detailWorkflowSteps);
+              return (
+                <div className="portal-stepper">
+                  {detailWorkflowSteps.map((s, idx) => {
+                    const isDone = idx < currentStep;
+                    const isCurr = idx === currentStep;
+                    return (
+                      <div
+                        key={s.id}
+                        className={`portal-step-item ${isDone ? 'completed' : ''} ${
+                          isCurr ? 'current' : ''
+                        }`}
+                      >
+                        <div
+                          className="step-circle"
+                          style={
+                            isCurr && s.color
+                              ? { backgroundColor: s.color, borderColor: s.color, color: '#fff' }
+                              : undefined
+                          }
+                        >
+                          {isDone ? <CheckCircle2 size={18} /> : idx + 1}
+                        </div>
+                        <span className="step-label">{s.name}</span>
+                        {s.description && <span className="step-sub">{s.description}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* DEVICES IN ORDER */}
             <div className="detail-section-block">
@@ -1254,14 +1390,30 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             <div className="detail-section-block">
               <h4 className="detail-section-title">
                 <MessageSquare size={18} className="text-blue-500" />
-                Nhật ký tiến độ từ kỹ thuật viên ({selectedOrder.updates?.length || 0})
+                Nhật ký tiến độ theo quy trình ({selectedOrder.updates?.length || 0})
               </h4>
               {selectedOrder.updates && selectedOrder.updates.length > 0 ? (
                 <div className="portal-timeline-flow">
                   {selectedOrder.updates.map((upd) => (
                     <div key={upd.id} className="portal-timeline-node">
                       <div className="timeline-node-header">
-                        <span className="timeline-node-title">{upd.title}</span>
+                        <div className="timeline-node-title-wrap">
+                          {upd.workflowStepName && (
+                            <span
+                              className="portal-timeline-step-pill"
+                              style={{
+                                backgroundColor: `${upd.workflowStepColor || '#2563EB'}1a`,
+                                color: upd.workflowStepColor || '#2563EB',
+                                borderColor: `${upd.workflowStepColor || '#2563EB'}44`,
+                              }}
+                            >
+                              {upd.workflowStepName}
+                            </span>
+                          )}
+                          {(!upd.workflowStepName || upd.title !== upd.workflowStepName) && (
+                            <span className="timeline-node-title">{upd.title}</span>
+                          )}
+                        </div>
                         <span className="timeline-node-time">
                           <Clock size={12} style={{ display: 'inline', marginRight: '4px' }} />
                           {upd.publishedAt && !isNaN(new Date(upd.publishedAt).getTime())
@@ -1270,6 +1422,32 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                         </span>
                       </div>
                       <p className="timeline-node-content">{upd.content || upd.message}</p>
+                      {upd.media && upd.media.length > 0 && (
+                        <div className="portal-timeline-media-row">
+                          {upd.media.map((m) => {
+                            const url = m.fileUrl || m.mediaUrl || '';
+                            const isVid =
+                              m.mediaType?.toUpperCase() === 'VIDEO' ||
+                              /\.(mp4|mov|webm|avi)$/i.test(url);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="portal-timeline-media-thumb"
+                                title={m.caption || 'Xem ảnh trạng thái'}
+                                onClick={() =>
+                                  setPreviewMedia({ url, caption: m.caption, isVideo: isVid })
+                                }
+                              >
+                                <img src={url} alt={m.caption || upd.title} loading="lazy" />
+                                {m.caption && (
+                                  <span className="portal-timeline-media-cap">{m.caption}</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1399,6 +1577,20 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               </button>
             </form>
           </div>
+        ) : activeTab === 'requests' && isAuth ? (
+          /* VIEW 2.4: CUSTOMER NEW REPAIR REQUESTS */
+          <CustomerRepairRequestPortalTab
+            onPreviewImage={(url, caption) => setPreviewMedia({ url, caption })}
+            onOpenOrderById={async (orderId) => {
+              setDetailLoading(true);
+              const detailRes = await getMyCustomerOrderDetail(orderId);
+              setDetailLoading(false);
+              if (detailRes.success && detailRes.data) {
+                setSelectedOrder(detailRes.data);
+                setActiveTab('orders');
+              }
+            }}
+          />
         ) : activeTab === 'feedbacks' && isAuth ? (
           /* VIEW 2.5: CUSTOMER FEEDBACK & WARRANTY CLAIM */
           <CustomerFeedbackPortalTab
@@ -1631,12 +1823,17 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                   {[
                     { key: 'ALL', label: 'Tất cả', count: statusCounts.ALL },
                     { key: 'PROCESSING', label: 'Đang xử lý', count: statusCounts.PROCESSING },
-                    { key: 'PENDING', label: 'Tiếp nhận', count: statusCounts.PENDING },
-                    { key: 'CHECKING', label: 'Đang kiểm tra', count: statusCounts.CHECKING },
-                    { key: 'IN_PROGRESS', label: 'Đang sửa', count: statusCounts.IN_PROGRESS },
-                    { key: 'COMPLETED', label: 'Đã sửa xong', count: statusCounts.COMPLETED },
-                    { key: 'DELIVERED', label: 'Đã bàn giao', count: statusCounts.DELIVERED },
-                    ...(statusCounts.CANCELLED > 0 ? [{ key: 'CANCELLED', label: 'Đã hủy/trả', count: statusCounts.CANCELLED }] : []),
+                    ...activeMainWorkflowSteps.map((step) => ({
+                      key: `STEP:${step.id}`,
+                      label: step.name,
+                      count: orders.filter((o) => filterByStatus(o, `STEP:${step.id}`)).length,
+                    })),
+                    ...(statusCounts.CANCELLED > 0
+                      ? [{ key: 'CANCELLED', label: 'Đã hủy', count: statusCounts.CANCELLED }]
+                      : []),
+                    ...(statusCounts.RETURNED > 0
+                      ? [{ key: 'RETURNED', label: 'Đã trả hàng', count: statusCounts.RETURNED }]
+                      : []),
                   ].map((tab) => (
                     <button
                       key={tab.key}
@@ -1737,14 +1934,17 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 {sortedAndFilteredOrders.map((ord) => {
                   const receivedStr = ord.receivedAt || ord.receivedDate;
                   const estimatedStr = ord.estimatedDone || ord.expectedDeliveryDate;
-                  const currentStepIdx = getStepIndex(ord.status);
-                  const stepText = [
-                    'Bước 1/5: Tiếp nhận',
-                    'Bước 2/5: Kiểm tra',
-                    'Bước 3/5: Đang sửa',
-                    'Bước 4/5: Hoàn tất',
-                    'Bước 5/5: Đã bàn giao',
-                  ][currentStepIdx] || '';
+                  const isTerminalOrd =
+                    ord.workflowStepType === 'TERMINAL' ||
+                    ord.status === 'CANCELLED' ||
+                    ord.status === 'RETURNED';
+                  const currentStepIdx = resolveOrderStepIndex(ord, activeMainWorkflowSteps);
+                  const stepObj = activeMainWorkflowSteps[currentStepIdx];
+                  const stepText = isTerminalOrd
+                    ? ''
+                    : `Bước ${currentStepIdx + 1}/${Math.max(activeMainWorkflowSteps.length, 1)}: ${
+                        ord.workflowStepName || stepObj?.name || getVietnameseStatus(ord.status, ord.statusLabel)
+                      }`;
 
                   return (
                     <div
@@ -1755,7 +1955,12 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                       <div>
                         <div className="card-top-row">
                           <span className="order-code-badge">{ord.orderCode}</span>
-                          {renderStatusBadge(ord.status, ord.statusLabel || ord.friendlyStatus)}
+                          {renderStatusBadge(
+                            ord.status,
+                            ord.workflowStepName || ord.statusLabel || ord.friendlyStatus,
+                            false,
+                            ord.workflowStepColor
+                          )}
                         </div>
                         {(() => {
                           const matchedQ = findQuotationForOrder(ord.id);
@@ -1799,7 +2004,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                       </div>
 
                       <div className="order-meta-info">
-                        {ord.status !== 'CANCELLED' && (
+                        {stepText && (
                           <div className="meta-row meta-progress-row">
                             <span className="step-hint-badge">{stepText}</span>
                           </div>

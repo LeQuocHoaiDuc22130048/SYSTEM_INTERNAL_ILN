@@ -102,9 +102,11 @@ class RepairDevice {
       case RepairOrderStatus.completed:
         return 'Hoàn thành';
       case RepairOrderStatus.delivered:
-        return 'Đã giao';
+        return 'Có thể hoàn thành';
       case RepairOrderStatus.cancelled:
-        return 'Đã trả';
+        return 'Đã hủy';
+      case RepairOrderStatus.returned:
+        return 'Đã trả hàng';
     }
   }
 
@@ -126,6 +128,8 @@ class RepairDevice {
         return RepairOrderStatus.delivered;
       case 'CANCELLED':
         return RepairOrderStatus.cancelled;
+      case 'RETURNED':
+        return RepairOrderStatus.returned;
       default:
         return RepairOrderStatus.pending;
     }

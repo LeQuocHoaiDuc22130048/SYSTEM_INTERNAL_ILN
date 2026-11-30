@@ -1,11 +1,17 @@
 package com.suachuabientan.system_internal.modules.repair.dto.request;
 
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
-import jakarta.validation.constraints.NotNull;
+
+import java.util.List;
+import java.util.UUID;
 
 public record UpdateStatusRequest(
-        @NotNull(message = "Trạng thái không được để trống")
         RepairStatus status,
-        String note
+        String note,
+        UUID workflowStepId,
+        List<UUID> mediaIds
 ) {
+    public UpdateStatusRequest(RepairStatus status, String note) {
+        this(status, note, null, null);
+    }
 }

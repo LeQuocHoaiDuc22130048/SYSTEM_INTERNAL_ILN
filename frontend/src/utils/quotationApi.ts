@@ -176,11 +176,39 @@ export async function sendRepairQuotation(
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.data) {
-      return { success: true, data: json.data, statusCode: res.status };
+      return { success: true, data: json.data, message: json?.message, statusCode: res.status };
     }
     return {
       success: false,
       message: json?.message || 'Không thể gửi báo giá',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+export async function reviewQuotationApproval(
+  quotationId: string,
+  approved: boolean,
+  rejectionReason?: string
+): Promise<ApiResult<QuotationResponse>> {
+  try {
+    const res = await fetch(`/api/v1/repair-quotations/${encodeURIComponent(quotationId)}/review-approval`, {
+      method: 'POST',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify({
+        approved,
+        ...(rejectionReason ? { rejectionReason } : {}),
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, message: json?.message, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể duyệt báo giá',
       statusCode: res.status,
     };
   } catch (err: any) {

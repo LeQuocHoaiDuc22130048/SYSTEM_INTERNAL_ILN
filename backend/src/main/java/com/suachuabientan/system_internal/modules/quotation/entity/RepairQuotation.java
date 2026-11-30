@@ -60,6 +60,21 @@ public class RepairQuotation extends BaseEntity {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(name = "submitted_by")
+    private UUID submittedBy;
+
+    @Column(name = "submitted_for_approval_at")
+    private Instant submittedForApprovalAt;
+
+    @Column(name = "approved_by")
+    private UUID approvedBy;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    @Column(name = "admin_rejection_reason", columnDefinition = "TEXT")
+    private String adminRejectionReason;
+
     @OneToMany(mappedBy = "quotation", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("sortOrder ASC")
     @Builder.Default

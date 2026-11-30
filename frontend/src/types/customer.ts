@@ -1,3 +1,5 @@
+import type { RepairWorkflowStep } from './workflow';
+
 export type CustomerType = 'INDIVIDUAL' | 'COMPANY';
 
 export interface Customer {
@@ -98,6 +100,11 @@ export interface CustomerUpdateResponse {
   statusAtTime?: string | null;
   statusAtUpdate?: string | null;
   publishedAt: string;
+  workflowStepId?: string | null;
+  workflowStepKey?: string | null;
+  workflowStepName?: string | null;
+  workflowStepColor?: string | null;
+  media?: CustomerMediaResponse[];
 }
 
 export interface CustomerMediaResponse {
@@ -108,6 +115,8 @@ export interface CustomerMediaResponse {
   caption?: string | null;
   mediaType?: string | null;
   publishedAt: string;
+  timelineId?: string | null;
+  workflowStepId?: string | null;
 }
 
 export interface CustomerOrderResponse {
@@ -121,6 +130,11 @@ export interface CustomerOrderResponse {
   status: string;
   statusLabel?: string;
   friendlyStatus: string;
+  workflowStepId?: string | null;
+  workflowStepKey?: string | null;
+  workflowStepName?: string | null;
+  workflowStepColor?: string | null;
+  workflowStepType?: 'MAIN' | 'TERMINAL' | string | null;
   confirmationStatus?: string | null;
   quotationId?: string | null;
   quoteCode?: string | null;
@@ -147,6 +161,12 @@ export interface CustomerOrderDetailResponse {
   status: string;
   statusLabel?: string;
   friendlyStatus: string;
+  workflowStepId?: string | null;
+  workflowStepKey?: string | null;
+  workflowStepName?: string | null;
+  workflowStepColor?: string | null;
+  workflowStepType?: 'MAIN' | 'TERMINAL' | string | null;
+  workflowSteps?: RepairWorkflowStep[];
   confirmationStatus?: string | null;
   quotationId?: string | null;
   quoteCode?: string | null;

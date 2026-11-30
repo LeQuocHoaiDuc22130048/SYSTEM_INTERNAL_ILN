@@ -71,6 +71,9 @@ class CustomerPortalSecurityTest {
     private com.suachuabientan.system_internal.modules.customer.service.CustomerFeedbackService customerFeedbackService;
 
     @MockBean
+    private com.suachuabientan.system_internal.modules.repair.service.RepairWorkflowService repairWorkflowService;
+
+    @MockBean
     private JwtAuthFilter jwtAuthFilter;
 
     @MockBean

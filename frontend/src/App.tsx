@@ -22,6 +22,7 @@ import { Sidebar } from './components/Sidebar';
 import { OrdersTab } from './components/OrdersTab';
 import { QuotationsTab } from './components/QuotationsTab';
 import { CustomersTab } from './components/CustomersTab';
+import { CustomerServiceHubTab } from './components/CustomerServiceHubTab';
 import { WarehouseTab } from './components/WarehouseTab';
 import { AccountsTab } from './components/AccountsTab';
 import { DashboardTab } from './components/DashboardTab';
@@ -40,7 +41,7 @@ import { exportAttendanceExcel } from './utils/excel';
 type DataSource = 'api' | 'error' | 'loading';
 
 /** Tab đang hiển thị */
-type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
+type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
 
 /** Dữ liệu target để mở EditModal */
 interface EditModalTarget {
@@ -124,7 +125,7 @@ function App() {
   const [searchTerm, setSearchTerm] = useState<string>('');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
+    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
     const hash = window.location.hash.replace('#', '') as ActiveTab;
     if (validTabs.includes(hash)) return hash;
 
@@ -144,7 +145,7 @@ function App() {
 
   // Lắng nghe sự kiện hashchange khi người dùng bấm nút Back/Forward trên trình duyệt
   useEffect(() => {
-    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
+    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '') as ActiveTab;
       if (validTabs.includes(hash)) {
@@ -760,6 +761,14 @@ function App() {
             <CustomersTab
               showToast={showToast}
               currentUser={currentUser}
+              onOpenCustomerHub={() => setActiveTab('customer-requests')}
+            />
+          ) : activeTab === 'customer-requests' ? (
+            <CustomerServiceHubTab
+              showToast={showToast}
+              currentUser={currentUser}
+              refreshTrigger={refreshTrigger}
+              onNavigateToTab={(tab) => setActiveTab(tab as ActiveTab)}
             />
           ) : activeTab === 'accounts' ? (
             <AccountsTab

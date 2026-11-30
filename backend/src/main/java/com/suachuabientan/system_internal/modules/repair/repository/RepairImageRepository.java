@@ -9,4 +9,8 @@ import java.util.UUID;
 public interface RepairImageRepository extends JpaRepository<RepairImage, UUID> {
 
     List<RepairImage> findByOrderIdAndIsDeletedFalseOrderByUploadedAtAsc(UUID orderId);
+
+    List<RepairImage> findByOrderIdAndTimelineIdIsNotNullAndIsDeletedFalseOrderByUploadedAtAsc(UUID orderId);
+
+    List<RepairImage> findByTimelineIdAndIsDeletedFalseOrderByUploadedAtAsc(UUID timelineId);
 }

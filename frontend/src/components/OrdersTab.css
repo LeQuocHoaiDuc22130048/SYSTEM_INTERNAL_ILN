@@ -1546,3 +1546,342 @@
   }
 }
 
+
+
+/* ============================================================
+   REPAIR WORKFLOW & STATUS UPDATE PHOTOS
+   ============================================================ */
+
+.btn-workflow-config {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-dark);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.18s;
+}
+
+.btn-workflow-config:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-card);
+}
+
+.status-badge.status-returned {
+  background: rgba(236, 72, 153, 0.12);
+  color: #be185d;
+  border: 1px solid rgba(236, 72, 153, 0.35);
+}
+
+/* Detail panel compact workflow stepper */
+.order-detail-workflow-strip {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-bg, #f8fafc);
+  border: 1px solid var(--color-border, #e2e8f0);
+}
+
+.order-detail-terminal-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid;
+  font-size: 0.82rem;
+}
+
+.order-detail-stepper {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.od-step-item {
+  flex: 1;
+  min-width: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.od-step-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 5px;
+}
+
+.od-step-line {
+  flex: 1;
+  height: 2px;
+  background: #cbd5e1;
+}
+
+.od-step-line.active {
+  background: #10b981;
+}
+
+.od-step-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  background: #fff;
+  color: #64748b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.od-step-item.done .od-step-dot,
+.od-step-item.current .od-step-dot {
+  color: #fff;
+}
+
+.od-step-item.current .od-step-dot {
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.od-step-label {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--color-text-light, #64748b);
+  line-height: 1.2;
+}
+
+.od-step-item.current .od-step-label {
+  font-weight: 700;
+  color: var(--color-text-dark, #0f172a);
+}
+
+/* Status Update Modal with Workflow Step Cards & Photos */
+.status-workflow-modal {
+  max-width: 600px !important;
+  width: 94vw !important;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.status-workflow-modal .modal-form {
+  overflow-y: auto;
+}
+
+.status-step-picker-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.status-step-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-border, #e2e8f0);
+  background: var(--color-card, #fff);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.status-step-card:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+.status-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.status-step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.status-step-text strong {
+  font-size: 0.86rem;
+  color: var(--color-text-dark, #0f172a);
+}
+
+.status-step-text small {
+  font-size: 0.74rem;
+  color: var(--color-text-light, #64748b);
+}
+
+.status-terminal-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-terminal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-border, #e2e8f0);
+  background: var(--color-card, #fff);
+  color: var(--color-text, #334155);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.status-terminal-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+
+.status-photo-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.status-photo-add-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px dashed var(--color-primary, #2563eb);
+  background: rgba(37, 99, 235, 0.06);
+  color: var(--color-primary, #2563eb);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.status-photo-add-btn input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.status-photo-empty-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-bg, #f8fafc);
+  border: 1px dashed var(--color-border, #cbd5e1);
+  font-size: 0.78rem;
+  color: var(--color-text-light, #64748b);
+}
+
+.status-photo-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.status-photo-preview-card {
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--color-card, #fff);
+  display: flex;
+  flex-direction: column;
+}
+
+.status-photo-thumb-box {
+  position: relative;
+  height: 92px;
+  background: #0f172a;
+}
+
+.status-photo-thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.status-photo-remove-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(15, 23, 42, 0.75);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.status-photo-caption-input {
+  border: none !important;
+  border-top: 1px solid var(--color-border, #e2e8f0) !important;
+  border-radius: 0 !important;
+  padding: 6px 8px !important;
+  font-size: 0.74rem !important;
+}
+
+/* Timeline attached status photos */
+.timeline-media-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.timeline-media-thumb-btn {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  background: #0f172a;
+  transition: transform 0.15s;
+}
+
+.timeline-media-thumb-btn:hover {
+  transform: scale(1.05);
+}
+
+.timeline-media-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

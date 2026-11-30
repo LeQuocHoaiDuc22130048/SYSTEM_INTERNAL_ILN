@@ -187,10 +187,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       onNavigateToTab?.('quotations');
       setIsOpen(false);
     } else if (
+      item.type.startsWith('CUSTOMER_REPAIR_REQUEST_') ||
+      item.refType === 'CUSTOMER_REPAIR_REQUEST' ||
       item.type.startsWith('CUSTOMER_FEEDBACK_') ||
       item.refType === 'CUSTOMER_FEEDBACK'
     ) {
-      onNavigateToTab?.('customers');
+      onNavigateToTab?.('customer-requests');
       setIsOpen(false);
     }
   };

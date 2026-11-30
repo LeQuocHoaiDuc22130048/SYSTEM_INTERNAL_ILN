@@ -29,7 +29,14 @@ public record QuotationResponse(
         int pendingItemCount,
         QuotationBankInfoResponse bankInfo,
         List<QuotationItemResponse> items,
-        List<PaymentProofResponse> paymentProofs
+        List<PaymentProofResponse> paymentProofs,
+        UUID submittedBy,
+        String submittedByName,
+        Instant submittedForApprovalAt,
+        UUID approvedBy,
+        String approvedByName,
+        Instant approvedAt,
+        String adminRejectionReason
 ) {
 }
 

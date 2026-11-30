@@ -44,8 +44,74 @@ public record RepairOrderResponse(
         // Danh sách thiết bị trong đơn
         List<RepairDeviceResponse> devices,
         String notes,
-        UUID customerId
+        UUID customerId,
+
+        // Bước quy trình sửa chữa hiện tại
+        UUID workflowStepId,
+        String workflowStepKey,
+        String workflowStepName,
+        String workflowStepColor,
+        String workflowStepType
 ) {
+    public RepairOrderResponse(
+            UUID id,
+            String orderCode,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            String customerName,
+            String customerPhone,
+            String description,
+            String status,
+            Integer priority,
+            UserSummary receivedBy,
+            UserSummary assignedTo,
+            List<UserSummary> assignees,
+            Instant receivedAt,
+            Instant estimatedDone,
+            Instant startedAt,
+            Instant completedAt,
+            Instant deliveredAt,
+            Boolean underWarranty,
+            List<ImageInfo> images,
+            Instant createdAt,
+            List<RepairDeviceResponse> devices,
+            String notes,
+            UUID customerId
+    ) {
+        this(
+                id,
+                orderCode,
+                deviceName,
+                deviceType,
+                serialNumber,
+                customerName,
+                customerPhone,
+                description,
+                status,
+                priority,
+                receivedBy,
+                assignedTo,
+                assignees,
+                receivedAt,
+                estimatedDone,
+                startedAt,
+                completedAt,
+                deliveredAt,
+                underWarranty,
+                images,
+                createdAt,
+                devices,
+                notes,
+                customerId,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
     public record UserSummary(
             UUID id,
             String fullName,
@@ -59,7 +125,12 @@ public record RepairOrderResponse(
             String imageUrl,
             String mediaType,
             String caption,
-            Instant uploadedAt
+            Instant uploadedAt,
+            UUID timelineId,
+            UUID workflowStepId
     ) {
+        public ImageInfo(UUID id, String imageUrl, String mediaType, String caption, Instant uploadedAt) {
+            this(id, imageUrl, mediaType, caption, uploadedAt, null, null);
+        }
     }
 }

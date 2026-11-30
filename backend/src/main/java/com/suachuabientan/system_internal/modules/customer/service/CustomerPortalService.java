@@ -17,12 +17,14 @@ import com.suachuabientan.system_internal.modules.quotation.enums.QuotationStatu
 import com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationItemRepository;
 import com.suachuabientan.system_internal.modules.repair.dto.request.PublishCustomerMediaRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.request.PublishCustomerUpdateRequest;
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairWorkflowStepResponse;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairImage;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairCustomerMedia;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairCustomerUpdate;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairTimeline;
+import com.suachuabientan.system_internal.modules.repair.entity.RepairWorkflowStep;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairDeviceRepository;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairImageRepository;
@@ -36,6 +38,7 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
 import com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService;
+import com.suachuabientan.system_internal.modules.repair.service.RepairWorkflowService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -71,6 +74,7 @@ public class CustomerPortalService {
     private NotificationService notificationService;
     private RepairOrderConfirmationRepository confirmationRepository;
     private RepairQuotationItemRepository quotationItemRepository;
+    private RepairWorkflowService repairWorkflowService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationService(NotificationService notificationService) {
@@ -85,6 +89,11 @@ public class CustomerPortalService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setQuotationItemRepository(RepairQuotationItemRepository quotationItemRepository) {
         this.quotationItemRepository = quotationItemRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRepairWorkflowService(RepairWorkflowService repairWorkflowService) {
+        this.repairWorkflowService = repairWorkflowService;
     }
 
     @Transactional
@@ -339,34 +348,81 @@ public class CustomerPortalService {
 
     @Transactional(readOnly = true)
     public List<CustomerUpdateResponse> getPublishedUpdates(UUID orderId) {
-        List<CustomerUpdateResponse> published = repairCustomerUpdateRepository.findByOrderIdAndIsDeletedFalseOrderByPublishedAtDesc(orderId).stream()
+        List<CustomerUpdateResponse> published = repairCustomerUpdateRepository
+                .findByOrderIdAndIsDeletedFalseOrderByPublishedAtDesc(orderId)
+                .stream()
                 .map(this::toUpdateResponse)
                 .toList();
-        if (!published.isEmpty()) {
+
+        List<RepairTimeline> timeline = repairTimelineRepository != null
+                ? repairTimelineRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
+                : List.of();
+
+        if ((timeline == null || timeline.isEmpty())) {
             return published;
         }
-        if (repairTimelineRepository == null) {
-            return List.of();
-        }
-        List<RepairTimeline> timeline = repairTimelineRepository.findByOrderIdOrderByCreatedAtDesc(orderId);
-        if (timeline == null || timeline.isEmpty()) {
-            return List.of();
-        }
-        return timeline.stream()
-                .filter(tl -> tl.getAction() != null && !tl.getAction().startsWith("Xóa "))
+
+        Map<UUID, List<CustomerMediaResponse>> mediaByTimeline = loadTimelineCustomerMediaMap(orderId);
+        Map<UUID, RepairWorkflowStep> stepById = loadWorkflowStepMap();
+
+        boolean hasPublished = !published.isEmpty();
+        List<CustomerUpdateResponse> timelineUpdates = timeline.stream()
+                .filter(tl -> {
+                    if (tl.getAction() == null || tl.getAction().startsWith("Xóa ")) return false;
+                    // Khi đã có bản ghi publish thủ công, vẫn luôn gộp các mốc cập nhật bước quy trình / trạng thái (kèm ảnh)
+                    if (hasPublished) {
+                        return tl.getWorkflowStepId() != null
+                                || tl.getStatusCode() != null
+                                || mediaByTimeline.containsKey(tl.getId());
+                    }
+                    return !tl.getAction().startsWith("Upload ")
+                            && !"Chỉnh sửa thông tin".equals(tl.getAction())
+                            && !"Thay đổi ưu tiên".equals(tl.getAction())
+                            && !"Phân công kỹ thuật viên".equals(tl.getAction())
+                            && !"Gán khách hàng".equals(tl.getAction());
+                })
                 .map(tl -> {
+                    RepairWorkflowStep step = tl.getWorkflowStepId() != null ? stepById.get(tl.getWorkflowStepId()) : null;
+                    String stepName = tl.getWorkflowStepName() != null && !tl.getWorkflowStepName().isBlank()
+                            ? tl.getWorkflowStepName()
+                            : (step != null ? step.getName() : null);
+                    String title = stepName != null ? stepName : tl.getAction();
                     String note = tl.getNote() != null && !tl.getNote().isBlank()
                             ? tl.getNote().strip()
-                            : tl.getAction();
+                            : (step != null && step.getDescription() != null && !step.getDescription().isBlank()
+                                    ? step.getDescription().strip()
+                                    : title);
                     return new CustomerUpdateResponse(
                             tl.getId(),
-                            tl.getAction(),
+                            title,
                             note,
-                            null,
-                            tl.getCreatedAt()
+                            tl.getStatusCode(),
+                            tl.getCreatedAt(),
+                            tl.getWorkflowStepId(),
+                            tl.getWorkflowStepKey() != null ? tl.getWorkflowStepKey() : (step != null ? step.getStepKey() : null),
+                            stepName,
+                            step != null ? step.getColor() : null,
+                            mediaByTimeline.getOrDefault(tl.getId(), List.of())
                     );
                 })
                 .toList();
+
+        if (!hasPublished) {
+            return timelineUpdates;
+        }
+        if (timelineUpdates.isEmpty()) {
+            return published;
+        }
+
+        List<CustomerUpdateResponse> merged = new java.util.ArrayList<>(published.size() + timelineUpdates.size());
+        merged.addAll(timelineUpdates);
+        merged.addAll(published);
+        merged.sort((a, b) -> {
+            Instant ta = a.publishedAt() != null ? a.publishedAt() : Instant.EPOCH;
+            Instant tb = b.publishedAt() != null ? b.publishedAt() : Instant.EPOCH;
+            return tb.compareTo(ta);
+        });
+        return merged;
     }
 
     @Transactional(readOnly = true)
@@ -390,7 +446,16 @@ public class CustomerPortalService {
             RepairImage img = imageMap.get(m.getMediaId());
             if (img != null) {
                 String url = img.getImageUrl() != null ? img.getImageUrl() : "";
-                result.add(new CustomerMediaResponse(m.getId(), m.getMediaId(), url, m.getCaption(), m.getPublishedAt()));
+                result.add(new CustomerMediaResponse(
+                        m.getId(),
+                        m.getMediaId(),
+                        url,
+                        m.getCaption(),
+                        m.getPublishedAt(),
+                        img.getMediaType() != null ? img.getMediaType().name() : RepairMediaType.IMAGE.name(),
+                        img.getTimelineId(),
+                        img.getWorkflowStepId()
+                ));
             }
         }
 
@@ -405,12 +470,50 @@ public class CustomerPortalService {
                         img.getId(),
                         img.getImageUrl(),
                         caption,
-                        img.getUploadedAt() != null ? img.getUploadedAt() : Instant.now()
+                        img.getUploadedAt() != null ? img.getUploadedAt() : Instant.now(),
+                        img.getMediaType() != null ? img.getMediaType().name() : RepairMediaType.IMAGE.name(),
+                        img.getTimelineId(),
+                        img.getWorkflowStepId()
                 ));
             }
         }
 
         return result;
+    }
+
+    private Map<UUID, List<CustomerMediaResponse>> loadTimelineCustomerMediaMap(UUID orderId) {
+        List<RepairImage> statusImages = repairImageRepository
+                .findByOrderIdAndTimelineIdIsNotNullAndIsDeletedFalseOrderByUploadedAtAsc(orderId);
+        if (statusImages == null || statusImages.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<CustomerMediaResponse>> result = new java.util.HashMap<>();
+        for (RepairImage img : statusImages) {
+            if (img.getTimelineId() == null) continue;
+            result.computeIfAbsent(img.getTimelineId(), k -> new java.util.ArrayList<>())
+                    .add(new CustomerMediaResponse(
+                            img.getId(),
+                            img.getId(),
+                            img.getImageUrl(),
+                            img.getCaption(),
+                            img.getUploadedAt() != null ? img.getUploadedAt() : Instant.now(),
+                            img.getMediaType() != null ? img.getMediaType().name() : RepairMediaType.IMAGE.name(),
+                            img.getTimelineId(),
+                            img.getWorkflowStepId()
+                    ));
+        }
+        return result;
+    }
+
+    private Map<UUID, RepairWorkflowStep> loadWorkflowStepMap() {
+        if (repairWorkflowService == null) {
+            return Map.of();
+        }
+        List<RepairWorkflowStep> steps = repairWorkflowService.listAllStepEntities();
+        if (steps == null || steps.isEmpty()) {
+            return Map.of();
+        }
+        return steps.stream().collect(Collectors.toMap(RepairWorkflowStep::getId, Function.identity(), (a, b) -> a));
     }
 
     private CustomerOrderDetailResponse buildOrderDetail(RepairOrder order) {
@@ -476,7 +579,16 @@ public class CustomerPortalService {
             primarySerial = devices.get(0).serialNumber();
         }
 
-        String statusLabel = CustomerOrderResponse.getFriendlyStatusLabel(order.getStatus());
+        RepairWorkflowStep currentStep = repairWorkflowService != null
+                ? repairWorkflowService.resolveStep(order.getWorkflowStepId(), order.getStatus())
+                : null;
+        List<RepairWorkflowStepResponse> workflowSteps = repairWorkflowService != null
+                ? repairWorkflowService.listSteps(false)
+                : List.of();
+
+        String statusLabel = currentStep != null
+                ? currentStep.getName()
+                : CustomerOrderResponse.getFriendlyStatusLabel(order.getStatus());
         String orderTitle = CustomerOrderResponse.buildOrderTitle(primaryDeviceName, primaryDeviceType, order.getDescription());
 
         UserEntity assignedTech = resolveUser(order.getAssignedTo());
@@ -512,7 +624,13 @@ public class CustomerPortalService {
                 media,
                 meta != null ? meta.confirmationStatus() : null,
                 meta != null ? meta.quotationId() : null,
-                meta != null ? meta.quoteCode() : null
+                meta != null ? meta.quoteCode() : null,
+                currentStep != null ? currentStep.getId() : order.getWorkflowStepId(),
+                currentStep != null ? currentStep.getStepKey() : null,
+                currentStep != null ? currentStep.getName() : statusLabel,
+                currentStep != null ? currentStep.getColor() : null,
+                currentStep != null && currentStep.getStepType() != null ? currentStep.getStepType().name() : null,
+                workflowSteps
         );
     }
 
@@ -540,7 +658,12 @@ public class CustomerPortalService {
         }
 
         int count = (devices != null && !devices.isEmpty()) ? devices.size() : 1;
-        String statusLabel = CustomerOrderResponse.getFriendlyStatusLabel(order.getStatus());
+        RepairWorkflowStep currentStep = repairWorkflowService != null
+                ? repairWorkflowService.resolveStep(order.getWorkflowStepId(), order.getStatus())
+                : null;
+        String statusLabel = currentStep != null
+                ? currentStep.getName()
+                : CustomerOrderResponse.getFriendlyStatusLabel(order.getStatus());
         String orderTitle = CustomerOrderResponse.buildOrderTitle(deviceName, deviceType, description);
 
         return new CustomerOrderResponse(
@@ -564,7 +687,12 @@ public class CustomerPortalService {
                 count,
                 meta != null ? meta.confirmationStatus() : null,
                 meta != null ? meta.quotationId() : null,
-                meta != null ? meta.quoteCode() : null
+                meta != null ? meta.quoteCode() : null,
+                currentStep != null ? currentStep.getId() : order.getWorkflowStepId(),
+                currentStep != null ? currentStep.getStepKey() : null,
+                currentStep != null ? currentStep.getName() : statusLabel,
+                currentStep != null ? currentStep.getColor() : null,
+                currentStep != null && currentStep.getStepType() != null ? currentStep.getStepType().name() : null
         );
     }
 
@@ -587,7 +715,10 @@ public class CustomerPortalService {
         if (quotationItemRepository != null) {
             for (RepairQuotationItem item : quotationItemRepository.findByRepairOrderIdInWithQuotation(orderIds)) {
                 QuotationStatus qStatus = item.getQuotation() != null ? item.getQuotation().getStatus() : null;
-                if (qStatus != null && qStatus != QuotationStatus.DRAFT && qStatus != QuotationStatus.CANCELLED) {
+                if (qStatus != null
+                        && qStatus != QuotationStatus.DRAFT
+                        && qStatus != QuotationStatus.PENDING_APPROVAL
+                        && qStatus != QuotationStatus.CANCELLED) {
                     latestQuotationItemMap.putIfAbsent(item.getRepairOrderId(), item);
                 }
             }

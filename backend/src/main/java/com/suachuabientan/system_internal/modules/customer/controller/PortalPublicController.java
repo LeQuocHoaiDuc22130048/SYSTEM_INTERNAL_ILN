@@ -6,12 +6,16 @@ import com.suachuabientan.system_internal.modules.customer.dto.PortalTrackReques
 import com.suachuabientan.system_internal.modules.customer.dto.PortalSupportConfigResponse;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerPortalService;
 import com.suachuabientan.system_internal.modules.customer.service.PortalSupportConfigService;
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairWorkflowStepResponse;
+import com.suachuabientan.system_internal.modules.repair.service.RepairWorkflowService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @Tag(name = "Portal Public", description = "Cổng tra cứu công khai cho khách hàng")
 @RestController
@@ -21,6 +25,7 @@ public class PortalPublicController {
 
     private final CustomerPortalService portalService;
     private final PortalSupportConfigService supportConfigService;
+    private final RepairWorkflowService repairWorkflowService;
 
     @Operation(summary = "Tra cứu nhanh tiến độ đơn hàng bằng mã đơn và số điện thoại")
     @PostMapping("/track")
@@ -33,5 +38,11 @@ public class PortalPublicController {
     @GetMapping("/support-info")
     public ResponseEntity<ApiResponse<PortalSupportConfigResponse>> getSupportInfo() {
         return ResponseEntity.ok(ApiResponse.success(supportConfigService.getSupportConfig()));
+    }
+
+    @Operation(summary = "Lấy quy trình sửa chữa đang áp dụng")
+    @GetMapping("/repair-workflow/steps")
+    public ResponseEntity<ApiResponse<List<RepairWorkflowStepResponse>>> getWorkflowSteps() {
+        return ResponseEntity.ok(ApiResponse.success(repairWorkflowService.listSteps(false)));
     }
 }

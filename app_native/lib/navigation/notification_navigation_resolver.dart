@@ -40,10 +40,13 @@ NotificationNavigationTarget? resolveNotificationNavigation(
 
   if (type.startsWith('ORDER_') ||
       type.startsWith('NEW_REPAIR_') ||
-      refType == 'REPAIR_ORDER') {
+      type.startsWith('QUOTATION_') ||
+      type.startsWith('PAYMENT_PROOF_') ||
+      refType == 'REPAIR_ORDER' ||
+      refType == 'REPAIR_QUOTATION') {
     final target = NotificationNavigationTarget(
       tabIndex: MainTabs.repairOrders,
-      refId: refId,
+      refId: refType == 'REPAIR_ORDER' ? refId : null,
     );
     return canAccessMainTab(auth, target.tabIndex) ? target : null;
   }
@@ -53,6 +56,14 @@ NotificationNavigationTarget? resolveNotificationNavigation(
       tabIndex: MainTabs.employeeManagement,
       subTabIndex: 1,
     );
+    return canAccessMainTab(auth, target.tabIndex) ? target : null;
+  }
+
+  if (type.startsWith('CUSTOMER_REPAIR_REQUEST_') ||
+      type.startsWith('CUSTOMER_FEEDBACK_') ||
+      refType == 'CUSTOMER_REPAIR_REQUEST' ||
+      refType == 'CUSTOMER_FEEDBACK') {
+    const target = NotificationNavigationTarget(tabIndex: MainTabs.customers);
     return canAccessMainTab(auth, target.tabIndex) ? target : null;
   }
 

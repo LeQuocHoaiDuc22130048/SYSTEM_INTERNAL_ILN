@@ -24,7 +24,6 @@ import {
   Wrench,
   MessageSquare,
 } from 'lucide-react';
-import { CustomerFeedbackSection } from './CustomerFeedbackSection';
 import type { UserInfo } from '../mockData';
 import { hasPermission } from '../utils/permissions';
 import type {
@@ -51,11 +50,13 @@ interface CustomersTabProps {
   showToast: (msg: string) => void;
   currentUser?: UserInfo | null;
   onNavigateToOrder?: (orderId: string) => void;
+  onOpenCustomerHub?: () => void;
 }
 
 export const CustomersTab: React.FC<CustomersTabProps> = ({
   showToast,
   currentUser,
+  onOpenCustomerHub,
 }) => {
   const canAction = usePermissionCheck();
   const canManage = hasPermission(currentUser ?? null, 'CUSTOMER_MANAGE');
@@ -75,7 +76,6 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Modals state
-  const [activeCustomerSubTab, setActiveCustomerSubTab] = useState<'DIRECTORY' | 'FEEDBACK'>('DIRECTORY');
   const [isFormModalOpen, setIsFormModalOpen] = useState<boolean>(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
@@ -340,6 +340,17 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             <span className="btn-refresh-label">Làm mới</span>
           </button>
+          {onOpenCustomerHub && (
+            <button
+              type="button"
+              className="btn-secondary-refresh"
+              onClick={onOpenCustomerHub}
+              title="Mở trang quản lý yêu cầu sửa chữa & đánh giá khách hàng"
+            >
+              <MessageSquare size={16} />
+              <span>Yêu cầu &amp; Đánh giá KH</span>
+            </button>
+          )}
           {canManagePortalSupport && (
             <button
               type="button"
@@ -364,36 +375,7 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
         </div>
       </div>
 
-      {/* Sub-tab Navigation */}
-      <div className="customers-subtab-bar" role="tablist" aria-label="Chế độ xem khách hàng">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeCustomerSubTab === 'DIRECTORY'}
-          className={`customers-subtab-btn ${activeCustomerSubTab === 'DIRECTORY' ? 'active' : ''}`}
-          onClick={() => setActiveCustomerSubTab('DIRECTORY')}
-        >
-          <Users size={15} aria-hidden="true" />
-          <span>Danh sách ({customerPage?.totalElements || 0})</span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeCustomerSubTab === 'FEEDBACK'}
-          className={`customers-subtab-btn ${activeCustomerSubTab === 'FEEDBACK' ? 'active' : ''}`}
-          onClick={() => setActiveCustomerSubTab('FEEDBACK')}
-        >
-          <MessageSquare size={15} aria-hidden="true" />
-          <span>Đánh giá CSKH</span>
-        </button>
-      </div>
-
-      {activeCustomerSubTab === 'FEEDBACK' ? (
-        <CustomerFeedbackSection showToast={showToast} currentUser={currentUser} />
-      ) : (
-        <>
-          {/* Toolbar / Filters */}
+      {/* Toolbar / Filters */}
       <div className="customers-toolbar-card">
         <div className="customers-filters-row">
           <div className="customer-search-wrap">
@@ -723,8 +705,6 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
           </div>
         )}
       </div>
-        </>
-      )}
 
       {/* Modal: Thêm / Sửa khách hàng */}
       {isFormModalOpen && (

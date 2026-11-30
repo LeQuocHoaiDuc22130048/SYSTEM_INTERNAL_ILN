@@ -2140,3 +2140,95 @@
     text-align: center;
   }
 }
+
+
+/* ============================================================
+   DYNAMIC WORKFLOW STEPPER, TERMINAL BANNER & STATUS PHOTOS
+   ============================================================ */
+
+.portal-status-pill.returned {
+  background: rgba(236, 72, 153, 0.12);
+  color: #be185d;
+  border: 1px solid rgba(236, 72, 153, 0.35);
+}
+
+.portal-terminal-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid;
+  margin-bottom: 20px;
+}
+
+.portal-terminal-status-banner strong {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.portal-terminal-status-banner span {
+  display: block;
+  font-size: 0.82rem;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
+.timeline-node-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.portal-timeline-step-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.portal-timeline-media-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.portal-timeline-media-thumb {
+  width: 96px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  padding: 0;
+  background: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.portal-timeline-media-thumb:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.portal-timeline-media-thumb img {
+  width: 100%;
+  height: 76px;
+  object-fit: cover;
+  display: block;
+}
+
+.portal-timeline-media-cap {
+  padding: 4px 6px;
+  font-size: 0.68rem;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

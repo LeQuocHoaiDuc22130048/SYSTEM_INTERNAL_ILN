@@ -268,6 +268,13 @@ class RepairQuotationModel {
   final QuotationBankInfoModel? bankInfo;
   final List<QuotationItemModel> items;
   final List<PaymentProofModel> paymentProofs;
+  final String? submittedBy;
+  final String? submittedByName;
+  final String? submittedForApprovalAt;
+  final String? approvedBy;
+  final String? approvedByName;
+  final String? approvedAt;
+  final String? adminRejectionReason;
 
   const RepairQuotationModel({
     required this.id,
@@ -292,6 +299,13 @@ class RepairQuotationModel {
     this.bankInfo,
     required this.items,
     required this.paymentProofs,
+    this.submittedBy,
+    this.submittedByName,
+    this.submittedForApprovalAt,
+    this.approvedBy,
+    this.approvedByName,
+    this.approvedAt,
+    this.adminRejectionReason,
   });
 
   bool get hasVerifiedPayment =>
@@ -337,6 +351,13 @@ class RepairQuotationModel {
           .whereType<Map<String, dynamic>>()
           .map(PaymentProofModel.fromJson)
           .toList(),
+      submittedBy: json['submittedBy']?.toString(),
+      submittedByName: json['submittedByName']?.toString(),
+      submittedForApprovalAt: json['submittedForApprovalAt']?.toString(),
+      approvedBy: json['approvedBy']?.toString(),
+      approvedByName: json['approvedByName']?.toString(),
+      approvedAt: json['approvedAt']?.toString(),
+      adminRejectionReason: json['adminRejectionReason']?.toString(),
     );
   }
 }
@@ -375,6 +396,57 @@ class PendingQuotationOrderModel {
       statusLabel: json['statusLabel']?.toString() ?? '',
       receivedAt: json['receivedAt']?.toString(),
       description: json['description']?.toString(),
+    );
+  }
+}
+
+class RepairPricingCatalogItemModel {
+  final String id;
+  final String code;
+  final String name;
+  final String category;
+  final String? powerTier;
+  final double defaultPrice;
+  final String? unit;
+  final String? description;
+  final bool isActive;
+
+  const RepairPricingCatalogItemModel({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.category,
+    this.powerTier,
+    required this.defaultPrice,
+    this.unit,
+    this.description,
+    this.isActive = true,
+  });
+
+  String get categoryLabel {
+    switch (category) {
+      case 'TECHNICAL_FAULT':
+        return 'Lỗi kỹ thuật';
+      case 'PART':
+        return 'Linh kiện';
+      case 'LABOR':
+        return 'Công kỹ thuật';
+      default:
+        return 'Khác';
+    }
+  }
+
+  factory RepairPricingCatalogItemModel.fromJson(Map<String, dynamic> json) {
+    return RepairPricingCatalogItemModel(
+      id: json['id']?.toString() ?? '',
+      code: json['code']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      category: json['category']?.toString() ?? 'TECHNICAL_FAULT',
+      powerTier: json['powerTier']?.toString(),
+      defaultPrice: (json['defaultPrice'] as num?)?.toDouble() ?? 0,
+      unit: json['unit']?.toString(),
+      description: json['description']?.toString(),
+      isActive: json['isActive'] != false,
     );
   }
 }

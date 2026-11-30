@@ -7,8 +7,9 @@ public enum RepairStatus {
     CHECKED("Đã kiểm tra"),
     IN_PROGRESS("Đang sửa"),
     COMPLETED("Hoàn thành"),
-    DELIVERED("Đã giao"),
-    CANCELLED("Đã trả");
+    DELIVERED("Có thể hoàn thành"),
+    CANCELLED("Đã hủy"),
+    RETURNED("Đã trả hàng");
 
     private final String label;
 

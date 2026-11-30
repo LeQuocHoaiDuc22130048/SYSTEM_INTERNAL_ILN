@@ -1,6 +1,7 @@
 package com.suachuabientan.system_internal.modules.repair.dto.response;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record RepairTimelineResponse(
@@ -11,7 +12,12 @@ public record RepairTimelineResponse(
         PerformerInfo performedBy,
         String status,
         String changedByName,
-        Instant changedAt
+        Instant changedAt,
+        UUID workflowStepId,
+        String workflowStepKey,
+        String workflowStepName,
+        String statusCode,
+        List<RepairOrderResponse.ImageInfo> media
 ) {
     public RepairTimelineResponse(UUID id, String action, String note, Instant createdAt, PerformerInfo performedBy) {
         this(
@@ -22,7 +28,12 @@ public record RepairTimelineResponse(
                 performedBy,
                 action,
                 performedBy != null ? performedBy.fullName() : "Hệ thống",
-                createdAt
+                createdAt,
+                null,
+                null,
+                null,
+                null,
+                List.of()
         );
     }
 
@@ -34,4 +45,3 @@ public record RepairTimelineResponse(
     ) {
     }
 }
-

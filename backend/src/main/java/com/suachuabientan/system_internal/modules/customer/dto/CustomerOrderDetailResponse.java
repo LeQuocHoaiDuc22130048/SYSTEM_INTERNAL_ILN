@@ -1,5 +1,6 @@
 package com.suachuabientan.system_internal.modules.customer.dto;
 
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairWorkflowStepResponse;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
 import java.time.Instant;
 import java.util.List;
@@ -31,8 +32,77 @@ public record CustomerOrderDetailResponse(
         List<CustomerMediaResponse> media,
         String confirmationStatus,
         UUID quotationId,
-        String quoteCode
+        String quoteCode,
+        UUID workflowStepId,
+        String workflowStepKey,
+        String workflowStepName,
+        String workflowStepColor,
+        String workflowStepType,
+        List<RepairWorkflowStepResponse> workflowSteps
 ) {
+    public CustomerOrderDetailResponse(
+            UUID id,
+            String orderCode,
+            String orderTitle,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            RepairStatus status,
+            String statusLabel,
+            String friendlyStatus,
+            Instant receivedAt,
+            Instant receivedDate,
+            Instant estimatedDone,
+            Instant expectedDeliveryDate,
+            Instant completedAt,
+            Instant deliveredAt,
+            String customerName,
+            String description,
+            String assignedTechnicianName,
+            String assignedTechnicianCode,
+            String receivedByName,
+            List<CustomerDeviceResponse> devices,
+            List<CustomerUpdateResponse> updates,
+            List<CustomerMediaResponse> media,
+            String confirmationStatus,
+            UUID quotationId,
+            String quoteCode
+    ) {
+        this(
+                id,
+                orderCode,
+                orderTitle,
+                deviceName,
+                deviceType,
+                serialNumber,
+                status,
+                statusLabel,
+                friendlyStatus,
+                receivedAt,
+                receivedDate,
+                estimatedDone,
+                expectedDeliveryDate,
+                completedAt,
+                deliveredAt,
+                customerName,
+                description,
+                assignedTechnicianName,
+                assignedTechnicianCode,
+                receivedByName,
+                devices,
+                updates,
+                media,
+                confirmationStatus,
+                quotationId,
+                quoteCode,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of()
+        );
+    }
     public CustomerOrderDetailResponse(
             UUID id,
             String orderCode,

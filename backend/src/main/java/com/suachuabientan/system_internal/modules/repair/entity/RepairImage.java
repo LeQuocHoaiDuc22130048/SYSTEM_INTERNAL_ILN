@@ -1,17 +1,16 @@
 package com.suachuabientan.system_internal.modules.repair.entity;
 
-
 import com.suachuabientan.system_internal.common.model.BaseEntity;
+import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import lombok.*;
 
 import java.time.Instant;
 import java.util.UUID;
-import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 
 @Entity
 @Table(name = "repair_images")
@@ -41,4 +40,10 @@ public class RepairImage extends BaseEntity {
 
     @Column(name = "uploaded_at", nullable = false)
     private Instant uploadedAt;
+
+    @Column(name = "timeline_id")
+    private UUID timelineId;
+
+    @Column(name = "workflow_step_id")
+    private UUID workflowStepId;
 }

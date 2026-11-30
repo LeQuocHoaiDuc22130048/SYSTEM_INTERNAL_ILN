@@ -25,8 +25,66 @@ public record CustomerOrderResponse(
         int devicesCount,
         String confirmationStatus,
         UUID quotationId,
-        String quoteCode
+        String quoteCode,
+        UUID workflowStepId,
+        String workflowStepKey,
+        String workflowStepName,
+        String workflowStepColor,
+        String workflowStepType
 ) {
+    public CustomerOrderResponse(
+            UUID id,
+            String orderCode,
+            String orderTitle,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            String description,
+            RepairStatus status,
+            String statusLabel,
+            String friendlyStatus,
+            Instant receivedAt,
+            Instant receivedDate,
+            Instant estimatedDone,
+            Instant expectedDeliveryDate,
+            Instant completedAt,
+            Instant deliveredAt,
+            int deviceCount,
+            int devicesCount,
+            String confirmationStatus,
+            UUID quotationId,
+            String quoteCode
+    ) {
+        this(
+                id,
+                orderCode,
+                orderTitle,
+                deviceName,
+                deviceType,
+                serialNumber,
+                description,
+                status,
+                statusLabel,
+                friendlyStatus,
+                receivedAt,
+                receivedDate,
+                estimatedDone,
+                expectedDeliveryDate,
+                completedAt,
+                deliveredAt,
+                deviceCount,
+                devicesCount,
+                confirmationStatus,
+                quotationId,
+                quoteCode,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
     public CustomerOrderResponse(
             UUID id,
             String orderCode,
@@ -132,15 +190,15 @@ public record CustomerOrderResponse(
     public static String getFriendlyStatusLabel(RepairStatus status) {
         if (status == null) return "Chưa xác định";
         return switch (status) {
-            case PENDING -> "Đã tiếp nhận";
+            case PENDING -> "Chưa kiểm tra";
             case WAITING_FOR_CHECK -> "Chờ kiểm tra";
-            case CHECKING -> "Đang kiểm tra & chẩn đoán";
-            case CHECKED -> "Đã kiểm tra (chờ linh kiện/duyệt)";
+            case CHECKING -> "Đang kiểm tra";
+            case CHECKED -> "Đã kiểm tra";
             case IN_PROGRESS -> "Đang tiến hành sửa chữa";
-            case COMPLETED -> "Đã sửa xong & kiểm tra thành công";
-            case DELIVERED -> "Đã bàn giao cho khách";
-            case CANCELLED -> "Đã trả thiết bị / Hủy đơn";
-            default -> "Đang xử lý";
+            case COMPLETED -> "Hoàn thành";
+            case DELIVERED -> "Có thể hoàn thành";
+            case CANCELLED -> "Đã hủy";
+            case RETURNED -> "Đã trả hàng";
         };
     }
 }

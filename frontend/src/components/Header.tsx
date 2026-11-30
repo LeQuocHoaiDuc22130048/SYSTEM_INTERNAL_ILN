@@ -23,7 +23,7 @@ import type { TimeRangePreset } from './dashboardUtils';
 import './Header.css';
 
 interface HeaderProps {
-  activeTab: 'dashboard' | 'monthly' | 'daily' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
+  activeTab: 'dashboard' | 'monthly' | 'daily' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
   currentMonth: number;
   currentYear: number;
   prevMonth: () => void;
@@ -123,30 +123,32 @@ export const Header: React.FC<HeaderProps> = ({
               {activeTab === 'dashboard'
                 ? 'Dashboard tổng hợp'
                 : activeTab === 'monthly'
-                ? 'Chấm công theo tháng'
-                : activeTab === 'daily'
-                ? 'Chấm công theo ngày'
-                : activeTab === 'devices'
-                ? 'Trạng thái Thiết bị'
-                : activeTab === 'updates'
-                ? 'Cập nhật ứng dụng'
-                : activeTab === 'banners'
-                ? 'Banner ứng dụng'
-                : activeTab === 'orders'
-                ? 'Quản lý đơn sửa chữa'
-                : activeTab === 'quotations'
-                ? 'Quản lý báo giá sửa chữa'
-                : activeTab === 'customers'
-                ? 'Hồ sơ khách hàng'
-                : activeTab === 'locations'
-                ? 'Vị trí & Kệ kho'
-                : activeTab === 'accounts'
-                ? 'Quản lý tài khoản'
-                : activeTab === 'terminal'
-                ? 'Quản trị Terminal & Hoạt động'
-                : activeTab === 'media-cleanup'
-                ? 'Media Cleanup Engine (S3 & PostgreSQL)'
-                : 'Kho bo mạch & Linh kiện'}
+                  ? 'Chấm công theo tháng'
+                  : activeTab === 'daily'
+                    ? 'Chấm công theo ngày'
+                    : activeTab === 'devices'
+                      ? 'Trạng thái Thiết bị'
+                      : activeTab === 'updates'
+                        ? 'Cập nhật ứng dụng'
+                        : activeTab === 'banners'
+                          ? 'Banner ứng dụng'
+                          : activeTab === 'orders'
+                            ? 'Quản lý đơn sửa chữa'
+                            : activeTab === 'quotations'
+                              ? 'Quản lý báo giá sửa chữa'
+                              : activeTab === 'customers'
+                                ? 'Hồ sơ khách hàng'
+                                : activeTab === 'customer-requests'
+                                  ? 'Yêu cầu & Đánh giá khách hàng'
+                                  : activeTab === 'locations'
+                                    ? 'Vị trí & Kệ kho'
+                                    : activeTab === 'accounts'
+                                      ? 'Quản lý tài khoản'
+                                      : activeTab === 'terminal'
+                                        ? 'Quản trị Terminal & Hoạt động'
+                                        : activeTab === 'media-cleanup'
+                                          ? 'Media Cleanup Engine (S3 & PostgreSQL)'
+                                          : 'Kho bo mạch & Linh kiện'}
             </h1>
             <span className="header-date">
               <Calendar size={13} className="header-date-icon" />

@@ -118,4 +118,12 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
             UUID customerId, List<RepairStatus> statuses);
 
     List<RepairOrder> findByStatusInAndIsDeletedFalseOrderByReceivedAtDesc(List<RepairStatus> statuses);
+
+    @Query("""
+            SELECT r.workflowStepId, COUNT(r)
+            FROM RepairOrder r
+            WHERE r.isDeleted = false AND r.workflowStepId IS NOT NULL
+            GROUP BY r.workflowStepId
+            """)
+    List<Object[]> countOrdersByWorkflowStep();
 }

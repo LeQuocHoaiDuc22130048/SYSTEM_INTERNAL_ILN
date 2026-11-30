@@ -7,6 +7,8 @@ import {
   Trash2,
   Search,
   RefreshCw,
+  Camera,
+  ImagePlus,
 } from 'lucide-react';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { isManagerOrAbove as _isManagerOrAbove, hasPermission } from '../utils/permissions';
@@ -18,11 +20,14 @@ import type {
   TimelineEvent,
   OrdersTabProps,
 } from '../types/orders';
+import { DEFAULT_WORKFLOW_STEPS, type RepairWorkflowStep } from '../types/workflow';
 import type { Customer } from '../types/customer';
 import { getCustomers, createCustomer } from '../utils/customerApi';
+import { getRepairWorkflowSteps, uploadRepairStatusMedia } from '../utils/workflowApi';
 import { normalizeCustomerName } from '../utils/customerNameHelper';
 import { OrderListPanel } from './orders/OrderListPanel';
 import { OrderDetailPanel } from './orders/OrderDetailPanel';
+import { RepairWorkflowConfigModal } from './orders/RepairWorkflowConfigModal';
 import './OrdersTab.css';
 
 
@@ -30,6 +35,14 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const canAction = usePermissionCheck();
   const isManager = React.useMemo(() => _isManagerOrAbove(currentUser ?? null), [currentUser]);
   const canManageCustomers = React.useMemo(() => hasPermission(currentUser ?? null, 'CUSTOMER_CREATE'), [currentUser]);
+  const canManageWorkflow = React.useMemo(
+    () => isManager || hasPermission(currentUser ?? null, 'REPAIR_MANAGE'),
+    [isManager, currentUser]
+  );
+
+  // Workflow steps state
+  const [workflowSteps, setWorkflowSteps] = useState<RepairWorkflowStep[]>(DEFAULT_WORKFLOW_STEPS);
+  const [isWorkflowConfigOpen, setIsWorkflowConfigOpen] = useState<boolean>(false);
 
   // State
   const [orders, setOrders] = useState<RepairOrder[]>([]);
@@ -76,7 +89,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   ]);
 
   const [newStatus, setNewStatus] = useState<string>('');
+  const [selectedWorkflowStepId, setSelectedWorkflowStepId] = useState<string>('');
   const [statusNote, setStatusNote] = useState<string>('');
+  const [statusPhotos, setStatusPhotos] = useState<{ id: string; file: File; previewUrl: string; caption: string }[]>([]);
+  const [updatingStatus, setUpdatingStatus] = useState<boolean>(false);
 
   const [selectedTechs, setSelectedTechs] = useState<string[]>([]);
   const [assignNote, setAssignNote] = useState<string>('');
@@ -169,10 +185,19 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
 
   const canAssign = React.useMemo(() => hasPermission(currentUser ?? null, 'REPAIR_ASSIGN'), [currentUser]);
 
+  // Tải danh sách bước quy trình sửa chữa
+  const fetchWorkflowSteps = useCallback(async () => {
+    const res = await getRepairWorkflowSteps(false);
+    if (res.success && res.data && res.data.length > 0) {
+      setWorkflowSteps(res.data);
+    }
+  }, []);
+
   // Tải danh sách đơn hàng ban đầu khi mount
   useEffect(() => {
     fetchOrders();
-  }, [fetchOrders]);
+    fetchWorkflowSteps();
+  }, [fetchOrders, fetchWorkflowSteps]);
 
   // Tải danh sách kỹ thuật viên nếu có quyền phân công
   useEffect(() => {
@@ -224,29 +249,52 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     }
   }, [selectedOrder, fetchOrders]);
 
-  // Status mapping to label and classes
-  const getStatusMeta = (status: string) => {
-    switch (status) {
-      case 'PENDING':
-        return { label: 'Chưa kiểm tra', color: 'status-pending' };
-      case 'WAITING_FOR_CHECK':
-        return { label: 'Chờ kiểm tra', color: 'status-waiting' };
-      case 'CHECKING':
-        return { label: 'Đang kiểm tra', color: 'status-checking' };
-      case 'CHECKED':
-        return { label: 'Đã kiểm tra', color: 'status-checked' };
-      case 'IN_PROGRESS':
-        return { label: 'Đang sửa', color: 'status-inprogress' };
-      case 'COMPLETED':
-        return { label: 'Hoàn thành', color: 'status-completed' };
-      case 'DELIVERED':
-        return { label: 'Đã giao', color: 'status-delivered' };
-      case 'CANCELLED':
-        return { label: 'Đã trả', color: 'status-cancelled' };
-      default:
-        return { label: status, color: 'status-default' };
-    }
-  };
+  // Status mapping to label, CSS class, and configured hex color
+  const getStatusMeta = useCallback(
+    (statusOrOrder: string | RepairOrder): { label: string; color: string; hexColor?: string } => {
+      const isObj = typeof statusOrOrder !== 'string';
+      const status = isObj ? statusOrOrder.status : statusOrOrder;
+      const stepId = isObj ? statusOrOrder.workflowStepId : null;
+      const stepName = isObj ? statusOrOrder.workflowStepName : null;
+      const stepColor = isObj ? statusOrOrder.workflowStepColor : null;
+
+      const matchedStep =
+        (stepId ? workflowSteps.find((s) => s.id === stepId) : undefined) ||
+        workflowSteps.find((s) => s.mappedStatus === status);
+
+      const fallback = (() => {
+        switch ((status || '').toUpperCase()) {
+          case 'PENDING':
+            return { label: 'Chưa kiểm tra', color: 'status-pending' };
+          case 'WAITING_FOR_CHECK':
+            return { label: 'Chờ kiểm tra', color: 'status-waiting' };
+          case 'CHECKING':
+            return { label: 'Đang kiểm tra', color: 'status-checking' };
+          case 'CHECKED':
+            return { label: 'Đã kiểm tra', color: 'status-checked' };
+          case 'IN_PROGRESS':
+            return { label: 'Đang sửa', color: 'status-inprogress' };
+          case 'COMPLETED':
+            return { label: 'Hoàn thành', color: 'status-completed' };
+          case 'DELIVERED':
+            return { label: 'Có thể hoàn thành', color: 'status-delivered' };
+          case 'CANCELLED':
+            return { label: 'Đã hủy', color: 'status-cancelled' };
+          case 'RETURNED':
+            return { label: 'Đã trả hàng', color: 'status-returned' };
+          default:
+            return { label: status || 'Chưa xác định', color: 'status-default' };
+        }
+      })();
+
+      return {
+        label: stepName?.trim() || matchedStep?.name || fallback.label,
+        color: fallback.color,
+        hexColor: stepColor || matchedStep?.color,
+      };
+    },
+    [workflowSteps]
+  );
 
   // Filter orders
   const filteredOrders = orders.filter((order) => {
@@ -259,7 +307,28 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       (order.serialNumber && order.serialNumber.toLowerCase().includes(term)) ||
       order.devices.some((d) => d.serialNumber && d.serialNumber.toLowerCase().includes(term));
 
-    const matchesStatus = statusFilter === 'ALL' || order.status === statusFilter;
+    let matchesStatus = true;
+    if (statusFilter !== 'ALL') {
+      if (statusFilter.startsWith('STEP:')) {
+        const targetStepId = statusFilter.slice(5);
+        const stepObj = workflowSteps.find((s) => s.id === targetStepId);
+        if (order.workflowStepId) {
+          matchesStatus = order.workflowStepId === targetStepId;
+        } else if (stepObj) {
+          const normalized =
+            order.status === 'WAITING_FOR_CHECK'
+              ? 'PENDING'
+              : order.status === 'CHECKED'
+                ? 'CHECKING'
+                : order.status;
+          matchesStatus = normalized === stepObj.mappedStatus;
+        } else {
+          matchesStatus = false;
+        }
+      } else {
+        matchesStatus = order.status === statusFilter;
+      }
+    }
 
     const matchesWarranty =
       warrantyFilter === 'ALL' ||
@@ -481,41 +550,138 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     }
   };
 
-  // Update Status API
+  const clearStatusPhotos = useCallback(() => {
+    setStatusPhotos((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
+  }, []);
+
+  const openStatusModal = useCallback(() => {
+    if (!selectedOrder) return;
+    clearStatusPhotos();
+    setStatusNote('');
+    const matchedStep =
+      (selectedOrder.workflowStepId
+        ? workflowSteps.find((s) => s.id === selectedOrder.workflowStepId)
+        : undefined) ||
+      workflowSteps.find((s) => s.mappedStatus === selectedOrder.status) ||
+      workflowSteps[0];
+    setSelectedWorkflowStepId(matchedStep?.id || '');
+    setNewStatus(matchedStep?.mappedStatus || selectedOrder.status);
+    setIsStatusModalOpen(true);
+  }, [selectedOrder, workflowSteps, clearStatusPhotos]);
+
+  const closeStatusModal = useCallback(() => {
+    if (updatingStatus) return;
+    clearStatusPhotos();
+    setIsStatusModalOpen(false);
+  }, [updatingStatus, clearStatusPhotos]);
+
+  const handleSelectStatusPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const added: { id: string; file: File; previewUrl: string; caption: string }[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(file.name)) {
+        showToast(`Bỏ qua "${file.name}": chỉ hỗ trợ tệp hình ảnh`);
+        continue;
+      }
+      added.push({
+        id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        caption: '',
+      });
+    }
+    if (added.length > 0) {
+      setStatusPhotos((prev) => [...prev, ...added]);
+    }
+    e.target.value = '';
+  };
+
+  const handleRemoveStatusPhoto = (photoId: string) => {
+    setStatusPhotos((prev) => {
+      const target = prev.find((p) => p.id === photoId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== photoId);
+    });
+  };
+
+  // Update Status API (with workflow step & status photos)
   const handleUpdateStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || !newStatus) return;
+    if (!selectedOrder || updatingStatus) return;
 
+    const chosenStep = workflowSteps.find((s) => s.id === selectedWorkflowStepId);
+    const targetStatus = chosenStep?.mappedStatus || newStatus;
+    if (!targetStatus) {
+      showToast('Vui lòng chọn bước quy trình / trạng thái cần cập nhật');
+      return;
+    }
+
+    setUpdatingStatus(true);
     try {
+      // 1. Tải các ảnh đính kèm của lần cập nhật trạng thái này (nếu có)
+      const uploadedMediaIds: string[] = [];
+      for (const item of statusPhotos) {
+        const uploadRes = await uploadRepairStatusMedia(
+          selectedOrder.id,
+          item.file,
+          item.caption.trim() || chosenStep?.name || undefined
+        );
+        if (!uploadRes.success || !uploadRes.data?.id) {
+          showToast(uploadRes.message || `Không thể tải lên ảnh "${item.file.name}"`);
+          setUpdatingStatus(false);
+          return;
+        }
+        uploadedMediaIds.push(uploadRes.data.id);
+      }
+
+      // 2. Gọi API cập nhật trạng thái kèm workflowStepId và mediaIds
       const response = await fetch(`/api/v1/repair-orders/${selectedOrder.id}/status`, {
         method: 'PATCH',
         headers: getJsonAuthHeaders(),
         body: JSON.stringify({
-          status: newStatus,
+          status: targetStatus,
+          workflowStepId: chosenStep?.id || undefined,
           note: statusNote.trim() || undefined,
+          mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : undefined,
         }),
       });
 
+      const resJson = await response.json().catch(() => null);
       if (response.ok) {
-        showToast('Cập nhật trạng thái thành công!');
+        showToast(
+          uploadedMediaIds.length > 0
+            ? `Cập nhật trạng thái kèm ${uploadedMediaIds.length} ảnh thành công!`
+            : 'Cập nhật trạng thái thành công!'
+        );
+        clearStatusPhotos();
         setIsStatusModalOpen(false);
         setStatusNote('');
-        // Refresh selected order and timeline
-        const refreshedOrder = await fetch(`/api/v1/repair-orders/${selectedOrder.id}`, {
-          headers: getAuthHeaders(),
-        });
-        if (refreshedOrder.ok) {
-          const result = await refreshedOrder.json();
-          if (result?.data) setSelectedOrder(result.data);
+        if (resJson?.data) {
+          setSelectedOrder(resJson.data);
+        } else {
+          const refreshedOrder = await fetch(`/api/v1/repair-orders/${selectedOrder.id}`, {
+            headers: getAuthHeaders(),
+          });
+          if (refreshedOrder.ok) {
+            const result = await refreshedOrder.json();
+            if (result?.data) setSelectedOrder(result.data);
+          }
         }
         fetchTimeline(selectedOrder.id);
         fetchOrders(true);
       } else {
-        showToast('Cập nhật trạng thái thất bại');
+        showToast(resJson?.message || 'Cập nhật trạng thái thất bại');
       }
     } catch (err) {
       console.error(err);
       showToast('Lỗi kết nối khi cập nhật trạng thái');
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -753,6 +919,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
             handleSelectOrder={handleSelectOrder}
             getStatusMeta={getStatusMeta}
             visibleCount={visibleCount}
+            workflowSteps={workflowSteps}
+            canManageWorkflow={canManageWorkflow}
+            onOpenWorkflowConfig={() => setIsWorkflowConfigOpen(true)}
           />
         </div>
 
@@ -768,6 +937,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
               getStatusMeta={getStatusMeta}
               setNewStatus={setNewStatus}
               setIsStatusModalOpen={setIsStatusModalOpen}
+              onOpenStatusModal={openStatusModal}
+              workflowSteps={workflowSteps}
               openAssignModal={openAssignModal}
               handleUploadMedia={handleUploadMedia}
               uploadingMedia={uploadingMedia}
@@ -1240,48 +1411,204 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       {/* UPDATE STATUS MODAL */}
       {isStatusModalOpen && (
         <div className="orders-modal-overlay">
-          <div className="orders-modal-card small">
+          <div className="orders-modal-card status-workflow-modal">
             <div className="modal-header">
-              <h3>Cập nhật trạng thái đơn</h3>
-              <button className="close-modal-btn" onClick={() => setIsStatusModalOpen(false)}>
+              <h3>Cập nhật trạng thái theo quy trình</h3>
+              <button className="close-modal-btn" onClick={closeStatusModal} disabled={updatingStatus}>
                 <X size={20} />
               </button>
             </div>
             <form onSubmit={handleUpdateStatus} className="modal-form">
               <div className="form-group">
-                <label>Trạng thái mới *</label>
-                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} required>
-                  <option value="PENDING">Chưa kiểm tra</option>
-                  <option value="WAITING_FOR_CHECK">Chờ kiểm tra</option>
-                  <option value="CHECKING">Đang kiểm tra</option>
-                  <option value="CHECKED">Đã kiểm tra</option>
-                  <option value="IN_PROGRESS">Đang sửa</option>
-                  <option value="COMPLETED">Hoàn thành (Chờ giao)</option>
-                  <option value="DELIVERED">Đã bàn giao khách hàng</option>
-                  {canAction('REPAIR_CANCEL') && <option value="CANCELLED">Đã trả</option>}
-                </select>
+                <label>Quy trình sửa chữa chính *</label>
+                <div className="status-step-picker-grid">
+                  {workflowSteps
+                    .filter((s) => s.stepType !== 'TERMINAL')
+                    .map((step, idx) => {
+                      const isSelected = selectedWorkflowStepId === step.id;
+                      const stepColor = step.color || '#3B82F6';
+                      return (
+                        <button
+                          key={step.id}
+                          type="button"
+                          className={`status-step-card ${isSelected ? 'selected' : ''}`}
+                          style={
+                            isSelected
+                              ? {
+                                  borderColor: stepColor,
+                                  backgroundColor: `${stepColor}14`,
+                                }
+                              : undefined
+                          }
+                          disabled={updatingStatus}
+                          onClick={() => {
+                            setSelectedWorkflowStepId(step.id);
+                            setNewStatus(step.mappedStatus);
+                          }}
+                        >
+                          <span
+                            className="status-step-num"
+                            style={{ backgroundColor: stepColor }}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span className="status-step-text">
+                            <strong>{step.name}</strong>
+                            {step.description && <small>{step.description}</small>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
+
+              {workflowSteps.some(
+                (s) =>
+                  s.stepType === 'TERMINAL' &&
+                  (s.mappedStatus !== 'CANCELLED' || canAction('REPAIR_CANCEL'))
+              ) && (
+                <div className="form-group">
+                  <label>Trạng thái kết thúc / ngoại lệ</label>
+                  <div className="status-terminal-picker-row">
+                    {workflowSteps
+                      .filter(
+                        (s) =>
+                          s.stepType === 'TERMINAL' &&
+                          (s.mappedStatus !== 'CANCELLED' || canAction('REPAIR_CANCEL'))
+                      )
+                      .map((step) => {
+                        const isSelected = selectedWorkflowStepId === step.id;
+                        const stepColor = step.color || '#EF4444';
+                        return (
+                          <button
+                            key={step.id}
+                            type="button"
+                            className={`status-terminal-chip ${isSelected ? 'selected' : ''}`}
+                            style={{
+                              borderColor: isSelected ? stepColor : undefined,
+                              backgroundColor: isSelected ? `${stepColor}18` : undefined,
+                              color: isSelected ? stepColor : undefined,
+                            }}
+                            disabled={updatingStatus}
+                            onClick={() => {
+                              setSelectedWorkflowStepId(step.id);
+                              setNewStatus(step.mappedStatus);
+                            }}
+                          >
+                            <span
+                              className="status-terminal-dot"
+                              style={{ backgroundColor: stepColor }}
+                            />
+                            <span>{step.name}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               <div className="form-group">
-                <label>Ghi chú cập nhật</label>
+                <label>Ghi chú cập nhật (Khách hàng có thể xem tiến độ này)</label>
                 <textarea
                   value={statusNote}
                   onChange={(e) => setStatusNote(e.target.value)}
-                  placeholder="Ghi chú chi tiết công việc hoặc lỗi phát hiện..."
+                  placeholder="Ghi chú chi tiết công việc, tình trạng kiểm tra hoặc linh kiện thay thế..."
                   rows={3}
+                  disabled={updatingStatus}
                 />
               </div>
+
+              {/* Status Update Photos */}
+              <div className="form-group">
+                <div className="status-photo-header-row">
+                  <label style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Camera size={14} />
+                    Ảnh trạng thái cập nhật ({statusPhotos.length})
+                  </label>
+                  <label className="status-photo-add-btn">
+                    <ImagePlus size={14} />
+                    <span>Thêm ảnh</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={updatingStatus}
+                      onChange={handleSelectStatusPhotos}
+                    />
+                  </label>
+                </div>
+                {statusPhotos.length > 0 ? (
+                  <div className="status-photo-preview-grid">
+                    {statusPhotos.map((item) => (
+                      <div key={item.id} className="status-photo-preview-card">
+                        <div className="status-photo-thumb-box">
+                          <img src={item.previewUrl} alt={item.file.name} />
+                          <button
+                            type="button"
+                            className="status-photo-remove-btn"
+                            disabled={updatingStatus}
+                            onClick={() => handleRemoveStatusPhoto(item.id)}
+                            title="Gỡ ảnh này"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          className="status-photo-caption-input"
+                          placeholder="Chú thích ảnh (tùy chọn)..."
+                          value={item.caption}
+                          disabled={updatingStatus}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStatusPhotos((prev) =>
+                              prev.map((p) => (p.id === item.id ? { ...p, caption: val } : p))
+                            );
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="status-photo-empty-hint">
+                    Đính kèm ảnh chụp thực tế tại bước này để lưu vào nhật ký và hiển thị trực tiếp cho khách hàng.
+                  </p>
+                )}
+              </div>
+
               <div className="modal-actions-footer">
-                <button type="button" className="btn-cancel" onClick={() => setIsStatusModalOpen(false)}>
+                <button
+                  type="button"
+                  className="btn-cancel"
+                  onClick={closeStatusModal}
+                  disabled={updatingStatus}
+                >
                   Hủy
                 </button>
-                <button type="submit" className="btn-submit">
-                  Cập nhật
+                <button type="submit" className="btn-submit" disabled={updatingStatus}>
+                  {updatingStatus ? 'Đang cập nhật...' : 'Cập nhật trạng thái'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* WORKFLOW CONFIGURATION MODAL (ADMIN / MANAGER) */}
+      <RepairWorkflowConfigModal
+        isOpen={isWorkflowConfigOpen}
+        onClose={() => setIsWorkflowConfigOpen(false)}
+        onUpdated={(nextActiveSteps) => {
+          if (nextActiveSteps.length > 0) {
+            setWorkflowSteps(nextActiveSteps);
+          }
+          fetchOrders(true);
+          if (selectedOrder) {
+            refreshSelectedOrder();
+          }
+        }}
+        showToast={showToast}
+      />
 
       {/* ASSIGN TECHNICIANS MODAL */}
       {isAssignModalOpen && (

@@ -4,6 +4,7 @@ import '../models/attendance.dart';
 import '../models/board.dart';
 import '../models/repair_device.dart';
 import '../models/repair_order.dart';
+import '../models/repair_workflow_step.dart';
 import '../models/board_history_item.dart';
 import '../models/user.dart';
 import '../models/part_checkout.dart';
@@ -22,6 +23,9 @@ class BackendDataProvider extends ChangeNotifier {
   List<User> employees = [];
   List<User> pendingUsers = [];
   List<RepairOrder> repairOrders = [];
+  List<RepairWorkflowStep> repairWorkflowSteps = List<RepairWorkflowStep>.from(
+    RepairWorkflowStep.defaults,
+  );
   int repairOrdersTotal = 0;
   bool hasMoreRepairOrders = false;
   bool isLoadingMoreRepairOrders = false;
@@ -296,15 +300,66 @@ class BackendDataProvider extends ChangeNotifier {
     if (reload) await loadRepairOrders();
   }
 
+  Future<List<RepairWorkflowStep>> loadRepairWorkflowSteps({
+    bool includeInactive = false,
+    bool notify = true,
+  }) async {
+    try {
+      final data = await api.get(
+        '/api/v1/repair-workflow/steps',
+        queryParameters: {'includeInactive': includeInactive},
+      );
+      if (data is List && data.isNotEmpty) {
+        repairWorkflowSteps = data
+            .whereType<Map<String, dynamic>>()
+            .map(RepairWorkflowStep.fromJson)
+            .toList();
+        if (notify) notifyListeners();
+      }
+    } catch (_) {
+      // Keep default or previously cached steps on transient error
+    }
+    return repairWorkflowSteps;
+  }
+
+  Future<String> uploadRepairStatusMedia(
+    String orderId, {
+    required Uint8List bytes,
+    required String filename,
+    String? caption,
+  }) async {
+    final data = await api.postMultipart(
+      '/api/v1/repair-orders/$orderId/status-media',
+      fields: {
+        if (caption != null && caption.trim().isNotEmpty)
+          'caption': caption.trim(),
+      },
+      filename: filename,
+      bytes: bytes,
+    );
+    if (data is Map<String, dynamic> && data['id'] != null) {
+      return data['id'].toString();
+    }
+    throw StateError('Không nhận được mã ảnh sau khi tải lên');
+  }
+
   Future<void> updateRepairOrderStatus(
     String orderId, {
     required String status,
+    String? workflowStepId,
     String? note,
+    List<String>? mediaIds,
     bool reload = true,
   }) async {
     await api.patch(
       '/api/v1/repair-orders/$orderId/status',
-      body: {'status': status, 'note': note},
+      body: {
+        'status': status,
+        if (workflowStepId != null && workflowStepId.isNotEmpty)
+          'workflowStepId': workflowStepId,
+        'note': note,
+        if (mediaIds != null && mediaIds.isNotEmpty) 'mediaIds': mediaIds,
+      },
     );
     if (reload) await loadRepairOrders();
   }

@@ -42,8 +42,14 @@ public class RepairQuotationController {
     public ResponseEntity<ApiResponse<QuotationResponse>> createQuotation(
             @Valid @RequestBody CreateQuotationRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
+        QuotationResponse created = quotationService.createQuotation(request, userDetails);
+        String msg = created.status() == QuotationStatus.PENDING_APPROVAL
+                ? "Đã tạo báo giá và gửi quản lý duyệt trước khi gửi khách hàng"
+                : created.status() == QuotationStatus.SENT
+                ? "Đã tạo và gửi báo giá tới khách hàng"
+                : "Đã lưu nháp báo giá";
         return ResponseEntity.status(201)
-                .body(ApiResponse.created(quotationService.createQuotation(request, userDetails.getUserId())));
+                .body(ApiResponse.success(created, msg));
     }
 
     @Operation(summary = "Danh sách báo giá sửa chữa")
@@ -79,19 +85,38 @@ public class RepairQuotationController {
             @PathVariable UUID id,
             @Valid @RequestBody UpdateQuotationRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(ApiResponse.success(
-                quotationService.updateQuotation(id, request, userDetails.getUserId()),
-                "Đã cập nhật báo giá thành công"));
+        QuotationResponse updated = quotationService.updateQuotation(id, request, userDetails);
+        String msg = updated.status() == QuotationStatus.PENDING_APPROVAL
+                ? "Đã cập nhật báo giá và gửi quản lý duyệt"
+                : "Đã cập nhật báo giá thành công";
+        return ResponseEntity.ok(ApiResponse.success(updated, msg));
     }
 
-    @Operation(summary = "Gửi báo giá nháp cho khách hàng")
+    @Operation(summary = "Gửi báo giá nháp (Quản lý gửi thẳng khách; nhân viên gửi chờ quản lý duyệt)")
     @PostMapping("/{id}/send")
     @PreAuthorize("hasAnyAuthority('REPAIR_QUOTATION_MANAGE', 'REPAIR_CUSTOMER_PUBLISH', 'REPAIR_UPDATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<QuotationResponse>> sendQuotation(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(ApiResponse.success(quotationService.sendQuotation(id, userDetails.getUserId()),
-                "Đã gửi báo giá tới khách hàng"));
+        QuotationResponse sent = quotationService.sendQuotation(id, userDetails);
+        String msg = sent.status() == QuotationStatus.PENDING_APPROVAL
+                ? "Đã gửi báo giá tới Admin / Quản lý để duyệt trước khi gửi khách"
+                : "Đã gửi báo giá tới khách hàng";
+        return ResponseEntity.ok(ApiResponse.success(sent, msg));
+    }
+
+    @Operation(summary = "Admin / Quản lý duyệt hoặc yêu cầu chỉnh sửa báo giá do nhân viên lập")
+    @PostMapping("/{id}/review-approval")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    public ResponseEntity<ApiResponse<QuotationResponse>> reviewQuotationApproval(
+            @PathVariable UUID id,
+            @Valid @RequestBody ReviewQuotationApprovalRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        QuotationResponse reviewed = quotationService.reviewQuotationApproval(id, request, userDetails);
+        String msg = Boolean.TRUE.equals(request.approved())
+                ? "Đã duyệt và gửi báo giá tới khách hàng"
+                : "Đã từ chối duyệt và trả báo giá về nháp để nhân viên chỉnh sửa";
+        return ResponseEntity.ok(ApiResponse.success(reviewed, msg));
     }
 
     @Operation(summary = "Hủy báo giá")

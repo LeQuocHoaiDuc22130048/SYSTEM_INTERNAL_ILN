@@ -8,59 +8,89 @@ import '../theme/app_colors.dart';
 class StatusBadge extends StatelessWidget {
   final dynamic status;
   final String? size;
+  final String? labelOverride;
+  final String? hexColor;
 
-  const StatusBadge({super.key, required this.status, this.size = 'md'});
+  const StatusBadge({
+    super.key,
+    required this.status,
+    this.size = 'md',
+    this.labelOverride,
+    this.hexColor,
+  });
+
+  Color? _parseHex(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final cleaned = raw.trim().replaceFirst('#', '');
+    if (cleaned.length != 6) return null;
+    final value = int.tryParse('FF$cleaned', radix: 16);
+    return value != null ? Color(value) : null;
+  }
 
   Map<String, dynamic> _getStatusConfig() {
+    final parsedColor = _parseHex(hexColor);
+    if (parsedColor != null && labelOverride != null && labelOverride!.trim().isNotEmpty) {
+      return {
+        'label': labelOverride!.trim(),
+        'bgColor': parsedColor.withValues(alpha: 0.14),
+        'textColor': parsedColor,
+      };
+    }
     if (status is RepairOrderStatus) {
       switch (status as RepairOrderStatus) {
         case RepairOrderStatus.pending:
           return {
-            'label': 'Chưa kiểm tra',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Chưa kiểm tra',
             'bgColor': const Color(0xFFF1F5F9),
             'textColor': const Color(0xFF64748B),
           };
         case RepairOrderStatus.waitingForCheck:
           return {
-            'label': 'Chờ kiểm tra',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Chờ kiểm tra',
             'bgColor': const Color(0xFFFFEDD5),
             'textColor': const Color(0xFFD97706),
           };
         case RepairOrderStatus.checking:
           return {
-            'label': 'Đang kiểm tra',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Đang kiểm tra',
             'bgColor': const Color(0xFFE0F2FE),
             'textColor': const Color(0xFF0284C7),
           };
         case RepairOrderStatus.checked:
           return {
-            'label': 'Đã kiểm tra',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Đã kiểm tra',
             'bgColor': const Color(0xFFF3E8FF),
             'textColor': const Color(0xFF7E22CE),
           };
         case RepairOrderStatus.inProgress:
           return {
-            'label': 'Đang sửa',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Đang sửa',
             'bgColor': const Color(0xFFFEF3C7),
             'textColor': const Color(0xFFD97706),
           };
         case RepairOrderStatus.completed:
           return {
-            'label': 'Hoàn thành',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Hoàn thành',
             'bgColor': AppColors.successLight,
             'textColor': AppColors.success,
           };
         case RepairOrderStatus.delivered:
           return {
-            'label': 'Đã giao',
-            'bgColor': const Color(0xFFE2E8F0),
-            'textColor': const Color(0xFF475569),
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Có thể hoàn thành',
+            'bgColor': const Color(0xFFCCFBF1),
+            'textColor': const Color(0xFF0F766E),
           };
         case RepairOrderStatus.cancelled:
           return {
-            'label': 'Đã trả',
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Đã hủy',
             'bgColor': AppColors.errorLight,
             'textColor': AppColors.error,
+          };
+        case RepairOrderStatus.returned:
+          return {
+            'label': labelOverride?.trim().isNotEmpty == true ? labelOverride!.trim() : 'Đã trả hàng',
+            'bgColor': const Color(0xFFFCE7F3),
+            'textColor': const Color(0xFFBE185D),
           };
       }
     } else if (status is BoardStatus) {

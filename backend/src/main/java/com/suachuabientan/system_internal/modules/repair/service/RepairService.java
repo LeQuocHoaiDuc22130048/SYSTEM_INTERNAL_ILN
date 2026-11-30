@@ -22,8 +22,11 @@ import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairImage;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairTimeline;
+import com.suachuabientan.system_internal.modules.repair.entity.RepairWorkflowStep;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
+import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
+import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairDeviceRepository;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairImageRepository;
 import com.suachuabientan.system_internal.modules.repair.repository.RepairOrderRepository;
@@ -65,10 +68,22 @@ public class RepairService {
     private final RepairMediaStorageService repairMediaStorageService;
     private final CustomerService customerService;
     private MediaLifecycleService mediaLifecycleService;
+    private RepairWorkflowService repairWorkflowService;
+    private CustomerAccountRepository customerAccountRepository;
 
     @Autowired(required = false)
     public void setMediaLifecycleService(MediaLifecycleService mediaLifecycleService) {
         this.mediaLifecycleService = mediaLifecycleService;
+    }
+
+    @Autowired(required = false)
+    public void setRepairWorkflowService(RepairWorkflowService repairWorkflowService) {
+        this.repairWorkflowService = repairWorkflowService;
+    }
+
+    @Autowired(required = false)
+    public void setCustomerAccountRepository(CustomerAccountRepository customerAccountRepository) {
+        this.customerAccountRepository = customerAccountRepository;
     }
 
     // ── Tạo đơn ──────────────────────────────────────────────
@@ -84,6 +99,10 @@ public class RepairService {
         // Lấy thông tin thiết bị đầu tiên để điền vào các field backward-compat
         CreateRepairDeviceRequest firstDevice = request.devices().get(0);
 
+        RepairWorkflowStep initialStep = repairWorkflowService != null
+                ? repairWorkflowService.resolveStep(null, RepairStatus.PENDING)
+                : null;
+
         RepairOrder order = RepairOrder.builder()
                 .orderCode(orderCode)
                 .deviceName(firstDevice.deviceName())
@@ -95,6 +114,7 @@ public class RepairService {
                 .description(firstDevice.description())
                 .underWarranty(Boolean.TRUE.equals(firstDevice.underWarranty()))
                 .status(RepairStatus.PENDING)
+                .workflowStepId(initialStep != null ? initialStep.getId() : null)
                 .priority(100)
                 .receivedBy(receivedByUserId)
                 .receivedAt(Instant.now())
@@ -111,7 +131,9 @@ public class RepairService {
         // Ghi timeline
         addTimeline(saved.getId(), "Tiếp nhận đơn",
                 STR."Đơn \{orderCode} được tạo bởi \{getUserName(receivedByUserId)}",
-                receivedByUserId);
+                receivedByUserId,
+                initialStep,
+                RepairStatus.PENDING);
 
         log.info("Tạo đơn sửa chữa: orderCode={}, devices={}, by={}", orderCode, deviceEntities.size(), receivedByUserId);
         notifyNewRepairOrder(saved);
@@ -278,10 +300,24 @@ public class RepairService {
     public RepairOrderResponse updateStatus(UUID orderId, UpdateStatusRequest request, CustomUserDetails userDetails) {
         RepairOrder order = findOrderById(orderId);
 
+        RepairWorkflowStep resolvedStep = null;
+        if (repairWorkflowService != null) {
+            if (request.workflowStepId() != null) {
+                resolvedStep = repairWorkflowService.findRequiredActiveStep(request.workflowStepId());
+            } else if (request.status() != null) {
+                resolvedStep = repairWorkflowService.resolveStep(null, request.status());
+            }
+        }
+
+        RepairStatus targetStatus = resolvedStep != null ? resolvedStep.getMappedStatus() : request.status();
+        if (targetStatus == null) {
+            throw new BusinessException("Vui lòng chọn trạng thái hoặc bước quy trình cần cập nhật", 400);
+        }
+
         // Validate transition hợp lệ
-        if (!order.canTransitionTo(request.status())) {
+        if (!order.canTransitionTo(targetStatus)) {
             String fromLabel = order.getStatus() != null ? order.getStatus().getLabel() : "Chưa xác định";
-            String toLabel = request.status() != null ? request.status().getLabel() : "Chưa xác định";
+            String toLabel = targetStatus.getLabel();
             throw new BusinessException(
                     STR."Không thể chuyển từ \{fromLabel} sang \{toLabel}");
         }
@@ -297,15 +333,15 @@ public class RepairService {
         }
 
         // Kiểm tra quyền: kỹ thuật viên được phân công, máy/người nhận đơn, hoặc quản lý có thể cập nhật CHECKING/IN_PROGRESS/COMPLETED
-        if ((request.status() == RepairStatus.CHECKING
-                || request.status() == RepairStatus.IN_PROGRESS
-                || request.status() == RepairStatus.COMPLETED)
+        if ((targetStatus == RepairStatus.CHECKING
+                || targetStatus == RepairStatus.IN_PROGRESS
+                || targetStatus == RepairStatus.COMPLETED)
                 && !isManager && !isAssignee && !isReceiver) {
             throw new BusinessException("Chỉ kỹ thuật viên được phân công hoặc người/máy nhận đơn mới có thể cập nhật trạng thái này");
         }
 
-        // Kiểm tra quyền hủy: ADMIN, SUPER_ADMIN, user có quyền REPAIR_MANAGE / REPAIR_STATUS_UPDATE, hoặc người/máy nhận đơn
-        if (request.status() == RepairStatus.CANCELLED) {
+        // Kiểm tra quyền hủy: ADMIN, SUPER_ADMIN, user có quyền REPAIR_CANCEL
+        if (targetStatus == RepairStatus.CANCELLED) {
             boolean canCancel = userDetails != null && userDetails.hasPermission("REPAIR_CANCEL");
             if (!canCancel) {
                 throw new BusinessException("Chỉ quản trị viên, người có quyền quản lý đơn hoặc người/máy nhận đơn mới có quyền hủy đơn hàng", 403);
@@ -313,20 +349,25 @@ public class RepairService {
         }
 
         RepairStatus oldStatus = order.getStatus();
-        order.setStatus(request.status());
+        order.setStatus(targetStatus);
+        if (resolvedStep != null) {
+            order.setWorkflowStepId(resolvedStep.getId());
+        }
 
         // Đồng bộ trạng thái thiết bị của đơn hàng
         List<RepairDevice> devices = repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(order.getId());
         if (!devices.isEmpty()) {
             for (RepairDevice d : devices) {
-                d.setStatus(request.status());
+                d.setStatus(targetStatus);
             }
             repairDeviceRepository.saveAll(devices);
         }
 
         // Cập nhật mốc thời gian tương ứng
-        switch (request.status()) {
-            case IN_PROGRESS -> order.setStartedAt(Instant.now());
+        switch (targetStatus) {
+            case IN_PROGRESS -> {
+                if (order.getStartedAt() == null) order.setStartedAt(Instant.now());
+            }
             case COMPLETED -> order.setCompletedAt(Instant.now());
             case DELIVERED -> order.setDeliveredAt(Instant.now());
             default -> {
@@ -335,12 +376,39 @@ public class RepairService {
 
         repairOrderRepository.save(order);
 
-        String action = getStatusAction(request.status());
-        addTimeline(orderId, action, request.note(), userId);
-        log.info("Cập nhật trạng thái: orderId={}, {} → {}, by={}",
-                orderId, oldStatus, request.status(), userId);
+        String action = resolvedStep != null ? resolvedStep.getName() : getStatusAction(targetStatus);
+        RepairTimeline savedTimeline = addTimeline(orderId, action, request.note(), userId, resolvedStep, targetStatus);
 
-        notifyStatusChanged(order, oldStatus);
+        // Gắn các ảnh trạng thái cập nhật vào timeline & bước quy trình
+        if (request.mediaIds() != null && !request.mediaIds().isEmpty()) {
+            final RepairWorkflowStep finalStep = resolvedStep;
+            final String defaultCaption = finalStep != null ? finalStep.getName() : targetStatus.getLabel();
+            for (UUID mediaId : request.mediaIds()) {
+                if (mediaId == null) continue;
+                repairImageRepository.findById(mediaId).ifPresent(img -> {
+                    if (!Boolean.TRUE.equals(img.getIsDeleted()) && orderId.equals(img.getOrderId())) {
+                        if (savedTimeline != null) {
+                            img.setTimelineId(savedTimeline.getId());
+                        }
+                        if (finalStep != null) {
+                            img.setWorkflowStepId(finalStep.getId());
+                        }
+                        if (img.getCaption() == null || img.getCaption().isBlank()) {
+                            img.setCaption(defaultCaption);
+                        }
+                        repairImageRepository.save(img);
+                    }
+                });
+            }
+        }
+
+        log.info("Cập nhật trạng thái: orderId={}, {} → {} (step={}), mediaCount={}, by={}",
+                orderId, oldStatus, targetStatus,
+                resolvedStep != null ? resolvedStep.getName() : "-",
+                request.mediaIds() != null ? request.mediaIds().size() : 0,
+                userId);
+
+        notifyStatusChanged(order, oldStatus, resolvedStep);
         return toResponse(order);
     }
 
@@ -381,8 +449,48 @@ public class RepairService {
                 throw new BusinessException("Bạn không có quyền truy cập lịch sử đơn hàng này", 403);
             }
         }
+        java.util.Map<UUID, List<RepairOrderResponse.ImageInfo>> mediaByTimelineId = loadTimelineMediaMap(orderId);
         return repairTimelineRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
-                .stream().map(this::toTimelineResponse).toList();
+                .stream()
+                .map(tl -> toTimelineResponse(tl, mediaByTimelineId.getOrDefault(tl.getId(), List.of())))
+                .toList();
+    }
+
+    @Transactional
+    public RepairOrderResponse.ImageInfo uploadStatusMedia(
+            UUID orderId, MultipartFile file, String caption, CustomUserDetails userDetails) {
+        RepairOrder order = findOrderById(orderId);
+        if (userDetails != null && !userDetails.isManagerOrAbove()) {
+            UUID userId = userDetails.getUserId();
+            if (!userId.equals(order.getReceivedBy()) && !userId.equals(order.getAssignedTo()) &&
+                    (order.getAssignees() == null || !order.getAssignees().contains(userId))) {
+                throw new BusinessException("Bạn không có quyền tải ảnh trạng thái cho đơn hàng này", 403);
+            }
+        }
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Vui lòng chọn tệp ảnh hợp lệ", 400);
+        }
+        UUID uploadedBy = userDetails != null ? userDetails.getUserId() : null;
+        RepairMediaStorageService.StoredMedia storedMedia = repairMediaStorageService.store(file, RepairMediaType.IMAGE);
+
+        RepairImage media = RepairImage.builder()
+                .orderId(orderId)
+                .imageUrl(storedMedia.publicUrl())
+                .mediaType(RepairMediaType.IMAGE)
+                .caption(caption != null && !caption.isBlank() ? caption.strip() : null)
+                .uploadedBy(uploadedBy)
+                .uploadedAt(Instant.now())
+                .build();
+
+        RepairImage saved = repairImageRepository.save(media);
+        if (mediaLifecycleService != null) {
+            mediaLifecycleService.attachReferenceByUrl(
+                    saved.getImageUrl(),
+                    MediaReferenceType.REPAIR_IMAGE,
+                    saved.getId().toString());
+        }
+
+        return toImageInfo(saved);
     }
 
     // ── Ảnh đính kèm ─────────────────────────────────────────
@@ -500,7 +608,15 @@ public class RepairService {
                     STR."Không thể huỷ đơn ở trạng thái: \{order.getStatus().name()}");
         }
 
+        RepairStatus oldStatus = order.getStatus();
+        RepairWorkflowStep cancelStep = repairWorkflowService != null
+                ? repairWorkflowService.resolveStep(null, RepairStatus.CANCELLED)
+                : null;
+
         order.setStatus(RepairStatus.CANCELLED);
+        if (cancelStep != null) {
+            order.setWorkflowStepId(cancelStep.getId());
+        }
         
         // Đồng bộ trạng thái thiết bị của đơn hàng
         List<RepairDevice> devices = repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(order.getId());
@@ -512,35 +628,80 @@ public class RepairService {
         }
 
         repairOrderRepository.save(order);
-        addTimeline(orderId, "Huỷ đơn", reason, userId);
+        String action = cancelStep != null ? cancelStep.getName() : "Huỷ đơn";
+        addTimeline(orderId, action, reason, userId, cancelStep, RepairStatus.CANCELLED);
 
         log.info("Huỷ đơn: orderId={}, reason={}, by={}", orderId, reason, userId);
+        notifyStatusChanged(order, oldStatus, cancelStep);
         return toResponse(order);
     }
     // ── Helpers ───────────────────────────────────────────────
 
-    private RepairTimelineResponse toTimelineResponse(RepairTimeline tl) {
-        RepairTimelineResponse.PerformerInfo performer = userRepository
-                .findByIdAndIsDeletedFalse(tl.getPerformedBy())
-                .map(u -> new RepairTimelineResponse.PerformerInfo(
-                        u.getId(), u.getFullName(), u.getEmployeeCode(), u.getAvatarUrl()))
-                .orElse(null);
+    private java.util.Map<UUID, List<RepairOrderResponse.ImageInfo>> loadTimelineMediaMap(UUID orderId) {
+        List<RepairImage> statusImages = repairImageRepository
+                .findByOrderIdAndTimelineIdIsNotNullAndIsDeletedFalseOrderByUploadedAtAsc(orderId);
+        if (statusImages == null || statusImages.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        java.util.Map<UUID, List<RepairOrderResponse.ImageInfo>> map = new java.util.HashMap<>();
+        for (RepairImage img : statusImages) {
+            if (img.getTimelineId() == null) continue;
+            map.computeIfAbsent(img.getTimelineId(), k -> new ArrayList<>()).add(toImageInfo(img));
+        }
+        return map;
+    }
 
+    private RepairOrderResponse.ImageInfo toImageInfo(RepairImage img) {
+        return new RepairOrderResponse.ImageInfo(
+                img.getId(),
+                img.getImageUrl(),
+                img.getMediaType() != null ? img.getMediaType().name() : RepairMediaType.IMAGE.name(),
+                img.getCaption(),
+                img.getUploadedAt(),
+                img.getTimelineId(),
+                img.getWorkflowStepId()
+        );
+    }
+
+    private RepairTimelineResponse toTimelineResponse(
+            RepairTimeline tl, List<RepairOrderResponse.ImageInfo> attachedMedia) {
+        RepairTimelineResponse.PerformerInfo performer = tl.getPerformedBy() != null
+                ? userRepository.findByIdAndIsDeletedFalse(tl.getPerformedBy())
+                        .map(u -> new RepairTimelineResponse.PerformerInfo(
+                                u.getId(), u.getFullName(), u.getEmployeeCode(), u.getAvatarUrl()))
+                        .orElse(null)
+                : null;
+
+        String statusField = tl.getStatusCode() != null ? tl.getStatusCode() : tl.getAction();
         return new RepairTimelineResponse(
-                tl.getId(), tl.getAction(), tl.getNote(), tl.getCreatedAt(), performer);
+                tl.getId(),
+                tl.getAction(),
+                tl.getNote(),
+                tl.getCreatedAt(),
+                performer,
+                statusField,
+                performer != null ? performer.fullName() : "Hệ thống",
+                tl.getCreatedAt(),
+                tl.getWorkflowStepId(),
+                tl.getWorkflowStepKey(),
+                tl.getWorkflowStepName(),
+                tl.getStatusCode(),
+                attachedMedia != null ? attachedMedia : List.of()
+        );
     }
 
     private String getStatusAction(RepairStatus status) {
         if (status == null) return "Cập nhật trạng thái";
         return switch (status) {
-            case PENDING -> "Tiếp nhận đơn";
+            case PENDING -> "Chưa kiểm tra";
             case WAITING_FOR_CHECK -> "Chờ kiểm tra";
-            case CHECKING -> "Bắt đầu kiểm tra";
+            case CHECKING -> "Đang kiểm tra";
             case CHECKED -> "Đã kiểm tra";
-            case IN_PROGRESS -> "Bắt đầu sửa chữa";
-            case COMPLETED -> "Hoàn thành sửa chữa";
-            case DELIVERED -> "Giao hàng cho khách";
-            case CANCELLED -> "Huỷ đơn";
+            case IN_PROGRESS -> "Đang sửa";
+            case COMPLETED -> "Hoàn thành";
+            case DELIVERED -> "Có thể hoàn thành";
+            case CANCELLED -> "Đã hủy";
+            case RETURNED -> "Đã trả hàng";
         };
     }
 
@@ -550,6 +711,7 @@ public class RepairService {
     }
 
     private String getUserName(UUID userId) {
+        if (userId == null) return "Hệ thống";
         return userRepository.findByIdAndIsDeletedFalse(userId)
                 .map(UserEntity::getFullName)
                 .orElse("Không xác định");
@@ -559,8 +721,7 @@ public class RepairService {
         List<RepairOrderResponse.ImageInfo> images = repairImageRepository
                 .findByOrderIdAndIsDeletedFalseOrderByUploadedAtAsc(order.getId())
                 .stream()
-                .map(img -> new RepairOrderResponse.ImageInfo(
-                        img.getId(), img.getImageUrl(), img.getMediaType().name(), img.getCaption(), img.getUploadedAt()))
+                .map(this::toImageInfo)
                 .toList();
 
         List<RepairOrderResponse.UserSummary> assigneesList = java.util.Collections.emptyList();
@@ -613,6 +774,10 @@ public class RepairService {
             }
         }
 
+        RepairWorkflowStep step = repairWorkflowService != null
+                ? repairWorkflowService.resolveStep(order.getWorkflowStepId(), order.getStatus())
+                : null;
+
         return new RepairOrderResponse(
                 order.getId(),
                 order.getOrderCode(),
@@ -637,7 +802,12 @@ public class RepairService {
                 order.getCreatedAt(),
                 deviceResponses,
                 latestNote,
-                order.getCustomerId()
+                order.getCustomerId(),
+                step != null ? step.getId() : order.getWorkflowStepId(),
+                step != null ? step.getStepKey() : null,
+                step != null ? step.getName() : (order.getStatus() != null ? order.getStatus().getLabel() : null),
+                step != null ? step.getColor() : null,
+                step != null && step.getStepType() != null ? step.getStepType().name() : null
         );
     }
 
@@ -649,15 +819,30 @@ public class RepairService {
                 .orElse(null);
     }
 
-    private void addTimeline(UUID orderId, String action, String note, UUID performedBy) {
-        repairTimelineRepository.save(RepairTimeline.builder()
+    private RepairTimeline addTimeline(UUID orderId, String action, String note, UUID performedBy) {
+        return addTimeline(orderId, action, note, performedBy, null, null);
+    }
+
+    private RepairTimeline addTimeline(
+            UUID orderId,
+            String action,
+            String note,
+            UUID performedBy,
+            RepairWorkflowStep step,
+            RepairStatus status) {
+        RepairTimeline entity = RepairTimeline.builder()
                 .orderId(orderId)
                 .action(action)
                 .note(note)
                 .performedBy(performedBy)
                 .createdAt(Instant.now())
                 .createdBy(performedBy)
-                .build());
+                .workflowStepId(step != null ? step.getId() : null)
+                .workflowStepKey(step != null ? step.getStepKey() : null)
+                .workflowStepName(step != null ? step.getName() : null)
+                .statusCode(status != null ? status.name() : null)
+                .build();
+        return repairTimelineRepository.save(entity);
     }
 
     private void notifyNewRepairOrder(RepairOrder order) {
@@ -682,22 +867,22 @@ public class RepairService {
                 true);
     }
 
-    private void notifyStatusChanged(RepairOrder order, RepairStatus oldStatus) {
-        if (order.getStatus() == RepairStatus.COMPLETED) {
+    private void notifyStatusChanged(RepairOrder order, RepairStatus oldStatus, RepairWorkflowStep resolvedStep) {
+        String newStatusLabel = resolvedStep != null
+                ? resolvedStep.getName()
+                : (order.getStatus() != null ? order.getStatus().getLabel() : "Chưa xác định");
+        String oldStatusLabel = oldStatus != null ? oldStatus.getLabel() : "Chưa xác định";
+
+        if (order.getStatus() == RepairStatus.COMPLETED && order.getReceivedBy() != null) {
             notificationService.sendToUser(
                     order.getReceivedBy(),
                     NotificationType.ORDER_COMPLETED,
                     "Đơn sửa chữa đã hoàn thành",
-                    STR."Đơn \{order.getOrderCode()} đã sửa xong và sẵn sàng giao khách.",
+                    STR."Đơn \{order.getOrderCode()} đã chuyển sang trạng thái \{newStatusLabel}.",
                     "REPAIR_ORDER",
                     order.getId().toString(),
                     true);
-            return;
-        }
-
-        if (order.getAssignees() != null && !Objects.equals(oldStatus, order.getStatus())) {
-            String oldStatusLabel = oldStatus != null ? oldStatus.getLabel() : "Chưa xác định";
-            String newStatusLabel = order.getStatus() != null ? order.getStatus().getLabel() : "Chưa xác định";
+        } else if (order.getAssignees() != null && !Objects.equals(oldStatus, order.getStatus())) {
             for (UUID techId : order.getAssignees()) {
                 notificationService.sendToUser(
                         techId,
@@ -707,6 +892,28 @@ public class RepairService {
                         "REPAIR_ORDER",
                         order.getId().toString(),
                         false);
+            }
+        }
+
+        // Gửi thông báo tiến độ tới tài khoản khách hàng liên kết
+        if (customerAccountRepository != null && order.getCustomerId() != null) {
+            try {
+                List<CustomerAccount> accounts = customerAccountRepository
+                        .findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(order.getCustomerId());
+                for (CustomerAccount acc : accounts) {
+                    if (acc.isActive()) {
+                        notificationService.sendToUser(
+                                acc.getUserId(),
+                                NotificationType.CUSTOMER_ORDER_UPDATED,
+                                "Cập nhật trạng thái đơn " + order.getOrderCode(),
+                                "Đơn " + order.getOrderCode() + " đã chuyển sang bước: " + newStatusLabel + ".",
+                                "REPAIR_ORDER",
+                                order.getId().toString(),
+                                true);
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Không thể gửi thông báo cập nhật trạng thái đơn {} cho khách hàng: {}", order.getOrderCode(), ex.getMessage());
             }
         }
     }

@@ -27,8 +27,12 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 import com.suachuabientan.system_internal.modules.customer.dto.CreateCustomerFeedbackRequest;
+import com.suachuabientan.system_internal.modules.customer.dto.CreateCustomerRepairRequestDto;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerFeedbackResponse;
+import com.suachuabientan.system_internal.modules.customer.dto.CustomerRepairRequestResponse;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerFeedbackService;
+import com.suachuabientan.system_internal.modules.customer.service.CustomerRepairRequestService;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Tag(name = "Customer Portal", description = "Các API dành riêng cho khách hàng theo dõi đơn hàng")
 @RestController
@@ -104,6 +108,57 @@ public class CustomerPortalController {
 
     private final PortalSupportConfigService supportConfigService;
     private final CustomerFeedbackService feedbackService;
+    private CustomerRepairRequestService repairRequestService;
+
+    @Autowired(required = false)
+    public void setRepairRequestService(CustomerRepairRequestService repairRequestService) {
+        this.repairRequestService = repairRequestService;
+    }
+
+    @Operation(summary = "Khách hàng gửi yêu cầu sửa chữa mới")
+    @PostMapping("/repair-requests")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerRepairRequestResponse>> createRepairRequest(
+            @Valid @RequestBody CreateCustomerRepairRequestDto request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.status(201).body(ApiResponse.success(
+                repairRequestService.createRequest(userDetails.getUserId(), request),
+                "Đã gửi yêu cầu sửa chữa thành công. Quản lý sẽ xem xét và tiếp nhận sớm nhất."
+        ));
+    }
+
+    @Operation(summary = "Khách hàng xem danh sách yêu cầu sửa chữa đã gửi")
+    @GetMapping("/repair-requests")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Page<CustomerRepairRequestResponse>>> getMyRepairRequests(
+            @PageableDefault(size = 20) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                repairRequestService.getMyRequests(userDetails.getUserId(), pageable)
+        ));
+    }
+
+    @Operation(summary = "Khách hàng hủy yêu cầu sửa chữa đang chờ duyệt")
+    @PostMapping("/repair-requests/{id}/cancel")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerRepairRequestResponse>> cancelMyRepairRequest(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                repairRequestService.cancelMyRequest(userDetails.getUserId(), id),
+                "Đã hủy yêu cầu sửa chữa"
+        ));
+    }
+
+    @Operation(summary = "Khách hàng tải ảnh minh họa cho yêu cầu sửa chữa")
+    @PostMapping(value = "/repair-requests/upload-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<java.util.Map<String, String>>> uploadRepairRequestImage(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        String imageUrl = portalService.uploadFeedbackImage(userDetails.getUserId(), file);
+        return ResponseEntity.status(201).body(ApiResponse.created(java.util.Map.of("imageUrl", imageUrl)));
+    }
 
     @Operation(summary = "Khách hàng gửi đánh giá hoặc khiếu nại bảo hành")
     @PostMapping("/feedbacks")

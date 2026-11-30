@@ -419,7 +419,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     const unassignedOrders = filteredOrders.filter(o => {
       const status = (o.status || '').toUpperCase();
       // Bỏ qua các đơn đã hoàn thành / đã giao / đã hủy
-      const isCompleted = ['COMPLETED', 'DELIVERED', 'CANCELLED'].includes(status);
+      const isCompleted = ['COMPLETED', 'DELIVERED', 'CANCELLED', 'RETURNED'].includes(status);
       if (isCompleted) return false;
 
       // Bỏ qua các đơn đang sửa chữa
@@ -706,18 +706,37 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     return <span className="att-badge danger">Vắng</span>;
   };
 
-  const getOrderStatusLabel = (status: string) => {
-    switch (status.toUpperCase()) {
-      case 'PENDING': return { label: 'Chưa kiểm tra', className: 'os-pending' };
-      case 'WAITING_FOR_CHECK': return { label: 'Chờ kiểm tra', className: 'os-checking' };
-      case 'CHECKING': return { label: 'Đang kiểm tra', className: 'os-checking' };
-      case 'CHECKED': return { label: 'Đã kiểm tra', className: 'os-checked' };
-      case 'IN_PROGRESS': return { label: 'Đang sửa', className: 'os-progress' };
-      case 'COMPLETED': return { label: 'Hoàn thành', className: 'os-completed' };
-      case 'DELIVERED': return { label: 'Đã giao', className: 'os-delivered' };
-      case 'CANCELLED': return { label: 'Đã trả', className: 'os-cancelled' };
-      default: return { label: status, className: 'os-pending' };
-    }
+  const getOrderStatusLabel = (status: string, workflowStepName?: string | null) => {
+    const code = (status || '').toUpperCase();
+    const fallbackLabel = (() => {
+      switch (code) {
+        case 'PENDING': return 'Chưa kiểm tra';
+        case 'WAITING_FOR_CHECK': return 'Chờ kiểm tra';
+        case 'CHECKING': return 'Đang kiểm tra';
+        case 'CHECKED': return 'Đã kiểm tra';
+        case 'IN_PROGRESS': return 'Đang sửa';
+        case 'COMPLETED': return 'Hoàn thành';
+        case 'DELIVERED': return 'Có thể hoàn thành';
+        case 'CANCELLED': return 'Đã hủy';
+        case 'RETURNED': return 'Đã trả hàng';
+        default: return status;
+      }
+    })();
+    const className = (() => {
+      switch (code) {
+        case 'PENDING': return 'os-pending';
+        case 'WAITING_FOR_CHECK':
+        case 'CHECKING': return 'os-checking';
+        case 'CHECKED': return 'os-checked';
+        case 'IN_PROGRESS': return 'os-progress';
+        case 'COMPLETED': return 'os-completed';
+        case 'DELIVERED': return 'os-delivered';
+        case 'CANCELLED':
+        case 'RETURNED': return 'os-cancelled';
+        default: return 'os-pending';
+      }
+    })();
+    return { label: workflowStepName?.trim() || fallbackLabel, className };
   };
 
   // Helper to format personal attendance status badge

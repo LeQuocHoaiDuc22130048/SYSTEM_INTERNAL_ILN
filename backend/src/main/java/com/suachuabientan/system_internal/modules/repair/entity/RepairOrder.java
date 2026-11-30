@@ -62,6 +62,9 @@ public class RepairOrder extends BaseEntity {
     @Column(nullable = false, length = 20)
     private RepairStatus status = RepairStatus.PENDING;
 
+    @Column(name = "workflow_step_id")
+    private UUID workflowStepId;
+
     /**
      * Độ ưu tiên — số nhỏ hơn = ưu tiên cao hơn.
      * Mặc định 100, Manager điều chỉnh qua drag & drop.
@@ -114,7 +117,9 @@ public class RepairOrder extends BaseEntity {
     // ── Helper methods ────────────────────────────────────────
 
     public boolean isActive() {
-        return status != RepairStatus.DELIVERED && status != RepairStatus.CANCELLED;
+        return status != RepairStatus.DELIVERED
+                && status != RepairStatus.CANCELLED
+                && status != RepairStatus.RETURNED;
     }
 
     public boolean canTransitionTo(RepairStatus newStatus) {

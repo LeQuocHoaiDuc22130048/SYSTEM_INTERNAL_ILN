@@ -12,10 +12,11 @@ import type { QuotationResponse } from '../../types/quotation';
 import {
   cancelRepairQuotation,
   getQuotationsByOrder,
+  reviewQuotationApproval,
   sendRepairQuotation,
   verifyQuotationPaymentProof,
 } from '../../utils/quotationApi';
-import { formatVnd, getQuotationStatusClass } from '../../utils/quotationHelpers';
+import { formatQuoteDateTime, formatVnd, getQuotationStatusClass } from '../../utils/quotationHelpers';
 import { CreateQuotationModal } from './CreateQuotationModal';
 import './OrderQuotationSection.css';
 
@@ -29,6 +30,7 @@ interface OrderQuotationSectionProps {
   orderStatus: string;
   orderDescription?: string | null;
   canManage: boolean;
+  isManagerOrAbove?: boolean;
   onRefreshOrder?: () => void;
   showToast?: (msg: string) => void;
 }
@@ -43,6 +45,7 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
   orderStatus,
   orderDescription,
   canManage,
+  isManagerOrAbove = false,
   onRefreshOrder,
   showToast,
 }) => {
@@ -66,23 +69,51 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
   }, [fetchQuotations]);
 
   const hasActiveQuotation = quotations.some(
-    (q) => q.status === 'DRAFT' || q.status === 'SENT'
+    (q) => q.status === 'DRAFT' || q.status === 'PENDING_APPROVAL' || q.status === 'SENT'
   );
   const canCreateQuotation =
     canManage &&
     !!customerId &&
     !hasActiveQuotation &&
     orderStatus !== 'DELIVERED' &&
-    orderStatus !== 'CANCELLED';
+    orderStatus !== 'CANCELLED' &&
+    orderStatus !== 'RETURNED';
 
   const handleSendDraft = async (quoteId: string) => {
     const res = await sendRepairQuotation(quoteId);
     if (res.success) {
-      showToast?.('Đã gửi báo giá tới khách hàng');
+      showToast?.(
+        res.message ||
+          (res.data?.status === 'PENDING_APPROVAL'
+            ? 'Đã gửi báo giá tới quản lý duyệt'
+            : 'Đã gửi báo giá tới khách hàng')
+      );
       fetchQuotations();
       onRefreshOrder?.();
     } else {
       showToast?.(res.message || 'Không thể gửi báo giá');
+    }
+  };
+
+  const handleReviewApproval = async (quoteId: string, approved: boolean) => {
+    let reason: string | undefined;
+    if (!approved) {
+      const input = window.prompt('Nhập lý do không duyệt / yêu cầu nhân viên chỉnh sửa báo giá:');
+      if (!input || !input.trim()) return;
+      reason = input.trim();
+    }
+    const res = await reviewQuotationApproval(quoteId, approved, reason);
+    if (res.success) {
+      showToast?.(
+        res.message ||
+          (approved
+            ? 'Đã duyệt và gửi báo giá tới khách hàng'
+            : 'Đã trả báo giá về nháp để nhân viên chỉnh sửa')
+      );
+      fetchQuotations();
+      onRefreshOrder?.();
+    } else {
+      showToast?.(res.message || 'Không thể duyệt báo giá');
     }
   };
 
@@ -201,6 +232,44 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
               ))}
             </div>
 
+            {quote.status === 'PENDING_APPROVAL' && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: '#f5f3ff',
+                  border: '1px solid #ddd6fe',
+                  fontSize: '0.78rem',
+                  color: '#5b21b6',
+                }}
+              >
+                <strong>Đang chờ Admin / Quản lý duyệt</strong> trước khi gửi tới khách hàng
+                {quote.submittedByName ? ` • Người lập: ${quote.submittedByName}` : ''}
+                {quote.submittedForApprovalAt
+                  ? ` (${formatQuoteDateTime(quote.submittedForApprovalAt)})`
+                  : ''}
+                .
+              </div>
+            )}
+
+            {quote.status === 'DRAFT' && quote.adminRejectionReason && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  fontSize: '0.78rem',
+                  color: '#991b1b',
+                }}
+              >
+                <strong>Quản lý yêu cầu chỉnh sửa{quote.approvedByName ? ` (${quote.approvedByName})` : ''}:</strong>{' '}
+                {quote.adminRejectionReason}
+              </div>
+            )}
+
             {canManage && quote.status !== 'CANCELLED' && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                 <button
@@ -221,10 +290,32 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
                     onClick={() => handleSendDraft(quote.id)}
                   >
                     <Send size={12} style={{ display: 'inline', marginRight: 4 }} />
-                    Gửi khách hàng
+                    {isManagerOrAbove ? 'Gửi khách hàng' : 'Gửi quản lý duyệt'}
                   </button>
                 )}
-                {(quote.status === 'DRAFT' || quote.status === 'SENT') && (
+                {quote.status === 'PENDING_APPROVAL' && isManagerOrAbove && (
+                  <>
+                    <button
+                      type="button"
+                      className="quotation-btn-sm primary"
+                      onClick={() => handleReviewApproval(quote.id, true)}
+                    >
+                      <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} />
+                      Chấp nhận &amp; Gửi khách
+                    </button>
+                    <button
+                      type="button"
+                      className="quotation-btn-sm danger"
+                      onClick={() => handleReviewApproval(quote.id, false)}
+                    >
+                      <XCircle size={12} style={{ display: 'inline', marginRight: 4 }} />
+                      Từ chối / Yêu cầu sửa
+                    </button>
+                  </>
+                )}
+                {(quote.status === 'DRAFT' ||
+                  quote.status === 'PENDING_APPROVAL' ||
+                  quote.status === 'SENT') && (
                   <button
                     type="button"
                     className="quotation-btn-sm danger"
@@ -324,9 +415,12 @@ export const OrderQuotationSection: React.FC<OrderQuotationSectionProps> = ({
             : { id: orderId, orderCode, deviceName, serialNumber, description: orderDescription }
         }
         editingQuotation={editingQuote}
+        isManagerOrAbove={isManagerOrAbove}
         onCreated={(saved, sentNow) => {
           showToast?.(
-            editingQuote
+            saved.status === 'PENDING_APPROVAL'
+              ? `Đã lưu báo giá ${saved.quoteCode} và gửi quản lý phê duyệt`
+              : editingQuote
               ? `Đã cập nhật báo giá ${saved.quoteCode}`
               : sentNow
                 ? `Đã tạo và gửi báo giá ${saved.quoteCode} (${saved.itemCount} máy) cho khách hàng`

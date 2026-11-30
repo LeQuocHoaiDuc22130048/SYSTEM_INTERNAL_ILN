@@ -9,6 +9,7 @@ enum RepairOrderStatus {
   completed,
   delivered,
   cancelled,
+  returned,
 }
 
 class RepairMedia {
@@ -16,12 +17,16 @@ class RepairMedia {
   final String url;
   final String type;
   final String? caption;
+  final String? timelineId;
+  final String? workflowStepId;
 
   const RepairMedia({
     required this.id,
     required this.url,
     required this.type,
     this.caption,
+    this.timelineId,
+    this.workflowStepId,
   });
 
   bool get isVideo => type == 'VIDEO';
@@ -32,6 +37,8 @@ class RepairMedia {
       url: json['imageUrl']?.toString() ?? '',
       type: json['mediaType']?.toString() ?? 'IMAGE',
       caption: json['caption']?.toString(),
+      timelineId: json['timelineId']?.toString(),
+      workflowStepId: json['workflowStepId']?.toString(),
     );
   }
 }
@@ -44,6 +51,11 @@ class RepairOrder {
   final String customerName;
   final String? customerPhone;
   final RepairOrderStatus status;
+  final String? workflowStepId;
+  final String? workflowStepKey;
+  final String? workflowStepName;
+  final String? workflowStepColor;
+  final String? workflowStepType;
   final String confirmationStatus;
   final String? assignedToId;
   final String? assignedToName;
@@ -66,6 +78,11 @@ class RepairOrder {
     required this.customerName,
     this.customerPhone,
     required this.status,
+    this.workflowStepId,
+    this.workflowStepKey,
+    this.workflowStepName,
+    this.workflowStepColor,
+    this.workflowStepType,
     this.confirmationStatus = 'PENDING_CUSTOMER',
     this.assignedToId,
     this.assignedToName,
@@ -88,10 +105,11 @@ class RepairOrder {
     return null;
   }
 
-  /// Trả về true nếu đơn sửa chữa chưa được khách hàng xác nhận và chưa kết thúc/hủy.
+  /// Trả về true nếu đơn sửa chữa chưa được khách hàng xác nhận và chưa kết thúc/hủy/trả hàng.
   bool get isAwaitingCustomerConfirmation {
     if (status == RepairOrderStatus.delivered ||
-        status == RepairOrderStatus.cancelled) {
+        status == RepairOrderStatus.cancelled ||
+        status == RepairOrderStatus.returned) {
       return false;
     }
     final normalized = confirmationStatus.trim().toUpperCase();
@@ -99,6 +117,9 @@ class RepairOrder {
   }
 
   String get statusLabel {
+    if (workflowStepName != null && workflowStepName!.trim().isNotEmpty) {
+      return workflowStepName!.trim();
+    }
     switch (status) {
       case RepairOrderStatus.pending:
         return 'Chưa kiểm tra';
@@ -113,9 +134,11 @@ class RepairOrder {
       case RepairOrderStatus.completed:
         return 'Hoàn thành';
       case RepairOrderStatus.delivered:
-        return 'Đã giao';
+        return 'Có thể hoàn thành';
       case RepairOrderStatus.cancelled:
-        return 'Đã trả';
+        return 'Đã hủy';
+      case RepairOrderStatus.returned:
+        return 'Đã trả hàng';
     }
   }
 
@@ -159,6 +182,11 @@ class RepairOrder {
       customerName: json['customerName']?.toString() ?? '',
       customerPhone: json['customerPhone']?.toString(),
       status: _statusFromBackend(json['status']?.toString()),
+      workflowStepId: json['workflowStepId']?.toString(),
+      workflowStepKey: json['workflowStepKey']?.toString(),
+      workflowStepName: json['workflowStepName']?.toString(),
+      workflowStepColor: json['workflowStepColor']?.toString(),
+      workflowStepType: json['workflowStepType']?.toString(),
       confirmationStatus:
           json['confirmationStatus']?.toString().trim().isNotEmpty == true
           ? json['confirmationStatus'].toString().trim()
@@ -207,6 +235,8 @@ class RepairOrder {
         return RepairOrderStatus.delivered;
       case 'CANCELLED':
         return RepairOrderStatus.cancelled;
+      case 'RETURNED':
+        return RepairOrderStatus.returned;
       default:
         return RepairOrderStatus.pending;
     }

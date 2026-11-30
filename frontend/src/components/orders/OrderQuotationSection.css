@@ -62,6 +62,11 @@
   border-radius: 999px;
 }
 
+.quotation-status-pill.pending-approval {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
 .quotation-status-pill.sent {
   background: #fef3c7;
   color: #92400e;

@@ -2,13 +2,19 @@ package com.suachuabientan.system_internal.modules.quotation.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.suachuabientan.system_internal.common.exception.BusinessException;
+import com.suachuabientan.system_internal.common.exception.ResourceNotFoundException;
+import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
+import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
+import com.suachuabientan.system_internal.modules.auth.enums.UserStatus;
 import com.suachuabientan.system_internal.modules.customer.dto.PortalSupportConfigResponse;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
 import com.suachuabientan.system_internal.modules.customer.service.PortalSupportConfigService;
+import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
 import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
+import com.suachuabientan.system_internal.security.model.CustomUserDetails;
 import com.suachuabientan.system_internal.modules.quotation.dto.*;
 import com.suachuabientan.system_internal.modules.quotation.entity.RepairPaymentProof;
 import com.suachuabientan.system_internal.modules.quotation.entity.RepairQuotation;
@@ -417,5 +423,150 @@ class RepairQuotationServiceTest {
         assertEquals(QuotationStatus.SENT, updated.status());
         assertEquals("Báo giá Kaco 92kw (Đã điều chỉnh)", updated.title());
         assertEquals(0, new BigDecimal("3000000").compareTo(updated.totalEstimatedAmount()));
+    }
+
+    private CustomUserDetails userDetailsOf(UUID id, UserRole role) {
+        UserEntity entity = UserEntity.builder()
+                .username(role.name().toLowerCase())
+                .passwordHash("encoded")
+                .fullName(role.name())
+                .role(role)
+                .status(UserStatus.ACTIVE)
+                .build();
+        entity.setId(id);
+        return new CustomUserDetails(entity);
+    }
+
+    @Test
+    void staffCreateQuotation_goesToPendingApproval_notifiesManagersAndHiddenFromCustomer() {
+        UUID orderId = UUID.randomUUID();
+        RepairOrder order = RepairOrder.builder()
+                .orderCode("RO-20261130-001")
+                .deviceName("Huawei 100KTL")
+                .customerId(customerId)
+                .customerName("Anh Quang Solar")
+                .status(RepairStatus.CHECKED)
+                .receivedBy(staffId)
+                .build();
+        order.setId(orderId);
+
+        RepairQuotation[] savedRef = new RepairQuotation[1];
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(quotationItemRepository.findOrderIdsWithActiveQuotations(any(), any())).thenReturn(List.of());
+        when(customerRepository.findByIdAndIsDeletedFalse(customerId)).thenReturn(Optional.of(customer));
+        when(quotationRepository.existsByQuoteCode(any())).thenReturn(false);
+        when(quotationRepository.save(any())).thenAnswer(inv -> {
+            RepairQuotation q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(UUID.randomUUID());
+            q.getItems().forEach(i -> {
+                if (i.getId() == null) i.setId(UUID.randomUUID());
+            });
+            savedRef[0] = q;
+            return q;
+        });
+
+        CreateQuotationRequest req = new CreateQuotationRequest(
+                customerId,
+                "Báo giá từ nhân viên",
+                null,
+                null,
+                true,
+                List.of(new CreateQuotationItemRequest(
+                        orderId,
+                        List.of(new DiagnosedErrorDto("Hỏng IGBT", "HIGH")),
+                        List.of(new QuotationLineItemRequest("Thay IGBT", 1, new BigDecimal("2500000"))),
+                        null
+                ))
+        );
+
+        CustomUserDetails staffUser = userDetailsOf(staffId, UserRole.TECHNICIAN);
+        QuotationResponse created = service.createQuotation(req, staffUser);
+
+        assertEquals(QuotationStatus.PENDING_APPROVAL, created.status());
+        assertNull(created.sentAt());
+        assertEquals(staffId, created.submittedBy());
+        assertNotNull(created.submittedForApprovalAt());
+
+        // Notifies managers, NOT customer
+        verify(notificationService, times(1)).sendToRoles(
+                any(), eq(NotificationType.QUOTATION_PENDING_APPROVAL), any(), any(), eq("REPAIR_QUOTATION"), any(), eq(true));
+        verify(notificationService, never()).sendToUser(eq(customerUserId), any(), any(), any(), any(), any(), anyBoolean());
+
+        // Hidden from customer portal detail & list filter
+        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(customerUserId))
+                .thenReturn(Optional.of(customerAccount));
+        when(quotationRepository.findByIdAndCustomerIdAndIsDeletedFalse(created.id(), customerId))
+                .thenReturn(Optional.of(savedRef[0]));
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.getMyQuotationDetail(customerUserId, created.id()));
+        assertTrue(service.getMyQuotations(
+                customerUserId, QuotationStatus.PENDING_APPROVAL, org.springframework.data.domain.Pageable.unpaged()
+        ).isEmpty());
+    }
+
+    @Test
+    void managerApproveAndRejectQuotationApproval_worksAndEnforcesRole() {
+        UUID quotationId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID managerId = UUID.randomUUID();
+
+        var item = com.suachuabientan.system_internal.modules.quotation.entity.RepairQuotationItem.builder()
+                .repairOrderId(orderId)
+                .orderCode("RO-20261130-002")
+                .deviceName("Sungrow 110CX")
+                .baseCost(new BigDecimal("3000000"))
+                .warrantyFee(BigDecimal.ZERO)
+                .finalAmount(new BigDecimal("3000000"))
+                .decision(QuotationItemDecision.PENDING)
+                .build();
+        item.setId(UUID.randomUUID());
+
+        RepairQuotation quotation = RepairQuotation.builder()
+                .quoteCode("QT-20261130-001")
+                .customerId(customerId)
+                .customerName("Anh Quang Solar")
+                .status(QuotationStatus.PENDING_APPROVAL)
+                .submittedBy(staffId)
+                .submittedForApprovalAt(Instant.now())
+                .totalEstimatedAmount(new BigDecimal("3000000"))
+                .totalApprovedAmount(BigDecimal.ZERO)
+                .items(List.of(item))
+                .build();
+        quotation.setId(quotationId);
+
+        when(quotationRepository.findByIdAndIsDeletedFalse(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(customerAccountRepository.findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(customerId))
+                .thenReturn(List.of(customerAccount));
+
+        // 1. Non-manager cannot approve -> 403 BusinessException
+        CustomUserDetails staffUser = userDetailsOf(staffId, UserRole.EMPLOYEE);
+        BusinessException forbidden = assertThrows(BusinessException.class,
+                () -> service.reviewQuotationApproval(quotationId, new ReviewQuotationApprovalRequest(true, null), staffUser));
+        assertEquals(403, forbidden.getStatusCode());
+
+        // 2. Manager rejects -> returns to DRAFT with adminRejectionReason and notifies submitter
+        CustomUserDetails adminUser = userDetailsOf(managerId, UserRole.ADMIN);
+        QuotationResponse rejected = service.reviewQuotationApproval(
+                quotationId, new ReviewQuotationApprovalRequest(false, "Giá linh kiện cần kiểm tra lại"), adminUser);
+        assertEquals(QuotationStatus.DRAFT, rejected.status());
+        assertEquals("Giá linh kiện cần kiểm tra lại", rejected.adminRejectionReason());
+        verify(notificationService, times(1)).sendToUser(
+                eq(staffId), eq(NotificationType.QUOTATION_APPROVAL_REVIEWED), any(), any(), eq("REPAIR_QUOTATION"), any(), eq(true));
+
+        // 3. Staff resubmits draft -> goes back to PENDING_APPROVAL (not SENT)
+        QuotationResponse resubmitted = service.sendQuotation(quotationId, staffUser);
+        assertEquals(QuotationStatus.PENDING_APPROVAL, resubmitted.status());
+        assertNull(resubmitted.adminRejectionReason());
+
+        // 4. Manager approves -> transitions to SENT and notifies customer
+        QuotationResponse approved = service.reviewQuotationApproval(
+                quotationId, new ReviewQuotationApprovalRequest(true, null), adminUser);
+        assertEquals(QuotationStatus.SENT, approved.status());
+        assertEquals(managerId, approved.approvedBy());
+        assertNotNull(approved.approvedAt());
+        assertNotNull(approved.sentAt());
+        verify(notificationService, times(1)).sendToUser(
+                eq(customerUserId), eq(NotificationType.QUOTATION_SENT), any(), any(), eq("REPAIR_QUOTATION"), any(), eq(true));
     }
 }

@@ -328,6 +328,7 @@ interface CreateQuotationModalProps {
   initialCustomerName?: string | null;
   pinnedOrder?: PinnedQuotationOrder;
   editingQuotation?: QuotationResponse | null;
+  isManagerOrAbove?: boolean;
 }
 
 export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
@@ -338,6 +339,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
   initialCustomerName,
   pinnedOrder,
   editingQuotation = null,
+  isManagerOrAbove = false,
 }) => {
   const isEditMode = Boolean(editingQuotation);
   const isAlreadyDecided =
@@ -1479,6 +1481,23 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                   />
                 </div>
 
+                {!isManagerOrAbove && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      background: '#f5f3ff',
+                      border: '1px solid #ddd6fe',
+                      fontSize: '0.79rem',
+                      color: '#5b21b6',
+                    }}
+                  >
+                    <strong>Quy trình duyệt báo giá:</strong> Báo giá do nhân viên lập sẽ được gửi tới{' '}
+                    <strong>Admin / Quản lý</strong> kiểm tra và chấp nhận trước khi gửi chính thức tới khách hàng.
+                  </div>
+                )}
+
                 {(!isEditMode || editingQuotation?.status === 'DRAFT') && (
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', marginTop: 8 }}>
                     <input
@@ -1486,7 +1505,9 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                       checked={sendImmediately}
                       onChange={(e) => setSendImmediately(e.target.checked)}
                     />
-                    Gửi thông báo &amp; mở duyệt cho khách hàng ngay sau khi lưu
+                    {isManagerOrAbove
+                      ? 'Gửi thông báo & mở duyệt cho khách hàng ngay sau khi lưu'
+                      : 'Gửi tới Admin / Quản lý duyệt ngay sau khi lưu (bỏ chọn để lưu nháp)'}
                   </label>
                 )}
 
@@ -1513,8 +1534,12 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                         onChange={(e) => setResendToCustomer(e.target.checked)}
                       />
                       <span>
-                        <strong>Gửi lại để khách xác nhận mức giá mới</strong> (Bỏ chọn nếu chỉ muốn{' '}
-                        <em>cập nhật giá chốt nội bộ</em> mà giữ nguyên quyết định duyệt hiện tại)
+                        <strong>
+                          {isManagerOrAbove
+                            ? 'Gửi lại để khách xác nhận mức giá mới'
+                            : 'Gửi quản lý duyệt lại để báo mức giá mới cho khách'}
+                        </strong>{' '}
+                        (Bỏ chọn nếu chỉ muốn <em>cập nhật giá chốt nội bộ</em> mà giữ nguyên quyết định duyệt hiện tại)
                       </span>
                     </label>
                   </div>
@@ -1557,10 +1582,18 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
               >
                 {isEditMode
                   ? resendToCustomer
-                    ? 'Lưu & Gửi khách duyệt lại'
+                    ? isManagerOrAbove
+                      ? 'Lưu & Gửi khách duyệt lại'
+                      : 'Lưu & Gửi quản lý duyệt lại'
+                    : editingQuotation?.status === 'DRAFT' && sendImmediately
+                    ? isManagerOrAbove
+                      ? 'Lưu & Gửi khách ngay'
+                      : 'Lưu & Gửi quản lý duyệt'
                     : 'Lưu điều chỉnh báo giá'
                   : sendImmediately
-                  ? 'Tạo & Gửi báo giá'
+                  ? isManagerOrAbove
+                    ? 'Tạo & Gửi báo giá'
+                    : 'Tạo & Gửi quản lý duyệt'
                   : 'Lưu nháp'}
               </button>
             </div>

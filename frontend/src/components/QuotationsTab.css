@@ -2,8 +2,8 @@
 
 .quotations-summary-bar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
   background: var(--color-card);
   border: var(--border-style);
   border-radius: var(--radius-lg);

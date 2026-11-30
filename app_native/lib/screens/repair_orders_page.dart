@@ -1,5 +1,6 @@
 import '../widgets/permission_gate.dart';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/customer.dart';
 import '../models/repair_device.dart';
 import '../models/repair_order.dart';
+import '../models/repair_workflow_step.dart';
 import '../models/user.dart';
 import '../models/app_permission.dart';
 import '../theme/app_colors.dart';
@@ -620,12 +622,16 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
                                 RepairOrderStatus.completed,
                               ),
                               _buildFilterChip(
-                                'Đã giao',
+                                'Có thể hoàn thành',
                                 RepairOrderStatus.delivered,
                               ),
                               _buildFilterChip(
-                                'Đã trả',
+                                'Đã hủy',
                                 RepairOrderStatus.cancelled,
+                              ),
+                              _buildFilterChip(
+                                'Đã trả hàng',
+                                RepairOrderStatus.returned,
                               ),
                             ].map(
                               (child) => Padding(
@@ -1107,7 +1113,12 @@ class _OrderCard extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       _buildWarrantyBadge(),
-                      StatusBadge(status: order.status, size: 'sm'),
+                      StatusBadge(
+                        status: order.status,
+                        size: 'sm',
+                        labelOverride: order.workflowStepName,
+                        hexColor: order.workflowStepColor,
+                      ),
                     ],
                   ),
                 ),
@@ -1692,7 +1703,11 @@ class _OrderDetailSheet extends StatelessWidget {
                             ],
                           ),
                         ),
-                        StatusBadge(status: order.status),
+                        StatusBadge(
+                          status: order.status,
+                          labelOverride: order.workflowStepName,
+                          hexColor: order.workflowStepColor,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -2272,8 +2287,9 @@ const _orderStatuses = [
   MapEntry('CHECKED', 'Đã kiểm tra'),
   MapEntry('IN_PROGRESS', 'Đang sửa'),
   MapEntry('COMPLETED', 'Hoàn thành'),
-  MapEntry('DELIVERED', 'Đã giao'),
-  MapEntry('CANCELLED', 'Đã trả'),
+  MapEntry('DELIVERED', 'Có thể hoàn thành'),
+  MapEntry('CANCELLED', 'Đã hủy'),
+  MapEntry('RETURNED', 'Đã trả hàng'),
 ];
 
 String _orderStatusCode(RepairOrderStatus status) => switch (status) {
@@ -2285,7 +2301,15 @@ String _orderStatusCode(RepairOrderStatus status) => switch (status) {
   RepairOrderStatus.completed => 'COMPLETED',
   RepairOrderStatus.delivered => 'DELIVERED',
   RepairOrderStatus.cancelled => 'CANCELLED',
+  RepairOrderStatus.returned => 'RETURNED',
 };
+
+class _PendingStatusPhoto {
+  final Uint8List bytes;
+  final String filename;
+
+  const _PendingStatusPhoto({required this.bytes, required this.filename});
+}
 
 class _OrderStatusSheet extends StatefulWidget {
   final RepairOrder order;
@@ -2298,7 +2322,11 @@ class _OrderStatusSheet extends StatefulWidget {
 
 class _OrderStatusSheetState extends State<_OrderStatusSheet> {
   final _noteController = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
   late String _status;
+  String? _selectedStepId;
+  List<RepairWorkflowStep> _steps = const [];
+  final List<_PendingStatusPhoto> _pendingPhotos = [];
   bool _saving = false;
   String? _error;
 
@@ -2306,6 +2334,44 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
   void initState() {
     super.initState();
     _status = _orderStatusCode(widget.order.status);
+    final provider = context.read<BackendDataProvider>();
+    _steps = List<RepairWorkflowStep>.from(provider.repairWorkflowSteps);
+    _syncInitialSelectedStep(_steps);
+    _refreshWorkflowSteps();
+  }
+
+  void _syncInitialSelectedStep(List<RepairWorkflowStep> steps) {
+    if (steps.isEmpty) return;
+    if (widget.order.workflowStepId != null) {
+      final byId = steps.where((s) => s.id == widget.order.workflowStepId);
+      if (byId.isNotEmpty) {
+        _selectedStepId = byId.first.id;
+        _status = byId.first.mappedStatus;
+        return;
+      }
+    }
+    final normalized = _status == 'WAITING_FOR_CHECK'
+        ? 'PENDING'
+        : (_status == 'CHECKED' ? 'CHECKING' : _status);
+    final byMapped = steps.where((s) => s.mappedStatus == normalized);
+    if (byMapped.isNotEmpty) {
+      _selectedStepId = byMapped.first.id;
+      _status = byMapped.first.mappedStatus;
+    }
+  }
+
+  Future<void> _refreshWorkflowSteps() async {
+    final loaded = await context
+        .read<BackendDataProvider>()
+        .loadRepairWorkflowSteps(notify: false);
+    if (!mounted || loaded.isEmpty) return;
+    setState(() {
+      _steps = List<RepairWorkflowStep>.from(loaded);
+      if (_selectedStepId == null ||
+          !_steps.any((s) => s.id == _selectedStepId)) {
+        _syncInitialSelectedStep(_steps);
+      }
+    });
   }
 
   @override
@@ -2314,17 +2380,69 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
     super.dispose();
   }
 
+  Future<void> _pickPhoto(ImageSource source) async {
+    if (_saving) return;
+    try {
+      if (source == ImageSource.gallery) {
+        final files = await _picker.pickMultiImage(imageQuality: 85);
+        if (files.isEmpty || !mounted) return;
+        for (final file in files) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isEmpty) continue;
+          _pendingPhotos.add(
+            _PendingStatusPhoto(bytes: bytes, filename: file.name),
+          );
+        }
+        if (mounted) setState(() {});
+      } else {
+        final file = await _picker.pickImage(
+          source: ImageSource.camera,
+          imageQuality: 85,
+        );
+        if (file == null || !mounted) return;
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty || !mounted) return;
+        setState(() {
+          _pendingPhotos.add(
+            _PendingStatusPhoto(bytes: bytes, filename: file.name),
+          );
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Không thể chọn ảnh: $e');
+    }
+  }
+
   Future<void> _save() async {
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
+      final provider = context.read<BackendDataProvider>();
+      final chosenStep = _steps.where((s) => s.id == _selectedStepId).isNotEmpty
+          ? _steps.firstWhere((s) => s.id == _selectedStepId)
+          : null;
+
+      final List<String> uploadedIds = [];
+      for (final photo in _pendingPhotos) {
+        final mediaId = await provider.uploadRepairStatusMedia(
+          widget.order.id,
+          bytes: photo.bytes,
+          filename: photo.filename,
+          caption: chosenStep?.name,
+        );
+        uploadedIds.add(mediaId);
+      }
+
       final note = _noteController.text.trim();
-      await context.read<BackendDataProvider>().updateRepairOrderStatus(
+      await provider.updateRepairOrderStatus(
         widget.order.id,
-        status: _status,
+        status: chosenStep?.mappedStatus ?? _status,
+        workflowStepId: chosenStep?.id,
         note: note.isEmpty ? null : note,
+        mediaIds: uploadedIds,
       );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
@@ -2340,6 +2458,35 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final auth = context.watch<AuthProvider>();
+
+    final mainSteps = _steps
+        .where(
+          (s) =>
+              !s.isTerminal &&
+              s.active &&
+              auth.can(AppPermission.updateRepairOrderStatus),
+        )
+        .toList();
+    final terminalSteps = _steps
+        .where(
+          (s) =>
+              s.isTerminal &&
+              s.active &&
+              auth.can(
+                s.mappedStatus == 'CANCELLED'
+                    ? AppPermission.cancelRepairOrders
+                    : AppPermission.updateRepairOrderStatus,
+              ),
+        )
+        .toList();
+
+    final hasChanges =
+        _selectedStepId != widget.order.workflowStepId ||
+        _status != _orderStatusCode(widget.order.status) ||
+        _pendingPhotos.isNotEmpty ||
+        _noteController.text.trim().isNotEmpty;
+
     return PopScope(
       canPop: !_saving,
       child: Padding(
@@ -2348,7 +2495,7 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
           key: const ValueKey('order-status-update-sheet'),
           constraints: BoxConstraints(
             maxHeight:
-                (MediaQuery.sizeOf(context).height - keyboardInset) * 0.9,
+                (MediaQuery.sizeOf(context).height - keyboardInset) * 0.92,
           ),
           decoration: BoxDecoration(
             color: isDark ? AppColors.surfaceDark : Colors.white,
@@ -2362,7 +2509,7 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ModalTopBar(
-                    title: 'Cập nhật trạng thái',
+                    title: 'Cập nhật trạng thái theo quy trình',
                     onClose: _saving ? () {} : () => Navigator.pop(context),
                   ),
                   Flexible(
@@ -2372,93 +2519,300 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Đơn hàng: ${widget.order.orderNumber}'),
-                          const SizedBox(height: 16),
-                          LayoutBuilder(
-                            builder: (context, constraints) => Wrap(
+                          Text(
+                            'Đơn hàng: ${widget.order.orderNumber}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 14),
+                          if (mainSteps.isNotEmpty) ...[
+                            Text(
+                              'QUY TRÌNH SỬA CHỮA',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            for (int idx = 0; idx < mainSteps.length; idx++)
+                              Builder(
+                                builder: (context) {
+                                  final step = mainSteps[idx];
+                                  final isSelected =
+                                      _selectedStepId == step.id;
+                                  final stepColor = step.colorValue;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: InkWell(
+                                      key: ValueKey(
+                                        'update-status-${step.mappedStatus}',
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: _saving
+                                          ? null
+                                          : () => setState(() {
+                                              _selectedStepId = step.id;
+                                              _status = step.mappedStatus;
+                                            }),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? stepColor.withValues(
+                                                  alpha: 0.14,
+                                                )
+                                              : (isDark
+                                                    ? const Color(0xFF1E293B)
+                                                    : const Color(0xFFF8FAFC)),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: isSelected
+                                                ? stepColor
+                                                : (isDark
+                                                      ? AppColors.borderDark
+                                                      : AppColors.borderLight),
+                                            width: isSelected ? 2 : 1,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 13,
+                                              backgroundColor: stepColor,
+                                              child: Text(
+                                                '${idx + 1}',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    step.name,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontSize: 14,
+                                                      color: isSelected
+                                                          ? stepColor
+                                                          : null,
+                                                    ),
+                                                  ),
+                                                  if (step.description !=
+                                                          null &&
+                                                      step.description!
+                                                          .trim()
+                                                          .isNotEmpty)
+                                                    Text(
+                                                      step.description!.trim(),
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        color: isDark
+                                                            ? AppColors
+                                                                  .textSecondaryDark
+                                                            : AppColors
+                                                                  .textSecondaryLight,
+                                                      ),
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (isSelected)
+                                              Icon(
+                                                Icons.check_circle_rounded,
+                                                color: stepColor,
+                                                size: 20,
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                          if (terminalSteps.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'TRẠNG THÁI KẾT THÚC / NGOẠI LỆ',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                for (final entry in _orderStatuses.where(
-                                  (entry) => context.watch<AuthProvider>().can(
-                                    entry.key == 'CANCELLED'
-                                        ? AppPermission.cancelRepairOrders
-                                        : AppPermission.updateRepairOrderStatus,
-                                  ),
-                                ))
-                                  SizedBox(
-                                    width: (constraints.maxWidth - 8) / 2,
-                                    child: Builder(
-                                      builder: (context) {
-                                        final visual = _statusVisualForCode(
-                                          entry.key,
-                                          isDark: isDark,
-                                        );
-                                        return ChoiceChip(
-                                          key: ValueKey(
-                                            'update-status-${entry.key}',
+                                for (final step in terminalSteps)
+                                  ChoiceChip(
+                                    key: ValueKey(
+                                      'update-status-${step.mappedStatus}',
+                                    ),
+                                    selected: _selectedStepId == step.id,
+                                    onSelected: _saving
+                                        ? null
+                                        : (_) => setState(() {
+                                            _selectedStepId = step.id;
+                                            _status = step.mappedStatus;
+                                          }),
+                                    showCheckmark: false,
+                                    selectedColor: step.colorValue.withValues(
+                                      alpha: 0.18,
+                                    ),
+                                    side: BorderSide(
+                                      color: _selectedStepId == step.id
+                                          ? step.colorValue
+                                          : step.colorValue.withValues(
+                                              alpha: 0.4,
+                                            ),
+                                      width: _selectedStepId == step.id ? 2 : 1,
+                                    ),
+                                    label: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: step.colorValue,
+                                            shape: BoxShape.circle,
                                           ),
-                                          selected: _status == entry.key,
-                                          onSelected: _saving
-                                              ? null
-                                              : (_) => setState(
-                                                  () => _status = entry.key,
-                                                ),
-                                          showCheckmark: false,
-                                          avatar: Icon(
-                                            visual.icon,
-                                            color: visual.color,
-                                            size: 20,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          step.name,
+                                          style: TextStyle(
+                                            color: step.colorValue,
+                                            fontWeight: FontWeight.w700,
                                           ),
-                                          backgroundColor: visual.bgColor,
-                                          selectedColor: visual.color
-                                              .withValues(alpha: 0.2),
-                                          side: BorderSide(
-                                            color: _status == entry.key
-                                                ? visual.color
-                                                : visual.borderColor,
-                                            width: _status == entry.key ? 2 : 1,
-                                          ),
-                                          label: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Container(
-                                                width: 6,
-                                                height: 6,
-                                                decoration: BoxDecoration(
-                                                  color: visual.color,
-                                                  shape: BoxShape.circle,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Flexible(
-                                                child: Text(
-                                                  visual.label,
-                                                  style: TextStyle(
-                                                    color: visual.color,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
+                                        ),
+                                      ],
                                     ),
                                   ),
                               ],
                             ),
-                          ),
+                          ],
                           const SizedBox(height: 16),
                           TextField(
                             controller: _noteController,
                             enabled: !_saving,
                             maxLines: 2,
+                            onChanged: (_) => setState(() {}),
                             decoration: const InputDecoration(
-                              labelText: 'Ghi chú (không bắt buộc)',
+                              labelText: 'Ghi chú cập nhật (khách có thể xem)',
                               border: OutlineInputBorder(),
                             ),
                           ),
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Ảnh trạng thái (${_pendingPhotos.length})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _pickPhoto(ImageSource.camera),
+                                    icon: const Icon(
+                                      Icons.camera_alt_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Chụp ảnh'),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _pickPhoto(ImageSource.gallery),
+                                    icon: const Icon(
+                                      Icons.photo_library_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Thư viện'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          if (_pendingPhotos.isNotEmpty)
+                            SizedBox(
+                              height: 86,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _pendingPhotos.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, idx) {
+                                  final photo = _pendingPhotos[idx];
+                                  return Stack(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.memory(
+                                          photo.bytes,
+                                          width: 82,
+                                          height: 82,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                      Positioned(
+                                        top: 2,
+                                        right: 2,
+                                        child: InkWell(
+                                          onTap: _saving
+                                              ? null
+                                              : () => setState(
+                                                  () => _pendingPhotos
+                                                      .removeAt(idx),
+                                                ),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(3),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.black54,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.close,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
                           if (_error != null) ...[
                             const SizedBox(height: 12),
                             Text(
@@ -2485,12 +2839,7 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: ElevatedButton(
-                            onPressed:
-                                _saving ||
-                                    _status ==
-                                        _orderStatusCode(widget.order.status)
-                                ? null
-                                : _save,
+                            onPressed: _saving || !hasChanges ? null : _save,
                             child: _saving
                                 ? const SizedBox(
                                     width: 20,
@@ -3858,26 +4207,38 @@ _OrderStatusVisual _statusVisualForCode(String code, {bool isDark = false}) {
     case 'DELIVERED':
       return _OrderStatusVisual(
         code: code,
-        label: 'Đã giao',
-        subtitle: 'Đã bàn giao thiết bị cho khách hàng',
+        label: 'Có thể hoàn thành',
+        subtitle: 'Thiết bị sẵn sàng hoàn tất và bàn giao cho khách hàng',
         icon: Icons.local_shipping_outlined,
-        color: const Color(0xFF2563EB),
+        color: const Color(0xFF0D9488),
         bgColor: isDark
-            ? const Color(0xFF2563EB).withValues(alpha: 0.16)
-            : const Color(0xFFDBEAFE),
-        borderColor: const Color(0xFF93C5FD),
+            ? const Color(0xFF0D9488).withValues(alpha: 0.16)
+            : const Color(0xFFCCFBF1),
+        borderColor: const Color(0xFF5EEAD4),
       );
     case 'CANCELLED':
       return _OrderStatusVisual(
         code: code,
-        label: 'Đã trả',
-        subtitle: 'Hoàn trả thiết bị cho khách hàng',
-        icon: Icons.assignment_return_outlined,
+        label: 'Đã hủy',
+        subtitle: 'Đơn sửa chữa đã hủy xử lý',
+        icon: Icons.cancel_outlined,
         color: const Color(0xFFDC2626),
         bgColor: isDark
             ? const Color(0xFFDC2626).withValues(alpha: 0.16)
             : const Color(0xFFFEE2E2),
         borderColor: const Color(0xFFFCA5A5),
+      );
+    case 'RETURNED':
+      return _OrderStatusVisual(
+        code: code,
+        label: 'Đã trả hàng',
+        subtitle: 'Đã hoàn trả thiết bị cho khách hàng',
+        icon: Icons.assignment_return_outlined,
+        color: const Color(0xFFDB2777),
+        bgColor: isDark
+            ? const Color(0xFFDB2777).withValues(alpha: 0.16)
+            : const Color(0xFFFCE7F3),
+        borderColor: const Color(0xFFF9A8D4),
       );
     default:
       return _OrderStatusVisual(

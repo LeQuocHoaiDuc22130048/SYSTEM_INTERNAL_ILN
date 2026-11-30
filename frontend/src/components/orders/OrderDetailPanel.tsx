@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { isOrderAwaitingCustomerConfirmation, type RepairOrder, type TimelineEvent } from '../../types/orders';
+import type { RepairWorkflowStep } from '../../types/workflow';
 import type { UserInfo } from '../../mockData';
 import type { Customer } from '../../types/customer';
 import { hasPermission } from '../../utils/permissions';
@@ -28,9 +29,11 @@ interface OrderDetailPanelProps {
   currentUser?: UserInfo | null;
   openEditModal: (order: RepairOrder) => void;
   handleDeleteOrder: () => void;
-  getStatusMeta: (status: string) => { label: string; color: string };
+  getStatusMeta: (statusOrOrder: string | RepairOrder) => { label: string; color: string; hexColor?: string };
   setNewStatus: (status: string) => void;
   setIsStatusModalOpen: (val: boolean) => void;
+  onOpenStatusModal?: () => void;
+  workflowSteps?: RepairWorkflowStep[];
   openAssignModal: () => void;
   handleUploadMedia: (e: React.ChangeEvent<HTMLInputElement>) => void;
   uploadingMedia: boolean;
@@ -52,6 +55,8 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   getStatusMeta,
   setNewStatus,
   setIsStatusModalOpen,
+  onOpenStatusModal,
+  workflowSteps = [],
   openAssignModal,
   handleUploadMedia,
   uploadingMedia,
@@ -65,8 +70,33 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   showToast,
 }) => {
   const canAction = usePermissionCheck();
-  const statusMeta = getStatusMeta(selectedOrder.status);
+  const statusMeta = getStatusMeta(selectedOrder);
   const canManageCustomers = hasPermission(currentUser ?? null, 'CUSTOMER_MANAGE');
+
+  const mainSteps = React.useMemo(
+    () => workflowSteps.filter((s) => s.stepType !== 'TERMINAL'),
+    [workflowSteps]
+  );
+
+  const isTerminalOrder =
+    selectedOrder.workflowStepType === 'TERMINAL' ||
+    selectedOrder.status === 'CANCELLED' ||
+    selectedOrder.status === 'RETURNED';
+
+  const currentMainStepIndex = React.useMemo(() => {
+    if (isTerminalOrder || mainSteps.length === 0) return -1;
+    if (selectedOrder.workflowStepId) {
+      const idxById = mainSteps.findIndex((s) => s.id === selectedOrder.workflowStepId);
+      if (idxById >= 0) return idxById;
+    }
+    const normalized =
+      selectedOrder.status === 'WAITING_FOR_CHECK'
+        ? 'PENDING'
+        : selectedOrder.status === 'CHECKED'
+          ? 'CHECKING'
+          : selectedOrder.status;
+    return mainSteps.findIndex((s) => s.mappedStatus === normalized);
+  }, [isTerminalOrder, mainSteps, selectedOrder.workflowStepId, selectedOrder.status]);
 
   // Customer linking modal state
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
@@ -163,20 +193,87 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
         </div>
 
         <div className="status-timeline-bar">
-          <span className={`status-badge lg ${statusMeta.color}`}>
+          <span
+            className={`status-badge lg ${statusMeta.color}`}
+            style={
+              statusMeta.hexColor
+                ? {
+                    backgroundColor: `${statusMeta.hexColor}1a`,
+                    color: statusMeta.hexColor,
+                    border: `1px solid ${statusMeta.hexColor}44`,
+                  }
+                : undefined
+            }
+          >
             {statusMeta.label}
           </span>
-          {canAction('REPAIR_STATUS_UPDATE') && (<button
+          {(canAction('REPAIR_STATUS_UPDATE') || canAction('REPAIR_CANCEL')) && (<button
             className="btn-update-status"
-
             onClick={() => {
-              setNewStatus(selectedOrder.status);
-              setIsStatusModalOpen(true);
+              if (onOpenStatusModal) {
+                onOpenStatusModal();
+              } else {
+                setNewStatus(selectedOrder.status);
+                setIsStatusModalOpen(true);
+              }
             }}
           >
             Cập nhật trạng thái
           </button>) }
         </div>
+
+        {/* Mini Workflow Progress Stepper */}
+        {mainSteps.length > 0 && (
+          <div className="order-detail-workflow-strip">
+            {isTerminalOrder ? (
+              <div
+                className="order-detail-terminal-pill"
+                style={{
+                  borderColor: `${statusMeta.hexColor || '#EF4444'}55`,
+                  backgroundColor: `${statusMeta.hexColor || '#EF4444'}14`,
+                  color: statusMeta.hexColor || '#B91C1C',
+                }}
+              >
+                <AlertTriangle size={14} />
+                <span>Trạng thái kết thúc: <strong>{statusMeta.label}</strong></span>
+              </div>
+            ) : (
+              <div className="order-detail-stepper">
+                {mainSteps.map((step, idx) => {
+                  const isDone = currentMainStepIndex > idx;
+                  const isCurr = currentMainStepIndex === idx;
+                  return (
+                    <div
+                      key={step.id}
+                      className={`od-step-item ${isDone ? 'done' : ''} ${isCurr ? 'current' : ''}`}
+                      title={step.description || step.name}
+                    >
+                      <div className="od-step-track">
+                        {idx > 0 && <span className={`od-step-line ${isDone || isCurr ? 'active' : ''}`} />}
+                        <span
+                          className="od-step-dot"
+                          style={
+                            isCurr
+                              ? { backgroundColor: step.color || '#2563EB', borderColor: step.color || '#2563EB' }
+                              : isDone
+                                ? { backgroundColor: '#10B981', borderColor: '#10B981' }
+                                : undefined
+                          }
+                        >
+                          {isDone ? '✓' : idx + 1}
+                        </span>
+                        {idx < mainSteps.length - 1 && (
+                          <span className={`od-step-line ${isDone ? 'active' : ''}`} />
+                        )}
+                      </div>
+                      <span className="od-step-label">{step.name}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {isOrderAwaitingCustomerConfirmation(selectedOrder) && (
@@ -396,6 +493,9 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
           canAction('REPAIR_CUSTOMER_PUBLISH') ||
           canAction('REPAIR_UPDATE')
         }
+        isManagerOrAbove={
+          ['SUPER_ADMIN', 'ADMIN', 'MANAGER'].includes((currentUser?.role || '').toUpperCase())
+        }
         onRefreshOrder={onRefreshOrder}
         showToast={showToast}
       />
@@ -418,9 +518,15 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
           ) : timeline.length > 0 ? (
             <div className="timeline-events-list">
               {timeline.map((event, idx) => {
-                const actionLabel = event.action || event.status || 'Cập nhật';
-                const statusMeta = event.status ? getStatusMeta(event.status) : { label: actionLabel, color: 'status-default' };
-                const badgeText = event.action || statusMeta.label || 'Cập nhật';
+                const matchedStep = event.workflowStepId
+                  ? workflowSteps.find((s) => s.id === event.workflowStepId)
+                  : undefined;
+                const actionLabel = event.workflowStepName || event.action || event.status || 'Cập nhật';
+                const evtStatusMeta = event.statusCode || event.status
+                  ? getStatusMeta(event.statusCode || event.status || '')
+                  : { label: actionLabel, color: 'status-default', hexColor: undefined };
+                const badgeText = event.workflowStepName || event.action || evtStatusMeta.label || 'Cập nhật';
+                const badgeHex = matchedStep?.color || evtStatusMeta.hexColor;
                 const performer = event.changedByName || event.performedBy?.fullName || 'Hệ thống';
 
                 const rawDate = event.changedAt || event.createdAt;
@@ -434,10 +540,24 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
 
                 return (
                   <div key={event.id || idx} className="timeline-event-item">
-                    <div className="event-marker" />
+                    <div
+                      className="event-marker"
+                      style={badgeHex ? { backgroundColor: badgeHex } : undefined}
+                    />
                     <div className="event-content">
                       <div className="event-header-row">
-                        <span className={`status-badge sm ${statusMeta.color || 'status-default'}`}>
+                        <span
+                          className={`status-badge sm ${evtStatusMeta.color || 'status-default'}`}
+                          style={
+                            badgeHex
+                              ? {
+                                  backgroundColor: `${badgeHex}1a`,
+                                  color: badgeHex,
+                                  border: `1px solid ${badgeHex}44`,
+                                }
+                              : undefined
+                          }
+                        >
                           {badgeText}
                         </span>
                         <span className="event-time">
@@ -446,6 +566,30 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                       </div>
                       <div className="event-author">Thực hiện bởi: <strong>{performer}</strong></div>
                       {event.note && <div className="event-note">{event.note}</div>}
+                      {event.media && event.media.length > 0 && (
+                        <div className="timeline-media-thumbs">
+                          {event.media.map((m) => {
+                            const orderIdx = selectedOrder.images.findIndex((img) => img.id === m.id);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="timeline-media-thumb-btn"
+                                title={m.caption || 'Xem ảnh trạng thái'}
+                                onClick={() => {
+                                  if (orderIdx >= 0) {
+                                    handleOpenMediaPreview(orderIdx);
+                                  } else {
+                                    window.open(m.imageUrl, '_blank', 'noopener,noreferrer');
+                                  }
+                                }}
+                              >
+                                <img src={m.imageUrl} alt={m.caption || badgeText} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -457,7 +601,10 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
         </div>
       </div>) }
 
-      {handleCancelOrder && selectedOrder.status !== 'CANCELLED' && selectedOrder.status !== 'DELIVERED' && (
+      {handleCancelOrder &&
+        selectedOrder.status !== 'CANCELLED' &&
+        selectedOrder.status !== 'DELIVERED' &&
+        selectedOrder.status !== 'RETURNED' && (
         <div className="cancel-order-footer">
           {canAction('REPAIR_CANCEL') && (<button  className="btn-cancel-order" onClick={handleCancelOrder}>
             <AlertTriangle size={14} />

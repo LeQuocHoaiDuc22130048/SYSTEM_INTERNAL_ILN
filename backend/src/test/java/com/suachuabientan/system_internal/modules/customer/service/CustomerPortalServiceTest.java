@@ -378,5 +378,95 @@ class CustomerPortalServiceTest {
         verify(userRepository).save(user);
         verify(customerAccountRepository).save(account);
     }
+
+    @Test
+    void getMyOrderDetailIncludesWorkflowStepsAndStatusPhotosOnUpdates() {
+        UUID stepId = UUID.randomUUID();
+        UUID timelineId = UUID.randomUUID();
+        UUID photoId = UUID.randomUUID();
+
+        var workflowService = mock(com.suachuabientan.system_internal.modules.repair.service.RepairWorkflowService.class);
+        var timelineRepo = mock(com.suachuabientan.system_internal.modules.repair.repository.RepairTimelineRepository.class);
+        service = new CustomerPortalService(
+                customerAccountRepository,
+                customerRepository,
+                repairOrderRepository,
+                repairDeviceRepository,
+                repairCustomerUpdateRepository,
+                repairCustomerMediaRepository,
+                repairImageRepository,
+                timelineRepo,
+                authService,
+                userRepository,
+                repairMediaStorageService
+        );
+        service.setRepairWorkflowService(workflowService);
+
+        CustomerAccount account = CustomerAccount.builder()
+                .userId(userId).customerId(customerId).active(true).build();
+        order.setWorkflowStepId(stepId);
+
+        var stepEntity = com.suachuabientan.system_internal.modules.repair.entity.RepairWorkflowStep.builder()
+                .stepKey("IN_PROGRESS")
+                .name("Đang sửa")
+                .stepType(com.suachuabientan.system_internal.modules.repair.enums.RepairWorkflowStepType.MAIN)
+                .mappedStatus(RepairStatus.IN_PROGRESS)
+                .displayOrder(3)
+                .color("#8B5CF6")
+                .active(true)
+                .build();
+        stepEntity.setId(stepId);
+
+        var stepDto = new com.suachuabientan.system_internal.modules.repair.dto.response.RepairWorkflowStepResponse(
+                stepId, "IN_PROGRESS", "Đang sửa", "Đang sửa thiết bị",
+                com.suachuabientan.system_internal.modules.repair.enums.RepairWorkflowStepType.MAIN,
+                RepairStatus.IN_PROGRESS, 3, "#8B5CF6", "wrench", true, true, 1L
+        );
+
+        var tl = com.suachuabientan.system_internal.modules.repair.entity.RepairTimeline.builder()
+                .id(timelineId)
+                .orderId(orderId)
+                .action("Đang sửa")
+                .note("Đã thay IGBT mới")
+                .workflowStepId(stepId)
+                .workflowStepKey("IN_PROGRESS")
+                .workflowStepName("Đang sửa")
+                .statusCode("IN_PROGRESS")
+                .createdAt(Instant.now())
+                .build();
+
+        var statusPhoto = RepairImage.builder()
+                .orderId(orderId)
+                .imageUrl("/api/v1/repair-media/step-photo.jpg")
+                .mediaType(com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.IMAGE)
+                .caption("Ảnh bo công suất sau thay")
+                .timelineId(timelineId)
+                .workflowStepId(stepId)
+                .uploadedAt(Instant.now())
+                .build();
+        statusPhoto.setId(photoId);
+
+        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId)).thenReturn(Optional.of(account));
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(orderId)).thenReturn(List.of());
+        when(repairCustomerUpdateRepository.findByOrderIdAndIsDeletedFalseOrderByPublishedAtDesc(orderId)).thenReturn(List.of());
+        when(repairCustomerMediaRepository.findByOrderIdAndIsDeletedFalseOrderByPublishedAtDesc(orderId)).thenReturn(List.of());
+        when(repairImageRepository.findByOrderIdAndIsDeletedFalseOrderByUploadedAtAsc(orderId)).thenReturn(List.of(statusPhoto));
+        when(repairImageRepository.findByOrderIdAndTimelineIdIsNotNullAndIsDeletedFalseOrderByUploadedAtAsc(orderId))
+                .thenReturn(List.of(statusPhoto));
+        when(timelineRepo.findByOrderIdOrderByCreatedAtDesc(orderId)).thenReturn(List.of(tl));
+        when(workflowService.listAllStepEntities()).thenReturn(List.of(stepEntity));
+        when(workflowService.resolveStep(stepId, RepairStatus.IN_PROGRESS)).thenReturn(stepEntity);
+        when(workflowService.listSteps(false)).thenReturn(List.of(stepDto));
+
+        CustomerOrderDetailResponse detail = service.getMyOrderDetail(userId, orderId);
+
+        assertEquals("Đang sửa", detail.workflowStepName());
+        assertEquals(1, detail.workflowSteps().size());
+        assertEquals(1, detail.updates().size());
+        assertEquals("Đang sửa", detail.updates().get(0).workflowStepName());
+        assertEquals(1, detail.updates().get(0).media().size());
+        assertEquals("/api/v1/repair-media/step-photo.jpg", detail.updates().get(0).media().get(0).fileUrl());
+    }
 }
 

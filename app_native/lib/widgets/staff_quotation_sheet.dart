@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../models/repair_order.dart';
@@ -86,12 +87,97 @@ class _StaffOrderQuotationCardState extends State<StaffOrderQuotationCard> {
     if (_actionLoading) return;
     setState(() => _actionLoading = true);
     try {
-      final api = context.read<AuthProvider>().api;
-      await api.post('/api/v1/repair-quotations/${quotation.id}/send');
+      final auth = context.read<AuthProvider>();
+      final res = await auth.api.post('/api/v1/repair-quotations/${quotation.id}/send');
+      final nextStatus = res is Map<String, dynamic> ? res['status']?.toString() : null;
       await _loadQuotations();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Đã gửi báo giá ${quotation.quoteCode} cho khách.')),
+          SnackBar(
+            content: Text(
+              nextStatus == 'PENDING_APPROVAL'
+                  ? 'Đã gửi báo giá ${quotation.quoteCode} tới quản lý duyệt.'
+                  : 'Đã gửi báo giá ${quotation.quoteCode} cho khách.',
+            ),
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _actionLoading = false);
+    }
+  }
+
+  Future<void> _reviewApproval(
+    RepairQuotationModel quotation,
+    bool approved,
+  ) async {
+    if (_actionLoading) return;
+    String? rejectReason;
+    if (!approved) {
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dlgCtx) => AlertDialog(
+          title: const Text('Yêu cầu chỉnh sửa báo giá'),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Lý do không duyệt',
+              hintText: 'Nhập nội dung cần nhân viên điều chỉnh...',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dlgCtx, false),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dlgCtx, true),
+              child: const Text('Xác nhận'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+      rejectReason = ctrl.text.trim();
+      if (rejectReason.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Vui lòng nhập lý do từ chối duyệt.')),
+        );
+        return;
+      }
+    }
+
+    setState(() => _actionLoading = true);
+    try {
+      final api = context.read<AuthProvider>().api;
+      await api.post(
+        '/api/v1/repair-quotations/${quotation.id}/review-approval',
+        body: {
+          'approved': approved,
+          if (rejectReason != null && rejectReason.isNotEmpty)
+            'rejectionReason': rejectReason,
+        },
+      );
+      await _loadQuotations();
+      widget.onOrderStatusChanged?.call();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              approved
+                  ? 'Đã duyệt và gửi báo giá ${quotation.quoteCode} tới khách hàng.'
+                  : 'Đã trả báo giá ${quotation.quoteCode} về nháp để nhân viên chỉnh sửa.',
+            ),
+          ),
         );
       }
     } on ApiException catch (e) {
@@ -303,8 +389,11 @@ class _StaffOrderQuotationCardState extends State<StaffOrderQuotationCard> {
   }
 
   Widget _buildQuotationDetails(RepairQuotationModel q) {
-    final api = context.read<AuthProvider>().api;
+    final auth = context.watch<AuthProvider>();
+    final api = auth.api;
+    final isManagerOrAbove = auth.isManagerOrAbove;
     final statusColor = switch (q.status) {
+      'PENDING_APPROVAL' => const Color(0xFF6D28D9),
       'APPROVED' => const Color(0xFF059669),
       'PARTIAL_APPROVED' => const Color(0xFF0284C7),
       'SENT' => const Color(0xFFD97706),
@@ -416,7 +505,85 @@ class _StaffOrderQuotationCardState extends State<StaffOrderQuotationCard> {
           );
         }),
 
-        if (q.status == 'DRAFT' || q.status == 'SENT') ...[
+        if (q.status == 'PENDING_APPROVAL') ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F3FF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFDDD6FE)),
+            ),
+            child: Text(
+              'Đang chờ Admin / Quản lý duyệt trước khi gửi khách hàng'
+              '${q.submittedByName != null && q.submittedByName!.isNotEmpty ? ' • Người lập: ${q.submittedByName}' : ''}.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF5B21B6),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+
+        if (q.status == 'DRAFT' &&
+            q.adminRejectionReason != null &&
+            q.adminRejectionReason!.isNotEmpty) ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Text(
+              'Quản lý yêu cầu sửa${q.approvedByName != null ? ' (${q.approvedByName})' : ''}: ${q.adminRejectionReason}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF991B1B),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+
+        if (q.status == 'PENDING_APPROVAL' && isManagerOrAbove) ...[
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed:
+                      _actionLoading ? null : () => _reviewApproval(q, true),
+                  icon: const Icon(LucideIcons.check, size: 14),
+                  label: const Text('Duyệt & Gửi khách'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFE11D48),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed:
+                    _actionLoading ? null : () => _reviewApproval(q, false),
+                child: const Text('Yêu cầu sửa'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
+
+        if (q.status == 'DRAFT' ||
+            q.status == 'PENDING_APPROVAL' ||
+            q.status == 'SENT') ...[
           const SizedBox(height: 6),
           Row(
             children: [
@@ -430,7 +597,9 @@ class _StaffOrderQuotationCardState extends State<StaffOrderQuotationCard> {
                     ),
                     onPressed: _actionLoading ? null : () => _sendQuotation(q),
                     icon: const Icon(LucideIcons.send, size: 14),
-                    label: const Text('Gửi khách hàng'),
+                    label: Text(
+                      isManagerOrAbove ? 'Gửi khách hàng' : 'Gửi quản lý duyệt',
+                    ),
                   ),
                 ),
               if (q.status == 'DRAFT') const SizedBox(width: 8),
@@ -551,10 +720,71 @@ class _StaffOrderQuotationCardState extends State<StaffOrderQuotationCard> {
   }
 }
 
+double _parseVndInput(String raw) {
+  final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.isEmpty) return 0;
+  return double.tryParse(digits) ?? 0;
+}
+
+String _formatNumberDots(num value) {
+  final rounded = value.round();
+  if (rounded <= 0) return '';
+  final digits = rounded.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    final posFromRight = digits.length - i;
+    buf.write(digits[i]);
+    if (posFromRight > 1 && posFromRight % 3 == 1) {
+      buf.write('.');
+    }
+  }
+  return buf.toString();
+}
+
+class _VndInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      return const TextEditingValue(text: '');
+    }
+    final parsed = int.tryParse(digits) ?? 0;
+    final formatted = _formatNumberDots(parsed);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
 class _DraftLineRow {
-  final TextEditingController descCtrl = TextEditingController();
-  final TextEditingController qtyCtrl = TextEditingController(text: '1');
-  final TextEditingController priceCtrl = TextEditingController(text: '0');
+  final TextEditingController descCtrl;
+  final TextEditingController qtyCtrl;
+  final TextEditingController priceCtrl;
+
+  _DraftLineRow({
+    String description = '',
+    int quantity = 1,
+    double unitPrice = 0,
+  })  : descCtrl = TextEditingController(text: description),
+        qtyCtrl = TextEditingController(text: quantity.toString()),
+        priceCtrl = TextEditingController(
+          text: unitPrice > 0 ? _formatNumberDots(unitPrice) : '',
+        );
+
+  int get quantity {
+    final parsed = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+    return parsed < 0 ? 0 : parsed;
+  }
+
+  double get unitPrice => _parseVndInput(priceCtrl.text);
+
+  double get lineTotal => quantity * unitPrice;
+
+  bool get isBlank => descCtrl.text.trim().isEmpty && unitPrice <= 0;
 
   void dispose() {
     descCtrl.dispose();
@@ -578,6 +808,9 @@ class _DraftDeviceForm {
     required this.deviceName,
   });
 
+  double get deviceTotal =>
+      lines.fold<double>(0, (sum, row) => sum + row.lineTotal);
+
   void dispose() {
     errorsCtrl.dispose();
     for (final l in lines) {
@@ -599,11 +832,53 @@ class StaffCreateQuotationSheet extends StatefulWidget {
 class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
   static const Color _navy = Color(0xFF143266);
 
+  static const List<RepairPricingCatalogItemModel> _fallbackCatalog = [
+    RepairPricingCatalogItemModel(
+      id: 'fb-igbt',
+      code: 'ERR-IGBT',
+      name: 'Thay công suất IGBT / Module công suất',
+      category: 'TECHNICAL_FAULT',
+      defaultPrice: 1800000,
+    ),
+    RepairPricingCatalogItemModel(
+      id: 'fb-relay',
+      code: 'ERR-RELAY',
+      name: 'Thay cụm Relay đóng ngắt AC',
+      category: 'TECHNICAL_FAULT',
+      defaultPrice: 950000,
+    ),
+    RepairPricingCatalogItemModel(
+      id: 'fb-cap',
+      code: 'ERR-CAP',
+      name: 'Thay tụ nguồn DC Bus / lọc nguồn',
+      category: 'PART',
+      defaultPrice: 800000,
+    ),
+    RepairPricingCatalogItemModel(
+      id: 'fb-board',
+      code: 'ERR-BOARD',
+      name: 'Sửa bo mạch điều khiển / nguồn phụ',
+      category: 'TECHNICAL_FAULT',
+      defaultPrice: 1200000,
+    ),
+    RepairPricingCatalogItemModel(
+      id: 'fb-labor',
+      code: 'LABOR-STD',
+      name: 'Công kỹ thuật vệ sinh & kiểm tra tải xưởng',
+      category: 'LABOR',
+      defaultPrice: 500000,
+    ),
+  ];
+
   bool _loadingOrders = true;
   bool _submitting = false;
   String? _error;
   List<PendingQuotationOrderModel> _mergeCandidates = [];
+  List<RepairPricingCatalogItemModel> _catalog = _fallbackCatalog;
   final Map<String, _DraftDeviceForm> _forms = {};
+
+  double get _grandTotal =>
+      _forms.values.fold<double>(0, (sum, f) => sum + f.deviceTotal);
 
   @override
   void initState() {
@@ -614,6 +889,7 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
       deviceName: widget.order.deviceName,
     );
     _loadPendingOrders();
+    _loadPricingCatalog();
   }
 
   @override
@@ -622,6 +898,271 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
       f.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _loadPricingCatalog() async {
+    try {
+      final api = context.read<AuthProvider>().api;
+      final res = await api.get('/api/v1/repair-pricing/catalog');
+      if (!mounted) return;
+      final items = res is List
+          ? res
+              .whereType<Map<String, dynamic>>()
+              .map(RepairPricingCatalogItemModel.fromJson)
+              .where((item) => item.isActive)
+              .toList()
+          : <RepairPricingCatalogItemModel>[];
+      if (items.isNotEmpty) {
+        setState(() => _catalog = items);
+      }
+    } catch (_) {
+      // Giữ danh mục mặc định nếu chưa tải được bảng giá
+    }
+  }
+
+  void _applyCatalogItemToForm(
+    _DraftDeviceForm form,
+    RepairPricingCatalogItemModel item,
+  ) {
+    setState(() {
+      if (form.lines.length == 1 && form.lines.first.isBlank) {
+        form.lines.first.descCtrl.text = item.name;
+        form.lines.first.qtyCtrl.text = '1';
+        form.lines.first.priceCtrl.text =
+            item.defaultPrice > 0 ? _formatNumberDots(item.defaultPrice) : '';
+      } else {
+        form.lines.add(
+          _DraftLineRow(
+            description: item.name,
+            quantity: 1,
+            unitPrice: item.defaultPrice,
+          ),
+        );
+      }
+
+      if (item.category == 'TECHNICAL_FAULT') {
+        final existing = form.errorsCtrl.text
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        if (!existing.any((e) => e.toLowerCase() == item.name.toLowerCase())) {
+          existing.add(item.name);
+          form.errorsCtrl.text = existing.join(', ');
+        }
+      }
+    });
+  }
+
+  Future<void> _openCatalogPicker(_DraftDeviceForm form) async {
+    final searchCtrl = TextEditingController();
+    String selectedCategory = 'ALL';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final kw = searchCtrl.text.trim().toLowerCase();
+            final filtered = _catalog.where((item) {
+              if (selectedCategory != 'ALL' &&
+                  item.category != selectedCategory) {
+                return false;
+              }
+              if (kw.isEmpty) return true;
+              return item.name.toLowerCase().contains(kw) ||
+                  item.code.toLowerCase().contains(kw) ||
+                  (item.description?.toLowerCase().contains(kw) ?? false);
+            }).toList();
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.82,
+              ),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                    child: Row(
+                      children: [
+                        const Icon(LucideIcons.listChecks,
+                            size: 19, color: _navy),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Chọn nhanh từ Bảng giá sửa chữa',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                              Text(
+                                'Áp dụng cho ${form.orderCode} • ${form.deviceName}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(sheetCtx),
+                          icon: const Icon(LucideIcons.x, size: 19),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: TextField(
+                      controller: searchCtrl,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(LucideIcons.search, size: 16),
+                        hintText: 'Tìm lỗi kỹ thuật, linh kiện, công sửa...',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        for (final cat in const [
+                          ('ALL', 'Tất cả'),
+                          ('TECHNICAL_FAULT', 'Lỗi kỹ thuật'),
+                          ('PART', 'Linh kiện'),
+                          ('LABOR', 'Công kỹ thuật'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(
+                                cat.$2,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: selectedCategory == cat.$1,
+                              onSelected: (_) =>
+                                  setModalState(() => selectedCategory = cat.$1),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 12),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Không tìm thấy hạng mục phù hợp.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, idx) {
+                              final item = filtered[idx];
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () {
+                                  _applyCatalogItemToForm(form, item);
+                                  Navigator.pop(sheetCtx);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF8FAFC),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              item.name,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF0F172A),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              '${item.categoryLabel}${item.powerTier != null && item.powerTier != 'ALL' ? ' • ${item.powerTier}' : ''}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Color(0xFF64748B),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            formatVnd(item.defaultPrice),
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: _navy,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          const Text(
+                                            '+ Chọn',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF2563EB),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    searchCtrl.dispose();
   }
 
   Future<void> _loadPendingOrders() async {
@@ -681,8 +1222,8 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
             .where((l) => l.descCtrl.text.trim().isNotEmpty)
             .map((l) => {
                   'description': l.descCtrl.text.trim(),
-                  'quantity': int.tryParse(l.qtyCtrl.text.trim()) ?? 1,
-                  'unitPrice': double.tryParse(l.priceCtrl.text.trim()) ?? 0,
+                  'quantity': l.quantity > 0 ? l.quantity : 1,
+                  'unitPrice': l.unitPrice,
                 })
             .toList();
         if (lineItems.isEmpty) {
@@ -760,6 +1301,7 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
   @override
   Widget build(BuildContext context) {
     final screenH = MediaQuery.of(context).size.height;
+    final isManagerOrAbove = context.watch<AuthProvider>().isManagerOrAbove;
     return Container(
       constraints: BoxConstraints(maxHeight: screenH * 0.92),
       decoration: const BoxDecoration(
@@ -816,6 +1358,27 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
                     ),
                   ],
 
+                  if (!isManagerOrAbove) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F3FF),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFDDD6FE)),
+                      ),
+                      child: const Text(
+                        'Báo giá do nhân viên lập sẽ được gửi tới Admin / Quản lý duyệt trước khi gửi chính thức cho khách hàng.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF5B21B6),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+
                   if (!_loadingOrders && _mergeCandidates.isNotEmpty) ...[
                     const Text(
                       'GHÉP ĐƠN KHÁC CỦA CÙNG KHÁCH HÀNG (NẾU CÓ):',
@@ -856,33 +1419,67 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-            color: Colors.white,
-            child: Row(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _submitting
-                        ? null
-                        : () => _submit(sendImmediately: false),
-                    child: const Text('Lưu nháp'),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Tổng cộng (${_forms.length} thiết bị):',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF475569),
+                      ),
+                    ),
+                    Text(
+                      formatVnd(_grandTotal),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: _navy,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _navy,
-                      foregroundColor: Colors.white,
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => _submit(sendImmediately: false),
+                        child: const Text('Lưu nháp'),
+                      ),
                     ),
-                    onPressed: _submitting
-                        ? null
-                        : () => _submit(sendImmediately: true),
-                    icon: const Icon(LucideIcons.send, size: 15),
-                    label: Text(
-                      _submitting ? 'Đang gửi...' : 'Tạo & Gửi khách ngay',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _navy,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _submitting
+                            ? null
+                            : () => _submit(sendImmediately: true),
+                        icon: const Icon(LucideIcons.send, size: 15),
+                        label: Text(
+                          _submitting
+                              ? 'Đang gửi...'
+                              : isManagerOrAbove
+                                  ? 'Tạo & Gửi khách ngay'
+                                  : 'Tạo & Gửi QL duyệt',
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),
@@ -893,6 +1490,7 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
   }
 
   Widget _buildDeviceFormCard(_DraftDeviceForm form) {
+    final quickItems = _catalog.take(5).toList();
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(12),
@@ -904,90 +1502,234 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${form.orderCode} • ${form.deviceName}',
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: _navy,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${form.orderCode} • ${form.deviceName}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: _navy,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  formatVnd(form.deviceTotal),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: _navy,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           TextField(
             controller: form.errorsCtrl,
             decoration: const InputDecoration(
               labelText: 'Lỗi chẩn đoán (cách nhau bởi dấu phẩy)',
-              hintText: 'Hỏng IGBT, Cháy relay đóng ngắt',
+              hintText: 'VD: Hỏng IGBT, Cháy relay đóng ngắt',
               isDense: true,
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'Hạng mục chi phí:',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Hạng mục chi phí sửa chữa:',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF2563EB),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => _openCatalogPicker(form),
+                icon: const Icon(LucideIcons.listChecks, size: 15),
+                label: const Text(
+                  'Chọn từ bảng giá',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+          if (quickItems.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: quickItems.map((item) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: const Color(0xFFF1F5F9),
+                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      label: Text(
+                        '+ ${item.name} (${formatVnd(item.defaultPrice)})',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      onPressed: () => _applyCatalogItemToForm(form, item),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
           ...List.generate(form.lines.length, (idx) {
             final row = form.lines[idx];
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    flex: 5,
-                    child: TextField(
-                      controller: row.descCtrl,
-                      decoration: const InputDecoration(
-                        hintText: 'Tên hạng mục',
-                        isDense: true,
-                        border: OutlineInputBorder(),
+                  Row(
+                    children: [
+                      Text(
+                        'Hạng mục #${idx + 1}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF475569),
+                        ),
                       ),
+                      const Spacer(),
+                      Text(
+                        'Thành tiền: ${formatVnd(row.lineTotal)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: row.lineTotal > 0
+                              ? _navy
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                      if (form.lines.length > 1) ...[
+                        const SizedBox(width: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() {
+                            final removed = form.lines.removeAt(idx);
+                            removed.dispose();
+                          }),
+                          child: const Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(
+                              LucideIcons.trash2,
+                              size: 15,
+                              color: Color(0xFFE11D48),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: row.descCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Tên hạng mục / linh kiện / công sửa',
+                      hintText: 'VD: Thay Module IGBT, Công kiểm tra tải...',
+                      filled: true,
+                      fillColor: Colors.white,
+                      isDense: true,
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: row.qtyCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        hintText: 'SL',
-                        isDense: true,
-                        border: OutlineInputBorder(),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: row.qtyCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Số lượng (SL)',
+                            hintText: '1',
+                            filled: true,
+                            fillColor: Colors.white,
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 4,
-                    child: TextField(
-                      controller: row.priceCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        hintText: 'Đơn giá',
-                        isDense: true,
-                        border: OutlineInputBorder(),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 6,
+                        child: TextField(
+                          controller: row.priceCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [_VndInputFormatter()],
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Đơn giá (VNĐ)',
+                            hintText: 'VD: 1.500.000',
+                            suffixText: 'đ',
+                            filled: true,
+                            fillColor: Colors.white,
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  if (form.lines.length > 1)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => setState(() {
-                        final removed = form.lines.removeAt(idx);
-                        removed.dispose();
-                      }),
-                      icon: const Icon(LucideIcons.trash2, size: 16),
-                    ),
                 ],
               ),
             );
           }),
-          TextButton.icon(
-            onPressed: () => setState(() => form.lines.add(_DraftLineRow())),
-            icon: const Icon(LucideIcons.plus, size: 14),
-            label: const Text('Thêm hạng mục'),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: () =>
+                    setState(() => form.lines.add(_DraftLineRow())),
+                icon: const Icon(LucideIcons.plus, size: 14),
+                label: const Text('Thêm hạng mục'),
+              ),
+              const Spacer(),
+              Text(
+                'Tạm tính máy: ${formatVnd(form.deviceTotal)}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: _navy,
+                ),
+              ),
+            ],
           ),
         ],
       ),

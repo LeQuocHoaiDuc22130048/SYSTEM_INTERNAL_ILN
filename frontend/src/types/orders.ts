@@ -5,6 +5,9 @@ export interface RepairMedia {
   imageUrl: string;
   mediaType: 'IMAGE' | 'VIDEO' | 'DOCUMENT' | string;
   caption?: string;
+  uploadedAt?: string;
+  timelineId?: string | null;
+  workflowStepId?: string | null;
 }
 
 export interface RepairDevice {
@@ -31,6 +34,11 @@ export interface RepairOrder {
   customerPhone?: string;
   serialNumber?: string;
   status: string;
+  workflowStepId?: string | null;
+  workflowStepKey?: string | null;
+  workflowStepName?: string | null;
+  workflowStepColor?: string | null;
+  workflowStepType?: 'MAIN' | 'TERMINAL' | string | null;
   confirmationStatus?: string | null;
   createdAt: string;
   updatedAt?: string;
@@ -57,6 +65,11 @@ export interface TimelineEvent {
   changedByName?: string;
   changedAt?: string;
   createdAt?: string;
+  workflowStepId?: string | null;
+  workflowStepKey?: string | null;
+  workflowStepName?: string | null;
+  statusCode?: string | null;
+  media?: RepairMedia[];
   performedBy?: {
     id: string;
     fullName: string;
@@ -71,13 +84,13 @@ export interface OrdersTabProps {
   currentUser?: UserInfo | null;
 }
 
-/** Trả về true nếu đơn sửa chữa chưa được khách hàng xác nhận và chưa kết thúc/hủy. */
+/** Trả về true nếu đơn sửa chữa chưa được khách hàng xác nhận và chưa kết thúc/hủy/trả hàng. */
 export function isOrderAwaitingCustomerConfirmation(order: {
   status?: string | null;
   confirmationStatus?: string | null;
 }): boolean {
   const status = (order.status || '').trim().toUpperCase();
-  if (status === 'DELIVERED' || status === 'CANCELLED') {
+  if (status === 'DELIVERED' || status === 'CANCELLED' || status === 'RETURNED') {
     return false;
   }
   const confirmationStatus = (order.confirmationStatus || 'PENDING_CUSTOMER')

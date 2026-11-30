@@ -527,4 +527,70 @@ class RepairServiceTest {
         var responseCancelled = repairService.updateStatus(orderId, requestCancelled, cancelUser);
         org.junit.jupiter.api.Assertions.assertEquals(RepairStatus.CANCELLED.name(), responseCancelled.status());
     }
+
+    @Test
+    void updateStatusWithWorkflowStepAttachesStatusPhotosToTimeline() {
+        UUID orderId = UUID.randomUUID();
+        UUID techId = UUID.randomUUID();
+        UUID stepId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        UUID timelineId = UUID.randomUUID();
+
+        RepairWorkflowService workflowService = org.mockito.Mockito.mock(RepairWorkflowService.class);
+        repairService.setRepairWorkflowService(workflowService);
+
+        com.suachuabientan.system_internal.modules.repair.entity.RepairWorkflowStep step =
+                com.suachuabientan.system_internal.modules.repair.entity.RepairWorkflowStep.builder()
+                        .stepKey("RETURNED")
+                        .name("Đã trả hàng")
+                        .stepType(com.suachuabientan.system_internal.modules.repair.enums.RepairWorkflowStepType.TERMINAL)
+                        .mappedStatus(RepairStatus.RETURNED)
+                        .color("#EC4899")
+                        .active(true)
+                        .build();
+        step.setId(stepId);
+
+        RepairOrder order = new RepairOrder();
+        order.setId(orderId);
+        order.setOrderCode("RO-20261130-001");
+        order.setStatus(RepairStatus.COMPLETED);
+        order.setAssignedTo(techId);
+
+        com.suachuabientan.system_internal.modules.repair.entity.RepairImage statusImg =
+                com.suachuabientan.system_internal.modules.repair.entity.RepairImage.builder()
+                        .orderId(orderId)
+                        .imageUrl("/api/v1/repair-media/returned.jpg")
+                        .mediaType(com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.IMAGE)
+                        .uploadedBy(techId)
+                        .uploadedAt(java.time.Instant.now())
+                        .build();
+        statusImg.setId(mediaId);
+        statusImg.setIsDeleted(false);
+
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(workflowService.findRequiredActiveStep(stepId)).thenReturn(step);
+        when(workflowService.resolveStep(stepId, RepairStatus.RETURNED)).thenReturn(step);
+        when(repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(orderId)).thenReturn(java.util.Collections.emptyList());
+        when(repairTimelineRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
+            com.suachuabientan.system_internal.modules.repair.entity.RepairTimeline tl = inv.getArgument(0);
+            tl.setId(timelineId);
+            return tl;
+        });
+        when(repairImageRepository.findById(mediaId)).thenReturn(Optional.of(statusImg));
+
+        UserEntity tech = UserEntity.builder().role(UserRole.TECHNICIAN).status(UserStatus.ACTIVE).build();
+        tech.setId(techId);
+        var principal = new CustomUserDetails(tech, java.util.Set.of(), java.util.Set.of("REPAIR_STATUS_UPDATE"));
+
+        var req = new com.suachuabientan.system_internal.modules.repair.dto.request.UpdateStatusRequest(
+                null, "Khách đã nhận lại máy", stepId, java.util.List.of(mediaId));
+        var response = repairService.updateStatus(orderId, req, principal);
+
+        org.junit.jupiter.api.Assertions.assertEquals("RETURNED", response.status());
+        org.junit.jupiter.api.Assertions.assertEquals(stepId, response.workflowStepId());
+        org.junit.jupiter.api.Assertions.assertEquals("Đã trả hàng", response.workflowStepName());
+        org.junit.jupiter.api.Assertions.assertEquals(timelineId, statusImg.getTimelineId());
+        org.junit.jupiter.api.Assertions.assertEquals(stepId, statusImg.getWorkflowStepId());
+        org.junit.jupiter.api.Assertions.assertEquals("Đã trả hàng", statusImg.getCaption());
+    }
 }

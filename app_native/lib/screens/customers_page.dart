@@ -11,7 +11,7 @@ import '../utils/auth_provider.dart';
 import '../utils/backend_data_provider.dart';
 import 'customer_detail_page.dart';
 import 'customer_form_sheet.dart';
-import '../widgets/customer_feedback_sheet.dart';
+import 'customer_service_hub_page.dart';
 
 class CustomersPage extends StatefulWidget {
   const CustomersPage({super.key});
@@ -213,8 +213,14 @@ class _CustomersPageState extends State<CustomersPage> {
                 ),
               ],
             ),
-            tooltip: 'Phản hồi & CSKH',
-            onPressed: () => CustomerFeedbackSheet.show(context),
+            tooltip: 'Yêu cầu sửa chữa & Đánh giá KH',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const CustomerServiceHubPage(),
+                ),
+              );
+            },
           ),
           if (canManage)
             IconButton(
