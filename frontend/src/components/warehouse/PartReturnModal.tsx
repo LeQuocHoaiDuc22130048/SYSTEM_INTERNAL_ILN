@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React, { useState } from 'react';
-import { X, ArrowDownLeft } from 'lucide-react';
+import { X, ArrowDownLeft } from '@/components/icons';
 import { getJsonAuthHeaders } from '../../utils/auth';
 import type { PartCheckoutHistoryItem } from '../../types/warehouse';
 

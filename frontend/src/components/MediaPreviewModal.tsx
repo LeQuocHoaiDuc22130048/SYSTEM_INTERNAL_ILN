@@ -15,7 +15,7 @@ import {
   FileSpreadsheet,
   FileCode,
   FileArchive
-} from 'lucide-react';
+} from '@/components/icons';
 import './MediaPreviewModal.css';
 
 export interface RepairMedia {

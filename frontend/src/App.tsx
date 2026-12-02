@@ -12,6 +12,7 @@ import { MonthlyStatsGrid } from './components/MonthlyStatsGrid';
 import { DailyStatsGrid } from './components/DailyStatsGrid';
 import { MonthlyTab } from './components/MonthlyTab';
 import { DailyTab } from './components/DailyTab';
+import { ScheduleTab } from './components/ScheduleTab';
 import { HistoryModal } from './components/HistoryModal';
 import { EditModal } from './components/EditModal';
 import { ManualModal } from './components/ManualModal';
@@ -32,16 +33,22 @@ import { MediaCleanupTab } from './components/MediaCleanupTab';
 import { CustomerPortalApp } from './components/portal/CustomerPortalApp';
 import { WebUpdateBanner } from './components/WebUpdateBanner';
 
-import { getAuthHeaders, getJsonAuthHeaders, createTimeoutController, STANDARD_WORK_DAYS } from './utils/auth';
+import { getAuthHeaders, getJsonAuthHeaders, createTimeoutController } from './utils/auth';
 import { getDailyStatusFromPattern } from './utils/employee';
 import { exportAttendanceExcel } from './utils/excel';
+import {
+  DEFAULT_WORK_SCHEDULE_CONFIG,
+  type WorkHoliday,
+  type WorkScheduleConfig,
+} from './types/workSchedule';
+import { fetchWorkScheduleConfig, normalizeConfig } from './utils/workScheduleApi';
 
 
 /** Trạng thái nguồn dữ liệu kết nối */
 type DataSource = 'api' | 'error' | 'loading';
 
 /** Tab đang hiển thị */
-type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
+type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
 
 /** Dữ liệu target để mở EditModal */
 interface EditModalTarget {
@@ -116,6 +123,8 @@ function App() {
   const [dashboardRangeType, setDashboardRangeType] = useState<TimeRangePreset>('7days');
 
   const [employees, setEmployees] = useState<EmployeeMonthlyStats[]>([]);
+  const [scheduleConfig, setScheduleConfig] = useState<WorkScheduleConfig>(DEFAULT_WORK_SCHEDULE_CONFIG);
+  const [monthHolidays, setMonthHolidays] = useState<Record<string | number, WorkHoliday>>({});
   const [loading, setLoading] = useState<boolean>(true);
 
   const [dataSource, setDataSource] = useState<DataSource>('loading');
@@ -125,7 +134,7 @@ function App() {
   const [searchTerm, setSearchTerm] = useState<string>('');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
+    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'schedule', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
     const hash = window.location.hash.replace('#', '') as ActiveTab;
     if (validTabs.includes(hash)) return hash;
 
@@ -145,7 +154,7 @@ function App() {
 
   // Lắng nghe sự kiện hashchange khi người dùng bấm nút Back/Forward trên trình duyệt
   useEffect(() => {
-    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
+    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'schedule', 'devices', 'updates', 'banners', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '') as ActiveTab;
       if (validTabs.includes(hash)) {
@@ -353,6 +362,10 @@ function App() {
       const apiData = await response.json();
       if (apiData?.data?.employees) {
         setEmployees(normalizeMonthlyResponse(apiData.data.employees));
+        if (apiData.data.scheduleConfig) {
+          setScheduleConfig(normalizeConfig(apiData.data.scheduleConfig));
+        }
+        setMonthHolidays(apiData.data.holidays ?? {});
         setDataSource('api');
         setConnectionError(null);
       } else {
@@ -374,6 +387,15 @@ function App() {
   useEffect(() => {
     fetchMonthlyData();
   }, [fetchMonthlyData, retryCount]);
+
+  useEffect(() => {
+    if (!isAuthenticated || currentUser?.role === 'CUSTOMER') return;
+    fetchWorkScheduleConfig()
+      .then((cfg) => setScheduleConfig(cfg))
+      .catch(() => {
+        // Keep defaults or monthly-provided config if endpoint is unavailable
+      });
+  }, [isAuthenticated, currentUser?.role, retryCount]);
 
   const fetchDailyReport = useCallback(async (dateStr: string) => {
     if (!isAuthenticated || currentUser?.role === 'CUSTOMER') return;
@@ -447,13 +469,25 @@ function App() {
   const handleExportExcel = async () => {
     showToast('Đang kết xuất dữ liệu chấm công tháng...');
     try {
-      await exportAttendanceExcel(filteredEmployees, currentMonth, currentYear);
+      await exportAttendanceExcel(filteredEmployees, currentMonth, currentYear, monthHolidays);
       showToast('Xuất Excel chấm công thành công!');
     } catch (err) {
       console.error(err);
       showToast('Có lỗi xảy ra khi xuất file Excel!');
     }
   };
+
+  const selectedHoliday = useMemo(() => {
+    const parts = selectedDate.split('-');
+    if (parts.length !== 3) return null;
+    const y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    const d = parseInt(parts[2], 10);
+    if (y === currentYear && m === currentMonth) {
+      return monthHolidays[d] || monthHolidays[String(d)] || null;
+    }
+    return null;
+  }, [selectedDate, currentYear, currentMonth, monthHolidays]);
 
   const dailyReportMap = useMemo(() => {
     const map: Record<string, any> = {};
@@ -518,10 +552,18 @@ function App() {
           const hasIn = !!report.checkIn;
           const hasOut = !!report.checkOut;
 
-        if (!hasIn && hasOut) {
+        if (!hasIn && !hasOut) {
+          if (!isFuture && !selectedHoliday && statusChar !== 'f' && statusChar !== 'h') {
+            if (statusChar === 'a' || statusChar === 'v' || statusChar === '') {
+              absent++;
+            } else {
+              onTime++;
+            }
+          }
+        } else if (!hasIn && hasOut) {
           lateEarly++;
         } else if (hasIn && !hasOut) {
-          const shiftEnd = report.shiftEnd ?? '17:30';
+          const shiftEnd = report.shiftEnd ?? scheduleConfig.afternoonEnd;
           if (isPast || (isToday && isPastShiftEnd(shiftEnd))) {
             lateEarly++;
           } else {
@@ -536,7 +578,7 @@ function App() {
         }
       }
       } else {
-        if (!isFuture && statusChar !== 'f' && statusChar !== 'h') {
+        if (!isFuture && !selectedHoliday && statusChar !== 'f' && statusChar !== 'h') {
           if (statusChar === 'a' || statusChar === 'v' || statusChar === '') {
             absent++;
           } else {
@@ -547,7 +589,7 @@ function App() {
     });
 
     return { total, onTime, lateEarly, absent };
-  }, [activeEmployees, dailyReportMap, selectedDate]);
+  }, [activeEmployees, dailyReportMap, selectedDate, selectedHoliday, scheduleConfig.afternoonEnd]);
 
   const monthlyStats = useMemo(() => {
     const count = activeEmployees.length;
@@ -694,7 +736,7 @@ function App() {
           ) : activeTab === 'monthly' ? (
             <>
               <MonthlyStatsGrid
-                totalStandardDays={STANDARD_WORK_DAYS}
+                totalStandardDays={scheduleConfig.standardWorkDays || 26}
                 averagePresent={monthlyStats.averagePresent}
                 totalLateCount={monthlyStats.totalLateCount}
                 totalAbsentDays={monthlyStats.totalAbsentDays}
@@ -710,6 +752,9 @@ function App() {
                 handleExportExcel={handleExportExcel}
                 setHistoryEmployee={setHistoryEmployee}
                 showToast={showToast}
+                scheduleConfig={scheduleConfig}
+                monthHolidays={monthHolidays}
+                onOpenScheduleTab={() => setActiveTab('schedule')}
               />
             </>
           ) : activeTab === 'daily' ? (
@@ -729,8 +774,24 @@ function App() {
                 dailyLoading={dailyLoading}
                 setManualEmployee={setManualModalEmployee}
                 setShowManualModal={(show) => { if (!show) setManualModalEmployee(null); }}
+                scheduleConfig={scheduleConfig}
+                selectedHoliday={selectedHoliday}
+                onOpenScheduleTab={() => setActiveTab('schedule')}
               />
             </>
+          ) : activeTab === 'schedule' ? (
+            <ScheduleTab
+              scheduleConfig={scheduleConfig}
+              onConfigUpdated={setScheduleConfig}
+              onScheduleDataChanged={() => {
+                fetchMonthlyData();
+                fetchDailyReport(selectedDate);
+              }}
+              employees={activeEmployees}
+              currentMonth={currentMonth}
+              currentYear={currentYear}
+              showToast={showToast}
+            />
           ) : activeTab === 'devices' ? (
             <DeviceTab
               showToast={showToast}
@@ -808,6 +869,7 @@ function App() {
           onClose={() => setHistoryEmployee(null)}
           onOpenEditModal={handleOpenEditModal}
           showToast={showToast}
+          scheduleConfig={scheduleConfig}
         />
       )}
 
@@ -817,6 +879,7 @@ function App() {
           selectedDate={selectedDate}
           onClose={() => setManualModalEmployee(null)}
           showToast={showToast}
+          defaultTime={scheduleConfig.morningStart}
           onSaveSuccess={() => {
             fetchDailyReport(selectedDate);
             fetchMonthlyData();
@@ -831,6 +894,8 @@ function App() {
           dayLog={editModalTarget.dayLog}
           onClose={() => setEditModalTarget(null)}
           showToast={showToast}
+          defaultShiftStart={scheduleConfig.morningStart}
+          defaultShiftEnd={scheduleConfig.afternoonEnd}
           onSaveSuccess={() => {
             if (historyEmployee) {
               const emp = { ...historyEmployee };

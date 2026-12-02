@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { EmployeeMonthlyStats, EmployeeHistoryResponse } from '../mockData';
+import type { WorkHoliday } from '../types/workSchedule';
 
 
 /**
@@ -9,7 +10,8 @@ import type { EmployeeMonthlyStats, EmployeeHistoryResponse } from '../mockData'
 export async function exportAttendanceExcel(
   employees: EmployeeMonthlyStats[],
   month: number,
-  year: number
+  year: number,
+  holidays?: Record<string | number, WorkHoliday>
 ): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet(`Chấm công Tháng ${month.toString().padStart(2, '0')}`);
@@ -65,6 +67,12 @@ export async function exportAttendanceExcel(
     type: 'pattern',
     pattern: 'solid',
     fgColor: { argb: 'FFFEF3C7' } // Vàng cam ấm nhẹ nhàng (Amber 100) cho Đi công trình
+  };
+
+  const holidayFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFDCEEFF' } // Xanh dương nhạt cho ngày lễ/nghỉ lễ
   };
 
   const startDayColIndex = 3; // Cột C (bắt đầu từ ngày 1)
@@ -212,27 +220,45 @@ export async function exportAttendanceExcel(
         ? emp.dailyPattern[d - 1] 
         : 'f';
 
+      const holidayInfo = holidays?.[d] || holidays?.[String(d)];
+      const explicitWorkDays = emp.dailyWorkDays?.[d] ?? emp.dailyWorkDays?.[String(d)];
+
       // Nhận diện ngày đi công trình:
       // statusChar === 'w' (Field work pending) hoặc statusChar === 'p' khi ghi chú có 'Đi công trình'
       // hoặc updateNotes của ngày d có chứa 'Đi công trình'
       const isFieldWork = statusChar === 'w' 
         || (emp.updateNotes?.[d]?.includes('Đi công trình') ?? false);
 
-      const isWorked = statusChar === 'p' || statusChar === 'l' || statusChar === 'o' || statusChar === 'w' || isFieldWork || (emp.dailyWorkDays?.[d] !== undefined && emp.dailyWorkDays[d] > 0);
+      const isHolidayOff = statusChar === 'h';
+      const isWorked = !isHolidayOff && (
+        statusChar === 'p' || statusChar === 'l' || statusChar === 'o' || statusChar === 'w' || isFieldWork
+        || (explicitWorkDays !== undefined && explicitWorkDays > 0)
+      );
       const isHalfDay = statusChar === 'm' || statusChar === 'c';
 
-      if (isFieldWork) {
+      if (isHolidayOff) {
+        const holidayCredit = explicitWorkDays !== undefined
+          ? explicitWorkDays
+          : (holidayInfo ? holidayInfo.workDayCredit : 0);
+        cell.value = holidayCredit;
         if (isSunday) {
-          cell.value = 1.5;
+          cell.fill = yellowFill;
+        } else if (holidayInfo || holidayCredit > 0) {
+          cell.fill = holidayFill;
+          cell.font = { name: 'Arial', size: 10, color: { argb: 'FF1D4ED8' }, bold: holidayCredit > 0 };
+        }
+      } else if (isFieldWork) {
+        if (isSunday) {
+          cell.value = explicitWorkDays ?? 1.5;
           cell.fill = yellowFill;
           cell.font = { name: 'Arial', size: 10, color: { argb: 'FFD66A00' }, bold: true };
         } else {
-          cell.value = emp.dailyWorkDays?.[d] ?? 1.0;
+          cell.value = explicitWorkDays ?? 1.0;
           cell.fill = fieldWorkFill;
           cell.font = { name: 'Arial', size: 10, color: { argb: 'FF92400E' }, bold: true }; // Chữ nâu cam đậm trên nền vàng cam nhạt
         }
       } else if (isHalfDay) {
-        cell.value = isSunday ? 1.5 : 0.5;
+        cell.value = explicitWorkDays ?? (isSunday ? 1.5 : 0.5);
         cell.font = { name: 'Arial', size: 10, bold: true };
         if (isSunday) {
           cell.fill = yellowFill;
@@ -240,15 +266,15 @@ export async function exportAttendanceExcel(
         }
       } else if (isWorked) {
         if (isSunday) {
-          cell.value = 1.5;
+          cell.value = explicitWorkDays ?? 1.5;
           cell.fill = yellowFill;
           cell.font = { name: 'Arial', size: 10, color: { argb: 'FFD66A00' }, bold: true }; // Chữ cam đậm trên nền vàng
         } else {
           if (statusChar === 'o') {
-            cell.value = emp.dailyWorkDays?.[d] ?? 1.5;
+            cell.value = explicitWorkDays ?? 1.5;
             cell.font = { name: 'Arial', size: 10, bold: true };
           } else {
-            cell.value = emp.dailyWorkDays?.[d] ?? 1;
+            cell.value = explicitWorkDays ?? 1;
             if (statusChar === 'l') {
               cell.fill = redFill;
               cell.font = { name: 'Arial', size: 10, color: { argb: 'FFFFFFFF' } }; // Chữ trắng trên nền đỏ
@@ -256,7 +282,7 @@ export async function exportAttendanceExcel(
           }
         }
       } else {
-        // Không đi làm (a, v, h)
+        // Không đi làm (a, v, f)
         if (statusChar === 'f') {
           cell.value = '';
         } else {
@@ -267,10 +293,6 @@ export async function exportAttendanceExcel(
           } else if (statusChar === 'a') {
             cell.fill = redFill;
             cell.font = { name: 'Arial', size: 10, color: { argb: 'FFFFFFFF' } }; // Chữ trắng trên nền đỏ
-          } else if (statusChar === 'h') {
-            if (isSunday) {
-              cell.fill = yellowFill;
-            }
           }
         }
       }
@@ -281,10 +303,8 @@ export async function exportAttendanceExcel(
       }
 
       // Cấu hình định dạng hiển thị cho số ngày công
-      if (cell.value === 1.5 || cell.value === 0.5) {
-        cell.numFmt = '0.0';
-      } else if (cell.value === 1 || cell.value === 0) {
-        cell.numFmt = '0';
+      if (typeof cell.value === 'number') {
+        cell.numFmt = Number.isInteger(cell.value) ? '0' : '0.0';
       }
     }
 
@@ -392,6 +412,12 @@ export async function exportEmployeeHistoryExcel(
     fgColor: { argb: 'FFFEF3C7' } // Vàng cam ấm nhẹ nhàng (Amber 100) cho Đi công trình
   };
 
+  const holidayFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFDCEEFF' } // Xanh dương nhạt cho ngày lễ/nghỉ lễ
+  };
+
   const lateFill: ExcelJS.Fill = {
     type: 'pattern',
     pattern: 'solid',
@@ -464,6 +490,21 @@ export async function exportEmployeeHistoryExcel(
     cell.border = borderAllBlack;
   });
 
+  const cfg = historyData.scheduleConfig;
+  const parseMin = (t: string | undefined, fallback: number) => {
+    if (!t) return fallback;
+    const [h, m] = t.split(':').map(Number);
+    return Number.isNaN(h) || Number.isNaN(m) ? fallback : h * 60 + m;
+  };
+  const morningStartMin = parseMin(cfg?.morningStart || historyData.employee.shiftStart, 8 * 60 + 30);
+  const morningEndMin = parseMin(cfg?.morningEnd, 12 * 60);
+  const afternoonStartMin = parseMin(cfg?.afternoonStart, 13 * 60 + 30);
+  const lunchMinutes = Math.max(0, afternoonStartMin - morningEndMin);
+  const afternoonCutoffMin = lunchMinutes >= 60 ? morningEndMin + 30 : morningEndMin + Math.floor(lunchMinutes / 2);
+  const morningOutCutoffMin = lunchMinutes >= 60 ? afternoonStartMin - 30 : morningEndMin + Math.floor(lunchMinutes / 2);
+  const otMinCheckoutMin = parseMin(cfg?.overtimeMinCheckout, 21 * 60);
+  const lateGraceMin = cfg?.lateGraceMinutes ?? 15;
+
   // Điền dữ liệu từ dòng 9 trở đi
   historyData.days.forEach((day, idx) => {
     const rowNum = 9 + idx;
@@ -481,9 +522,8 @@ export async function exportEmployeeHistoryExcel(
       const inMinutes = ih * 60 + im;
       const outMinutes = oh * 60 + om;
       let diffMin = outMinutes - inMinutes;
-      // Khấu trừ 90 phút (1.5h) nghỉ trưa 12:00 - 13:30 nếu làm cả ngày qua 2 ca
-      if (inMinutes < 12 * 60 + 30 && outMinutes > 13 * 60) {
-        diffMin = Math.max(0, diffMin - 90);
+      if (inMinutes < afternoonCutoffMin && outMinutes > morningOutCutoffMin) {
+        diffMin = Math.max(0, diffMin - lunchMinutes);
       }
       hoursVal = parseFloat(((Math.max(0, diffMin)) / 60).toFixed(2));
     }
@@ -497,7 +537,7 @@ export async function exportEmployeeHistoryExcel(
       LATE: 'Đi muộn',
       ABSENT: 'Vắng',
       LEAVE: 'Nghỉ phép',
-      HOLIDAY: 'Cuối tuần / Lễ',
+      HOLIDAY: day.holidayName ? `Nghỉ lễ (${day.holidayName})` : 'Cuối tuần / Lễ',
       OVERTIME: 'Tăng ca',
       FIELD_WORK: 'Đi công trình',
       HALF_DAY_MORNING: 'Nửa công (Ca sáng)',
@@ -514,16 +554,17 @@ export async function exportEmployeeHistoryExcel(
     if (isFieldWorkDay) {
       effectiveStatus = 'FIELD_WORK';
       if (hoursVal === 0) {
-        // Nếu nhân viên đi công trình cả ngày không có check-in/out tại công ty, tính chuẩn 7.5h
         hoursVal = 7.5;
       }
     } else if (checkOutEvent?.logTime) {
-      const [oh, om] = checkOutEvent.logTime.split(':').map(Number);
-      const isOt = !!checkInEvent && checkInEvent.logTime < '12:30'
-        && !isNaN(oh) && (oh > 21 || (oh === 21 && (isNaN(om) || om >= 0)));
+      const inMin = parseMin(checkInEvent?.logTime, -1);
+      const outMin = parseMin(checkOutEvent.logTime, -1);
+      const isOt = inMin >= 0 && inMin < afternoonCutoffMin && outMin >= otMinCheckoutMin;
       if (effectiveStatus === 'OVERTIME' && !isOt) {
-        const isAfternoon = checkInEvent && checkInEvent.logTime >= '12:30';
-        const isLate = isAfternoon ? (checkInEvent && checkInEvent.logTime > '13:45') : (checkInEvent && checkInEvent.logTime > '08:45');
+        const isAfternoon = inMin >= afternoonCutoffMin;
+        const isLate = isAfternoon
+          ? inMin > afternoonStartMin + lateGraceMin
+          : inMin > morningStartMin + lateGraceMin;
         effectiveStatus = isLate ? 'LATE' : isAfternoon ? 'HALF_DAY_AFTERNOON' : 'PRESENT';
       } else if (effectiveStatus === 'PRESENT' && isOt) {
         effectiveStatus = 'OVERTIME';
@@ -544,7 +585,9 @@ export async function exportEmployeeHistoryExcel(
     let noteText = '';
     if (day.note && day.note.trim()) {
       const cleanDayNote = day.note.trim();
-      noteText = cleanDayNote.includes('Đi công trình') ? cleanDayNote : `Đi công trình — ${cleanDayNote}`;
+      noteText = isFieldWorkDay && !cleanDayNote.includes('Đi công trình')
+        ? `Đi công trình — ${cleanDayNote}`
+        : cleanDayNote;
     }
 
     if (manualNotes.length > 0) {
@@ -590,6 +633,9 @@ export async function exportEmployeeHistoryExcel(
     } else if (day.status === 'LEAVE') {
       statusCell.fill = leaveFill;
       statusCell.font = { name: 'Arial', size: 10, color: { argb: 'FF006100' }, bold: true };
+    } else if (day.holidayName) {
+      statusCell.fill = holidayFill;
+      statusCell.font = { name: 'Arial', size: 10, color: { argb: 'FF1D4ED8' }, bold: true };
     }
   });
 

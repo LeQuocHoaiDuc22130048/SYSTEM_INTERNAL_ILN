@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React from 'react';
-import { Search, Plus, Boxes, CheckCircle, Cpu, History, MapPin, Tag } from 'lucide-react';
+import { Search, Plus, Boxes, CheckCircle, Cpu, History, MapPin, Tag } from '@/components/icons';
 import type { Board } from '../../types/warehouse';
 
 interface BoardListPanelProps {

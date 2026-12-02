@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React from 'react';
-import { Cpu, Edit2, Trash2, MapPin } from 'lucide-react';
+import { Cpu, Edit2, Trash2, MapPin } from '@/components/icons';
 import type { Board, BoardHistoryItem } from '../../types/warehouse';
 
 interface BoardDetailPanelProps {

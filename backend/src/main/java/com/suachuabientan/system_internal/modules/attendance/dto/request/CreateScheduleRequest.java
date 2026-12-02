@@ -11,6 +11,18 @@ public record CreateScheduleRequest(
         @NotNull LocalDate workDate,
         @NotNull LocalTime shiftStart,
         @NotNull LocalTime shiftEnd,
+        LocalTime morningEnd,
+        LocalTime afternoonStart,
+        LocalTime overtimeStart,
+        LocalTime overtimeMinCheckout,
         String note
 ) {
+    public CreateScheduleRequest(
+            UUID employeeId,
+            LocalDate workDate,
+            LocalTime shiftStart,
+            LocalTime shiftEnd,
+            String note) {
+        this(employeeId, workDate, shiftStart, shiftEnd, null, null, null, null, note);
+    }
 }

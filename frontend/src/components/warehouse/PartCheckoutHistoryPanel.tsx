@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React, { useEffect, useState, useCallback } from 'react';
-import { Search, RefreshCw, ArrowUpRight, ArrowDownLeft, CheckCircle2, AlertTriangle, Clock, User, MapPin } from 'lucide-react';
+import { Search, RefreshCw, ArrowUpRight, ArrowDownLeft, CheckCircle2, AlertTriangle, Clock, User, MapPin } from '@/components/icons';
 import { getAuthHeaders } from '../../utils/auth';
 import type { PartCheckoutHistoryItem } from '../../types/warehouse';
 

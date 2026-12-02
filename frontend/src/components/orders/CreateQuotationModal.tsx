@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Edit2, FileText, Layers, Plus, Search, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertCircle, Edit2, FileText, Layers, Plus, Search, ShieldCheck, Sparkles, Trash2, X } from '@/components/icons';
 import type { Customer } from '../../types/customer';
 import type {
   CreateQuotationItemRequest,

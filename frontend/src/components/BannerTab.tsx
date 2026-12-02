@@ -29,7 +29,7 @@ import {
   Type,
   Crop,
   ArrowLeft
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders } from '../utils/auth';
 import type { UserInfo } from '../mockData';
 import './BannerTab.css';

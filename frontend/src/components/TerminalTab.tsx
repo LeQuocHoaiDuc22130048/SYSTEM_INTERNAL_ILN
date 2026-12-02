@@ -10,7 +10,7 @@ import {
   Minimize2,
   Send,
   Zap,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import './TerminalTab.css';

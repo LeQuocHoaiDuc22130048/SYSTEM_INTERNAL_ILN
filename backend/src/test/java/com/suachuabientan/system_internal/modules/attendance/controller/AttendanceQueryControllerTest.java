@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -225,6 +226,12 @@ class AttendanceQueryControllerTest {
 
     @MockBean
     private WorkScheduleRepository workScheduleRepository;
+
+    @MockBean
+    private com.suachuabientan.system_internal.modules.attendance.repository.WorkScheduleConfigRepository workScheduleConfigRepository;
+
+    @MockBean
+    private com.suachuabientan.system_internal.modules.attendance.repository.WorkHolidayRepository workHolidayRepository;
 
     @MockBean
     private JwtAuthFilter jwtAuthFilter;
@@ -551,5 +558,113 @@ class AttendanceQueryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].updateNotes.5").value("[Vào 08:00] Quên quẹt thẻ"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].notes").value("Ngày 05: [Vào 08:00] Quên quẹt thẻ"));
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_MANAGER", "ATTENDANCE_REPORT_VIEW"})
+    void getMonthlyAndLogsRespectCustomConfigShiftStartOvertimeAndHolidayCredits() throws Exception {
+        UUID empId = UUID.randomUUID();
+        UserEntity employee = new UserEntity();
+        employee.setId(empId);
+        employee.setUsername("customemp");
+        employee.setFullName("Tran Van Custom");
+        employee.setEmployeeCode("EMP-099");
+        employee.setRole(UserRole.EMPLOYEE);
+        employee.setIsDeleted(false);
+
+        when(userRepository.findAll()).thenReturn(java.util.List.of(employee));
+        when(userRepository.findByIdAndIsDeletedFalse(empId)).thenReturn(Optional.of(employee));
+
+        // Custom global config: 08:00-11:30 & 13:00-17:00, OT starts 17:30, min checkout 20:00, OT credit 2.0
+        var customConfig = com.suachuabientan.system_internal.modules.attendance.entity.WorkScheduleConfig.builder()
+                .id(1)
+                .morningStart(java.time.LocalTime.of(8, 0))
+                .morningEnd(java.time.LocalTime.of(11, 30))
+                .afternoonStart(java.time.LocalTime.of(13, 0))
+                .afternoonEnd(java.time.LocalTime.of(17, 0))
+                .lateGraceMinutes(10)
+                .overtimeStart(java.time.LocalTime.of(17, 30))
+                .overtimeMinCheckout(java.time.LocalTime.of(20, 0))
+                .overtimeWorkDayCredit(2.0)
+                .sundayWorkDayCredit(2.0)
+                .standardWorkDays(26.0)
+                .build();
+        when(workScheduleConfigRepository.findById(1)).thenReturn(Optional.of(customConfig));
+
+        // Two holidays in June 2026:
+        // Day 2 (Tue): Holiday OFF with editable workDayCredit = 1.5
+        // Day 3 (Wed): Holiday WORKED with workedWorkDayCredit = 3.0
+        var h2 = com.suachuabientan.system_internal.modules.attendance.entity.WorkHoliday.builder()
+                .holidayDate(java.time.LocalDate.of(2026, 6, 2))
+                .name("Lễ công ty")
+                .workDayCredit(1.5)
+                .workedWorkDayCredit(3.0)
+                .build();
+        h2.setId(UUID.randomUUID());
+        h2.setIsDeleted(false);
+        var h3 = com.suachuabientan.system_internal.modules.attendance.entity.WorkHoliday.builder()
+                .holidayDate(java.time.LocalDate.of(2026, 6, 3))
+                .name("Ngày lễ trực")
+                .workDayCredit(1.0)
+                .workedWorkDayCredit(3.0)
+                .build();
+        h3.setId(UUID.randomUUID());
+        h3.setIsDeleted(false);
+        when(workHolidayRepository.findByHolidayDateBetweenAndIsDeletedFalseOrderByHolidayDateAsc(any(), any()))
+                .thenReturn(java.util.List.of(h2, h3));
+
+        // Custom per-employee shift on Day 4: shiftStart 09:30 -> check-in 09:38 must NOT be late
+        var customShift = com.suachuabientan.system_internal.modules.attendance.entity.WorkSchedule.builder()
+                .employeeId(empId)
+                .workDate(java.time.LocalDate.of(2026, 6, 4))
+                .shiftStart(java.time.LocalTime.of(9, 30))
+                .shiftEnd(java.time.LocalTime.of(18, 0))
+                .note("Ca trễ hỗ trợ")
+                .build();
+        when(workScheduleRepository.findByWorkDateBetween(any(), any())).thenReturn(java.util.List.of(customShift));
+        when(workScheduleRepository.findByEmployeeAndDateRange(eq(empId), any(), any())).thenReturn(java.util.List.of(customShift));
+
+        var zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        // Day 1: 08:00 - 20:30 -> OT (>= 20:00), OT hours from 17:30 to 20:30 = 3.0h, workDays = 2.0
+        var d1In = AttendanceRecord.builder().employeeId(empId).type(AttendanceType.IN)
+                .checkTime(java.time.LocalDateTime.of(2026, 6, 1, 8, 0).atZone(zone).toInstant()).isValid(true).build();
+        var d1Out = AttendanceRecord.builder().employeeId(empId).type(AttendanceType.OUT)
+                .checkTime(java.time.LocalDateTime.of(2026, 6, 1, 20, 30).atZone(zone).toInstant()).isValid(true).build();
+        // Day 3 (Holiday): 08:00 - 17:00 -> worked on holiday -> 3.0 workDays
+        var d3In = AttendanceRecord.builder().employeeId(empId).type(AttendanceType.IN)
+                .checkTime(java.time.LocalDateTime.of(2026, 6, 3, 8, 0).atZone(zone).toInstant()).isValid(true).build();
+        var d3Out = AttendanceRecord.builder().employeeId(empId).type(AttendanceType.OUT)
+                .checkTime(java.time.LocalDateTime.of(2026, 6, 3, 17, 0).atZone(zone).toInstant()).isValid(true).build();
+        // Day 4 (Custom shift 09:30): 09:38 - 18:00 -> on time (grace 10m -> 09:40), 1.0 workDay
+        var d4In = AttendanceRecord.builder().employeeId(empId).type(AttendanceType.IN)
+                .checkTime(java.time.LocalDateTime.of(2026, 6, 4, 9, 38).atZone(zone).toInstant()).isValid(true).build();
+        var d4Out = AttendanceRecord.builder().employeeId(empId).type(AttendanceType.OUT)
+                .checkTime(java.time.LocalDateTime.of(2026, 6, 4, 18, 0).atZone(zone).toInstant()).isValid(true).build();
+
+        var records = java.util.List.of(d1In, d1Out, d3In, d3Out, d4In, d4Out);
+        when(attendanceRecordRepository.findByCheckTimeBetween(any(), any())).thenReturn(records);
+        when(attendanceRecordRepository.findByEmployeeIdAndCheckTimeBetween(eq(empId), any(), any())).thenReturn(records);
+
+        // Expected total workDays = 2.0 (day 1 OT) + 1.5 (day 2 holiday off) + 3.0 (day 3 holiday worked) + 1.0 (day 4 custom shift) = 7.5
+        mockMvc.perform(get("/api/attendance/monthly").param("year", "2026").param("month", "6"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.scheduleConfig.morningStart").value("08:00"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.holidays.2.workDayCredit").value(1.5))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].workDays").value(7.5))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].dailyWorkDays.1").value(2.0))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].dailyWorkDays.2").value(1.5))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].dailyWorkDays.3").value(3.0))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].dailyWorkDays.4").value(1.0))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].overtimeHours").value(3.0))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.employees[0].lateCount").value(0));
+
+        mockMvc.perform(get("/api/attendance/" + empId + "/logs").param("year", "2026").param("month", "6"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.summary.workDays").value(7.5))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.days[1].status").value("HOLIDAY"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.days[1].workDays").value(1.5))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.days[1].holidayName").value("Lễ công ty"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.days[3].status").value("PRESENT"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.days[3].shiftStart").value("09:30"));
     }
 }

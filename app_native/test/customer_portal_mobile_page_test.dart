@@ -1,13 +1,16 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import 'package:system_inverter_likenew/app/theme_provider.dart';
 import 'package:system_inverter_likenew/screens/customer_portal_mobile_page.dart';
+import 'package:system_inverter_likenew/theme/app_colors.dart';
 import 'package:system_inverter_likenew/utils/api_client.dart';
 import 'package:system_inverter_likenew/utils/auth_provider.dart';
 
@@ -133,9 +136,107 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify AppBar
-    expect(find.text('CỔNG KHÁCH HÀNG'), findsOneWidget);
-    expect(find.text('Theo dõi tiến độ sửa chữa thiết bị'), findsOneWidget);
+    // Verify synchronized solid brandNavy AppBar with centered logo (no gradient hero)
+    expect(find.byKey(const ValueKey('home_hero_header')), findsNothing);
+    expect(find.byKey(const ValueKey('home_app_bar')), findsOneWidget);
+    final homeAppBar = tester.widget<AppBar>(
+      find.byKey(const ValueKey('home_app_bar')),
+    );
+    expect(homeAppBar.backgroundColor, AppColors.brandNavy);
+    expect(homeAppBar.centerTitle, isTrue);
+    expect(find.byKey(const ValueKey('home_header_logo')), findsOneWidget);
+
+    // Verify greeting below AppBar, 4 icon-only actions below greeting & above banner
+    expect(find.byKey(const ValueKey('header_customer_name')), findsOneWidget);
+    expect(find.text('Chào Cong Ty Tnhh Tu Dong Hoa Bien Tany,'), findsOneWidget);
+    expect(find.text('Chúc bạn một ngày tốt lành'), findsOneWidget);
+    expect(find.byKey(const ValueKey('header_customer_subtitle')), findsNothing);
+    expect(find.text('Anh Bientan'), findsNothing);
+    expect(find.text('0988 776 655'), findsNothing);
+    expect(find.byKey(const ValueKey('header_warranty_button')), findsNothing);
+    expect(find.byKey(const ValueKey('header_support_button')), findsNothing);
+    expect(find.byKey(const ValueKey('header_settings_button')), findsNothing);
+    expect(find.byKey(const ValueKey('home_support_cta_banner')), findsNothing);
+    expect(find.text('Liên hệ kỹ thuật 24/7'), findsNothing);
+    expect(find.text('Cần gửi thêm thiết bị sửa mới?'), findsNothing);
+
+    expect(find.byKey(const ValueKey('home_feature_grid')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_tile_create_order')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_tile_services')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_tile_confirmations')), findsNothing);
+    expect(find.byKey(const ValueKey('home_tile_warranty')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_tile_more_features')), findsOneWidget);
+    final homeFeatureSvgs = tester
+        .widgetList<SvgPicture>(
+          find.descendant(
+            of: find.byKey(const ValueKey('home_feature_grid')),
+            matching: find.byType(SvgPicture),
+          ),
+        )
+        .map((svg) => (svg.bytesLoader as SvgAssetLoader).assetName)
+        .toList();
+    expect(homeFeatureSvgs, [
+      'assets/icons/tao_yeu_cau_sua_chua.svg',
+      'assets/icons/dich_vu.svg',
+      'assets/icons/chuc_nang_khac.svg',
+    ]);
+    expect(find.byKey(const ValueKey('home_banner_carousel')), findsOneWidget);
+
+    final greetingRect = tester.getRect(
+      find.byKey(const ValueKey('header_customer_name')),
+    );
+    final actionsRect = tester.getRect(
+      find.byKey(const ValueKey('home_feature_grid')),
+    );
+    final bannerRect = tester.getRect(
+      find.byKey(const ValueKey('home_banner_carousel')),
+    );
+    expect(greetingRect.bottom, lessThan(actionsRect.top));
+    expect(actionsRect.bottom, lessThan(bannerRect.top));
+
+    // Verify Plan A modules below Banner on Home screen
+    expect(find.byKey(const ValueKey('home_overview_kpi_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_kpi_in_progress')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_kpi_pending_confirm')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_kpi_completed')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_action_required_section')), findsNothing);
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('home_active_order_spotlight')),
+      find.byType(ListView).first,
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home_active_order_spotlight')), findsOneWidget);
+    expect(find.text('Đơn mới nhất'), findsOneWidget);
+    expect(find.text('Chưa có thiết bị đang sửa chữa'), findsOneWidget);
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('home_workshop_quick_card')),
+      find.byType(ListView).first,
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home_workshop_quick_card')), findsOneWidget);
+    expect(find.text('Trung tâm kỹ thuật LikeNew'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_workshop_directions_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_workshop_map_btn')), findsOneWidget);
+
+    expect(find.byType(PopupMenuButton<String>), findsNothing);
+    expect(find.byKey(const ValueKey('portal_notification_bell')), findsNothing);
+
+    // Verify redesigned Bottom Navigation Bar
+    expect(find.byKey(const ValueKey('customer_nav_home')), findsOneWidget);
+    expect(find.text('Trang chủ'), findsOneWidget);
+    expect(find.byKey(const ValueKey('customer_nav_orders')), findsOneWidget);
+    expect(find.text('Đơn hàng'), findsOneWidget);
+    expect(find.byKey(const ValueKey('customer_nav_feedback')), findsNothing);
+    expect(find.text('Phản hồi'), findsNothing);
+    expect(find.byKey(const ValueKey('customer_nav_contact')), findsOneWidget);
+    expect(find.text('Liên hệ'), findsOneWidget);
+    expect(find.text('Tạo đơn'), findsNothing);
+    expect(find.byKey(const ValueKey('customer_nav_notifications')), findsOneWidget);
+    expect(find.byKey(const ValueKey('customer_nav_profile')), findsOneWidget);
 
     // Verify Banner Management carousel replaces old VIP hero & metrics card
     expect(find.text('Bảo trì biến tần định kỳ'), findsOneWidget);
@@ -144,45 +245,66 @@ void main() {
     expect(find.text('ĐỐI TÁC DOANH NGHIỆP'), findsNothing);
     expect(find.text('Chat Zalo Tiếp Nhận'), findsNothing);
 
-    // Verify Search Bar & Quick Filters
-    expect(find.byType(TextField), findsOneWidget);
+    // Verify search bar and orders list are hidden on Home screen
+    expect(find.byType(TextField), findsNothing);
     expect(find.byIcon(LucideIcons.qrCode), findsNothing);
+    expect(find.text('Đơn hàng sửa chữa'), findsNothing);
+    expect(find.text('Tất cả (0)'), findsNothing);
+    expect(find.text('Chưa có đơn sửa chữa nào'), findsNothing);
+
+    // Navigate to Đơn hàng tab (replacing Phản hồi on navbar) -> displays search bar, orders list & filters
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Cần gửi thêm thiết bị sửa mới?'), findsNothing);
+
+    expect(find.byKey(const ValueKey('page_header_title')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
+      'Đơn hàng',
+    );
+    expect(find.byKey(const ValueKey('customer_orders_list_view')), findsOneWidget);
     expect(find.text('Tất cả (0)'), findsOneWidget);
     expect(find.text('Đang xử lý (0)'), findsOneWidget);
     expect(find.text('Sẵn sàng nhận (0)'), findsOneWidget);
 
-    // Verify Empty State
+    // Verify Empty State inside Đơn hàng tab
     expect(find.text('Chưa có đơn sửa chữa nào'), findsOneWidget);
     expect(find.text('Liên hệ gửi máy mới'), findsOneWidget);
 
-    // Verify Profile dialog contains moved partner identity, copyable customer code, and call tech button
-    final popupBtn = find.byType(PopupMenuButton<String>);
-    expect(popupBtn, findsOneWidget);
-    await tester.tap(popupBtn);
+    // Navigate to dedicated Cá nhân page from bottom navbar -> Header shows centered 'Cá nhân' only
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
-    expect(find.text('Đổi mật khẩu'), findsOneWidget);
-    expect(find.text('Đăng xuất'), findsOneWidget);
+    expect(find.byKey(const ValueKey('page_header_title')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
+      'Cá nhân',
+    );
+    expect(find.byKey(const ValueKey('header_warranty_button')), findsNothing);
+    expect(find.byKey(const ValueKey('header_settings_button')), findsNothing);
 
-    await tester.tap(find.text('Hồ sơ cá nhân'));
-    await tester.pumpAndSettle();
-
+    expect(find.byKey(const ValueKey('customer_profile_page')), findsOneWidget);
     expect(find.text('ĐỐI TÁC DOANH NGHIỆP'), findsOneWidget);
     expect(find.text('24/7'), findsOneWidget);
     expect(find.text('Cong Ty Tnhh Tu Dong Hoa Bien Tany'), findsWidgets);
-    await tester.ensureVisible(find.text('#KH-6f791dd82cd54f6ea4fd1bfe97860701'));
     expect(find.text('#KH-6f791dd82cd54f6ea4fd1bfe97860701'), findsOneWidget);
     expect(find.text('Gọi kỹ thuật'), findsOneWidget);
     expect(find.byIcon(LucideIcons.copy), findsOneWidget);
+    expect(find.text('THÔNG TIN KHÁCH HÀNG'), findsNothing);
+    expect(find.text('CÀI ĐẶT ỨNG DỤNG'), findsNothing);
+    expect(find.text('BẢO MẬT & TÀI KHOẢN'), findsNothing);
+    expect(find.text('Giao diện ứng dụng'), findsOneWidget);
 
-    await tester.tap(find.byIcon(LucideIcons.x));
+    // Scroll to logout on dedicated profile page and confirm logout
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('profile_logout_row')),
+      find.byKey(const ValueKey('customer_profile_page')),
+      const Offset(0, -250),
+    );
     await tester.pumpAndSettle();
-
-    // Tap logout in menu
-    await tester.tap(popupBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Đăng xuất'));
+    await tester.tap(find.byKey(const ValueKey('profile_logout_row')));
     await tester.pumpAndSettle();
 
     // Confirm dialog
@@ -391,8 +513,13 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify dynamic Vietnamese label and single phone contact rendered
-    expect(find.byTooltip('Tổng đài kỹ thuật 24/7: 0964 266 771'), findsOneWidget);
+    // Verify dynamic Vietnamese label and single phone contact rendered inside Liên hệ sheet
+    await tester.tap(find.byKey(const ValueKey('customer_nav_contact')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Tổng đài kỹ thuật 24/7: 0964 266 771'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('CustomerPortalMobilePage loads and displays account profile in VIP card and opens profile dialog', (tester) async {
@@ -496,22 +623,21 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Open popup menu and tap 'Hồ sơ cá nhân'
-    final popupBtn = find.byType(PopupMenuButton<String>);
-    await tester.tap(popupBtn);
+    // Open dedicated Cá nhân tab and tap 'Hồ sơ cá nhân'
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
-    await tester.tap(find.text('Hồ sơ cá nhân'));
+    expect(find.byKey(const ValueKey('profile_edit_button')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('profile_edit_button')));
     await tester.pumpAndSettle();
 
     // Verify profile dialog opened with moved enterprise details
     expect(find.text('Thông tin tài khoản'), findsOneWidget);
-    expect(find.text('ĐỐI TÁC DOANH NGHIỆP'), findsOneWidget);
-    await tester.ensureVisible(find.text('#KH-TEST-01'));
-    expect(find.text('#KH-TEST-01'), findsOneWidget);
-    expect(find.text('0312345678'), findsOneWidget);
-    expect(find.text('123 Đường ABC, TP.HCM'), findsOneWidget);
+    expect(find.text('ĐỐI TÁC DOANH NGHIỆP'), findsWidgets);
+    await tester.ensureVisible(find.text('#KH-TEST-01').last);
+    expect(find.text('#KH-TEST-01'), findsWidgets);
+    expect(find.text('0312345678'), findsWidgets);
+    expect(find.text('123 Đường ABC, TP.HCM'), findsWidgets);
     expect(find.text('Nguyễn Văn Tuấn'), findsWidgets);
 
     // Contact name and phone editing fields are hidden; shown read-only in info card
@@ -536,12 +662,10 @@ void main() {
 
     // Verify SnackBar and preserved read-only contact info when re-opening profile dialog
     expect(find.text('Cập nhật thông tin tài khoản thành công!'), findsOneWidget);
-    await tester.tap(popupBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Hồ sơ cá nhân'));
+    await tester.tap(find.byKey(const ValueKey('profile_edit_button')));
     await tester.pumpAndSettle();
     expect(find.text('Nguyễn Văn Tuấn'), findsWidgets);
-    expect(find.text('contact@bientan.vn'), findsOneWidget);
+    expect(find.text('contact@bientan.vn'), findsWidgets);
   });
 
   testWidgets('CustomerPortalMobilePage displays application logo, distinct status badges, and supports time/device filtering', (tester) async {
@@ -740,23 +864,15 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Open profile dialog where customer code is now located
-    await tester.tap(find.byType(PopupMenuButton<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Hồ sơ cá nhân'));
+    // Open dedicated Cá nhân page where customer code is prominently displayed
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
 
     // Verify full customer code format (#KH-0667c50aa720) is rendered and copyable
-    await tester.dragUntilVisible(
-      find.text('#KH-0667c50aa720'),
-      find.byType(ListView).last,
-      const Offset(0, -180),
-    );
-    await tester.pumpAndSettle();
     expect(find.text('#KH-0667c50aa720'), findsOneWidget);
 
     // Tap copy button on customer code
-    await tester.tap(find.text('#KH-0667c50aa720'));
+    await tester.tap(find.byKey(const ValueKey('profile_copy_customer_code')));
     await tester.pumpAndSettle();
 
     // Verify copy feedback snackbar shows full customer code
@@ -877,10 +993,12 @@ void main() {
     expect(find.text('Hình ảnh bo mạch, xung kích IGBT và tem kiểm định tải sẽ xuất hiện tại đây khi nghiệm thu.'), findsOneWidget);
   });
 
-  testWidgets('CustomerPortalMobilePage profile menu uses modern layout, formatted phone, dividers, and synced notification dot', (tester) async {
+  testWidgets('CustomerPortalMobilePage opens dedicated Notifications page from navbar, supports unread filter, mark-all-read, header Warranty/Support pages, and App Settings', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(() => tester.view.resetPhysicalSize());
+
+    bool markedAllRead = false;
 
     final mockClient = MockClient((request) async {
       if (request.url.path == '/api/v1/auth/login') {
@@ -902,7 +1020,76 @@ void main() {
       }
       if (request.url.path == '/api/v1/customer/orders') {
         return http.Response(
-          jsonEncode({'content': [], 'totalElements': 0}),
+          jsonEncode({
+            'content': [
+              {
+                'id': 'ord-notif-1',
+                'orderCode': 'SC-2026-088',
+                'deviceName': 'Biến tần Delta VFD-E',
+                'deviceType': 'Biến tần',
+                'status': 'CHECKING',
+                'confirmationStatus': 'PENDING_CUSTOMER',
+                'receivedAt': '2026-12-01T08:00:00Z',
+              },
+              {
+                'id': 'ord-notif-2',
+                'orderCode': 'SC-2026-089',
+                'deviceName': 'PLC Mitsubishi FX3U',
+                'deviceType': 'PLC',
+                'status': 'COMPLETED',
+                'confirmationStatus': 'APPROVED',
+                'receivedAt': '2026-11-29T08:00:00Z',
+              },
+            ],
+            'totalElements': 2,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/notifications/unread-count') {
+        return http.Response(
+          jsonEncode({'data': {'unreadCount': markedAllRead ? 0 : 1}}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/notifications') {
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'content': [
+                {
+                  'id': 'n-1',
+                  'title': 'Báo giá đơn SC-2026-088 đã sẵn sàng',
+                  'body': 'Vui lòng xem và xác nhận báo giá sửa chữa.',
+                  'type': 'QUOTATION_SENT',
+                  'refType': 'REPAIR_QUOTATION',
+                  'refId': 'q-1',
+                  'isRead': markedAllRead,
+                  'createdAt': '2026-12-01T09:00:00Z',
+                },
+                {
+                  'id': 'n-2',
+                  'title': 'Đã tiếp nhận thiết bị',
+                  'body': 'Xưởng đã tiếp nhận biến tần của bạn.',
+                  'type': 'ORDER_CREATED',
+                  'refType': 'REPAIR_ORDER',
+                  'refId': 'ord-9',
+                  'isRead': true,
+                  'createdAt': '2026-11-30T09:00:00Z',
+                },
+              ],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/notifications/read-all' && request.method == 'PUT') {
+        markedAllRead = true;
+        return http.Response(
+          jsonEncode({'success': true}),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
@@ -912,16 +1099,23 @@ void main() {
 
     final apiClient = ApiClient(client: mockClient, baseUrl: 'https://test.api');
     final auth = AuthProvider(apiClient: apiClient);
+    final themeProvider = ThemeProvider();
     await auth.login(username: '0964384499', password: 'password');
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<AuthProvider>.value(value: auth),
+          ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
         ],
-        child: MaterialApp(
-          home: CustomerPortalMobilePage(
-            onLogout: () async {},
+        child: Consumer<ThemeProvider>(
+          builder: (_, theme, _) => MaterialApp(
+            themeMode: theme.themeMode,
+            theme: ThemeData.light(),
+            darkTheme: ThemeData.dark(),
+            home: CustomerPortalMobilePage(
+              onLogout: () async {},
+            ),
           ),
         ),
       ),
@@ -929,72 +1123,200 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Avatar notification dot is shown
-    expect(find.byKey(const ValueKey('avatar_notification_dot')), findsOneWidget);
+    // Home hero displays greeting with customer name and hides phone badge & top-right header buttons
+    expect(find.byKey(const ValueKey('header_customer_name')), findsOneWidget);
+    expect(find.text('Chào Anh Long Nha Trang,'), findsOneWidget);
+    expect(find.text('0964 384 499'), findsNothing);
+    expect(find.byKey(const ValueKey('header_warranty_button')), findsNothing);
+    expect(find.byKey(const ValueKey('header_support_button')), findsNothing);
+    expect(find.byKey(const ValueKey('header_settings_button')), findsNothing);
 
-    // Open profile popup menu
-    final popupBtn = find.byType(PopupMenuButton<String>);
-    final popupWidget = tester.widget<PopupMenuButton<String>>(popupBtn);
-    final shape = popupWidget.shape as RoundedRectangleBorder;
-    expect(shape.borderRadius, BorderRadius.circular(12));
-    expect(shape.side.color, const Color(0xFFF1F5F9));
-    expect(shape.side.width, 1);
-    expect(popupWidget.color, Colors.white);
+    // Unread notification badge is shown on bottom navbar (NOT header)
+    expect(find.byKey(const ValueKey('customer_nav_notification_badge')), findsOneWidget);
+    expect(find.text('1'), findsWidgets);
 
-    await tester.tap(popupBtn);
+    // Tap Warranty tile on Home -> opens dedicated Warranty page
+    await tester.tap(find.byKey(const ValueKey('home_tile_warranty')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('customer_warranty_page')), findsOneWidget);
+    expect(find.text('Sổ bảo hành điện tử'), findsWidgets);
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
-    // Formatted phone & header typography
-    final phoneFinder = find.text('0964 384 499');
-    expect(phoneFinder, findsOneWidget);
-    final phoneText = tester.widget<Text>(phoneFinder);
-    expect(phoneText.style?.fontSize, 13);
-    expect(phoneText.style?.fontWeight, FontWeight.w400);
-    expect(phoneText.style?.color, const Color(0xFF6B7280));
+    // Tap "Các tính năng khác" on Home -> opens All Features page containing all app features
+    await tester.tap(find.byKey(const ValueKey('home_tile_more_features')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('customer_all_features_page')), findsOneWidget);
+    expect(find.text('Tất cả tính năng'), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_create_order')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_services')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_orders')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_confirmations')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_warranty')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_chat')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_direct_call')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_feedback')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all_features_tile_workshop')), findsOneWidget);
 
-    final menuNameText = tester.widget<Text>(find.text('Anh Long Nha Trang').last);
-    expect(menuNameText.style?.fontSize, 15);
-    expect(menuNameText.style?.fontWeight, FontWeight.w600);
-    expect(menuNameText.style?.color, const Color(0xFF111827));
+    // Open Workshop/Support page from All Features
+    await tester.tap(find.byKey(const ValueKey('all_features_tile_workshop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('customer_support_page')), findsOneWidget);
+    expect(find.text('Hỗ trợ & Liên hệ'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-    // Synced 6px red dot next to 'Hồ sơ cá nhân'
-    final menuDotFinder = find.byKey(const ValueKey('profile_menu_notification_dot'));
-    expect(menuDotFinder, findsOneWidget);
-    final menuDotSize = tester.getSize(menuDotFinder);
-    expect(menuDotSize, const Size(6, 6));
+    // Open Feedback page from All Features
+    await tester.tap(find.byKey(const ValueKey('home_tile_more_features')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('all_features_tile_feedback')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('customer_feedback_page')), findsOneWidget);
+    expect(find.text('Phản hồi'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-    // Menu item typography and icons
-    final profileItemText = tester.widget<Text>(find.text('Hồ sơ cá nhân'));
-    expect(profileItemText.style?.fontSize, 14);
-    expect(profileItemText.style?.fontWeight, FontWeight.w500);
-
-    final logoutItemText = tester.widget<Text>(find.text('Đăng xuất'));
-    expect(logoutItemText.style?.fontSize, 14);
-    expect(logoutItemText.style?.fontWeight, FontWeight.w500);
-    expect(logoutItemText.style?.color, const Color(0xFFDC2626));
-
-    // Two light-gray dividers (under phone and above logout)
-    final dividerBoxes = find.byWidgetPredicate(
-      (w) => w is ColoredBox && w.color == const Color(0xFFF1F5F9),
+    // Tap Orders tab -> Header shows centered 'Đơn hàng' only
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
+      'Đơn hàng',
     );
-    expect(dividerBoxes, findsNWidgets(2));
+    expect(find.byKey(const ValueKey('header_warranty_button')), findsNothing);
 
-    // Hover/highlight block styling for normal & logout items
-    final profileInkWell = tester.widget<InkWell>(
-      find.ancestor(of: find.text('Hồ sơ cá nhân'), matching: find.byType(InkWell)).first,
+    // Tap Notifications tab in bottom navbar -> Header shows centered 'Thông báo' only
+    await tester.tap(find.byKey(const ValueKey('customer_nav_notifications')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
+      'Thông báo',
     );
-    final changePwdInkWell = tester.widget<InkWell>(
-      find.ancestor(of: find.text('Đổi mật khẩu'), matching: find.byType(InkWell)).first,
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.centerTitle, isTrue);
+    expect(appBar.actions, isNull);
+
+    // Dedicated Notifications page shows Confirmation, Orders, and Updates (Order Statuses section hidden)
+    expect(find.byKey(const ValueKey('customer_notifications_page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notif_section_confirmations')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notif_section_order_statuses')), findsNothing);
+    expect(find.byKey(const ValueKey('notifications_filter_status')), findsNothing);
+    expect(find.text('SC-2026-088'), findsWidgets);
+    expect(find.text('Chờ xác nhận'), findsOneWidget);
+    expect(find.text('1 thông báo chưa đọc'), findsOneWidget);
+
+    // Filter to 'Xác nhận đơn hàng' -> shows ONLY confirmations (updates are in their own category)
+    await tester.tap(find.byKey(const ValueKey('notifications_filter_confirmation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notif_section_confirmations')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notif_section_updates')), findsNothing);
+    expect(find.text('SC-2026-088'), findsOneWidget);
+
+    // Filter to dedicated 'Thông báo cập nhật' category
+    await tester.ensureVisible(find.byKey(const ValueKey('notifications_filter_updates')));
+    await tester.tap(find.byKey(const ValueKey('notifications_filter_updates')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notif_section_updates')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notif_section_confirmations')), findsNothing);
+    expect(find.byKey(const ValueKey('notif_section_orders')), findsNothing);
+    expect(find.text('Báo giá đơn SC-2026-088 đã sẵn sàng'), findsOneWidget);
+    expect(find.text('Đã tiếp nhận thiết bị'), findsOneWidget);
+
+    // Filter to unread only
+    await tester.ensureVisible(find.byKey(const ValueKey('notifications_filter_unread')));
+    await tester.tap(find.byKey(const ValueKey('notifications_filter_unread')));
+    await tester.pumpAndSettle();
+    expect(find.text('Báo giá đơn SC-2026-088 đã sẵn sàng'), findsOneWidget);
+    expect(find.text('Đã tiếp nhận thiết bị'), findsNothing);
+
+    // Mark all read
+    await tester.tap(find.byKey(const ValueKey('notifications_mark_all_read_btn')));
+    await tester.pumpAndSettle();
+    expect(markedAllRead, isTrue);
+    expect(find.byKey(const ValueKey('customer_nav_notification_badge')), findsNothing);
+    expect(find.text('Không có thông báo chưa đọc'), findsOneWidget);
+
+    // Return to Home tab -> open All Features -> tap Settings -> jumps to Cá nhân & toggles dark mode
+    await tester.tap(find.byKey(const ValueKey('customer_nav_home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home_tile_more_features')));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('all_features_tile_settings')),
+      find.byType(ListView).last,
+      const Offset(0, -250),
     );
-    final logoutInkWell = tester.widget<InkWell>(
-      find.ancestor(of: find.text('Đăng xuất'), matching: find.byType(InkWell)).first,
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('all_features_tile_settings')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
+      'Cá nhân',
     );
-    expect(profileInkWell.borderRadius, BorderRadius.circular(8));
-    expect(profileInkWell.hoverColor, const Color(0xFFF8FAFC));
-    expect(changePwdInkWell.borderRadius, BorderRadius.circular(8));
-    expect(changePwdInkWell.hoverColor, const Color(0xFFF8FAFC));
-    expect(logoutInkWell.borderRadius, BorderRadius.circular(8));
-    expect(logoutInkWell.hoverColor, const Color(0xFFFEF2F2));
+    expect(find.byKey(const ValueKey('customer_profile_page')), findsOneWidget);
+    expect(find.text('THÔNG TIN KHÁCH HÀNG'), findsNothing);
+    expect(find.text('CÀI ĐẶT ỨNG DỤNG'), findsNothing);
+    expect(find.text('BẢO MẬT & TÀI KHOẢN'), findsNothing);
+    expect(find.text('Giao diện ứng dụng'), findsOneWidget);
+    expect(themeProvider.themeMode, ThemeMode.system);
+    expect(themeProvider.isSystem, isTrue);
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('customer_theme_mode_selector')),
+      find.byKey(const ValueKey('customer_profile_page')),
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to Dark mode
+    await tester.tap(find.byKey(const ValueKey('customer_theme_mode_dark')));
+    await tester.pumpAndSettle();
+    expect(themeProvider.themeMode, ThemeMode.dark);
+    expect(themeProvider.isDark, isTrue);
+
+    // Verify Home "Xác nhận đơn" action card uses high-contrast brandCyan in dark mode
+    await tester.tap(find.byKey(const ValueKey('customer_nav_home')));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('home_action_required_section')),
+      find.byType(ListView).first,
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
+    final confirmCtaText = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('home_action_required_section')),
+        matching: find.text('Xác nhận'),
+      ),
+    );
+    expect(confirmCtaText.style?.color, AppColors.brandCyan);
+
+    // Return to Profile -> switch to Light, then back to System and follow OS brightness
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('customer_theme_mode_selector')),
+      find.byKey(const ValueKey('customer_profile_page')),
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('customer_theme_mode_light')));
+    await tester.pumpAndSettle();
+    expect(themeProvider.themeMode, ThemeMode.light);
+
+    await tester.tap(find.byKey(const ValueKey('customer_theme_mode_system')));
+    await tester.pumpAndSettle();
+    expect(themeProvider.themeMode, ThemeMode.system);
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(() => tester.platformDispatcher.clearPlatformBrightnessTestValue());
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Theo cài đặt máy (hiện tại: Nền tối)'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('CustomerPortalMobilePage profile email uses backend email and never falls back to username', (tester) async {
@@ -1069,9 +1391,9 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Hồ sơ cá nhân'));
+    await tester.tap(find.byKey(const ValueKey('profile_edit_button')));
     await tester.pumpAndSettle();
 
     // Email TextField must be empty when backend returns null (not username '0964384499')
@@ -1161,6 +1483,9 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('RO-20261106-005'));
@@ -1364,6 +1689,14 @@ void main() {
     );
 
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.text('RO-20261106-005'),
+      find.byKey(const ValueKey('customer_orders_list_view')),
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('RO-20261106-005'));
     await tester.pumpAndSettle();
 
@@ -1565,6 +1898,14 @@ void main() {
     );
 
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+      find.text('RO-20261106-009'),
+      find.byKey(const ValueKey('customer_orders_list_view')),
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('RO-20261106-009'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('order_confirm_button')));
@@ -1656,7 +1997,650 @@ void main() {
     );
 
     await tester.pumpAndSettle();
+    // Full order list warning badge is hidden on Home, while Plan A Action Required + Active Order Spotlight are shown
+    expect(find.text('Cảnh báo: Chờ xác nhận'), findsNothing);
+    expect(find.byKey(const ValueKey('home_overview_kpi_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_action_required_section')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home_action_required_section')),
+        matching: find.text('Xác nhận đơn'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Xác nhận đơn RO-WARN-001'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_active_order_spotlight')), findsOneWidget);
+    // Navigate to Đơn hàng tab to inspect order warning badge
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
     expect(find.text('Cảnh báo: Chờ xác nhận'), findsOneWidget);
+  });
+
+  testWidgets('Center Liên hệ navbar opens 2 options (Chat & Liên hệ trực tiếp) and supports in-app chat', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final List<Map<String, dynamic>> sentMessages = [];
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/login') {
+        return http.Response(
+          jsonEncode({
+            'accessToken': 'test-token',
+            'refreshToken': 'test-refresh-token',
+            'userInfo': {
+              'id': 'cust-user-1',
+              'username': 'khachhangchat',
+              'fullName': 'Cong Ty ABC',
+              'role': 'CUSTOMER',
+              'status': 'ACTIVE',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/orders') {
+        return http.Response(
+          jsonEncode({'content': [], 'totalElements': 0}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/support-chat') {
+        return http.Response(
+          jsonEncode({
+            'id': 'conv-support-1',
+            'type': 'GROUP',
+            'name': 'Hỗ trợ • Cong Ty ABC',
+            'members': [],
+            'unreadCount': 0,
+            'createdAt': '2026-12-02T08:00:00Z',
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/support-chat/messages' &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'content': [
+              {
+                'id': 'msg-1',
+                'conversationId': 'conv-support-1',
+                'sender': {
+                  'id': 'staff-1',
+                  'fullName': 'KTV Minh',
+                  'avatarUrl': null,
+                },
+                'content': 'Chào anh, kỹ thuật LikeNew có thể hỗ trợ gì ạ?',
+                'mediaUrl': null,
+                'messageType': 'TEXT',
+                'sentAt': '2026-12-02T08:01:00Z',
+                'readByUserIds': ['staff-1'],
+              },
+            ],
+            'last': true,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/support-chat/messages' &&
+          request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentMessages.add(body);
+        return http.Response(
+          jsonEncode({
+            'id': 'msg-2',
+            'conversationId': 'conv-support-1',
+            'sender': {
+              'id': 'cust-user-1',
+              'fullName': 'Cong Ty ABC',
+              'avatarUrl': null,
+            },
+            'content': body['content'],
+            'mediaUrl': null,
+            'messageType': 'TEXT',
+            'sentAt': '2026-12-02T08:02:00Z',
+            'readByUserIds': ['cust-user-1'],
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/support-chat/read') {
+        return http.Response(
+          jsonEncode({'success': true}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('Not Found', 404);
+    });
+
+    final apiClient = ApiClient(client: mockClient, baseUrl: 'https://test.api');
+    final auth = AuthProvider(apiClient: apiClient);
+    await auth.login(username: 'khachhangchat', password: 'password');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
+        child: MaterialApp(
+          home: CustomerPortalMobilePage(onLogout: () async {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tap center "Liên hệ" button
+    await tester.tap(find.byKey(const ValueKey('customer_nav_contact')));
+    await tester.pumpAndSettle();
+
+    // Verify bottom sheet displays both "Chat" and "Liên hệ trực tiếp"
+    expect(
+      find.byKey(const ValueKey('customer_contact_options_sheet')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('contact_option_chat')), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('contact_option_direct_call')),
+      findsOneWidget,
+    );
+    expect(find.text('Liên hệ trực tiếp'), findsOneWidget);
+
+    // Tap "Chat" to open in-app support chat page
+    await tester.tap(find.byKey(const ValueKey('contact_option_chat')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('customer_support_chat_page')),
+      findsOneWidget,
+    );
+    expect(find.text('Chat hỗ trợ kỹ thuật'), findsOneWidget);
+    expect(
+      find.text('Chào anh, kỹ thuật LikeNew có thể hỗ trợ gì ạ?'),
+      findsOneWidget,
+    );
+
+    // Send a message from the customer
+    await tester.enterText(
+      find.byKey(const ValueKey('support_chat_input')),
+      'Kiểm tra giúp mình biến tần ATV310 nhé',
+    );
+    await tester.tap(find.byKey(const ValueKey('support_chat_send_button')));
+    await tester.pumpAndSettle();
+
+    expect(sentMessages.length, 1);
+    expect(sentMessages.first['content'], 'Kiểm tra giúp mình biến tần ATV310 nhé');
+    expect(
+      find.text('Kiểm tra giúp mình biến tần ATV310 nhé'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('CustomerPortalMobilePage opens Đặt dịch vụ page with 4 services and submits booking request', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    Map<String, dynamic>? submittedPayload;
+
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/login') {
+        return http.Response(
+          jsonEncode({
+            'accessToken': 'test-token',
+            'refreshToken': 'test-refresh-token',
+            'userInfo': {
+              'id': 'cust-user-2',
+              'username': 'khachhangdv',
+              'fullName': 'Cong Ty Solar & Inverter',
+              'role': 'CUSTOMER',
+              'status': 'ACTIVE',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/orders') {
+        return http.Response(
+          jsonEncode({'content': [], 'totalElements': 0}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/account-profile') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'customerName': 'Cong Ty Solar & Inverter',
+              'companyAddress': 'KCN VSIP II, Bình Dương',
+              'phone': '0912345678',
+              'username': 'khachhangdv',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/repair-requests' &&
+          request.method == 'POST') {
+        submittedPayload = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'id': 'req-dv-1',
+            'requestCode': 'REQ-DV-2026-01',
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('Not Found', 404);
+    });
+
+    final apiClient = ApiClient(client: mockClient, baseUrl: 'https://test.api');
+    final auth = AuthProvider(apiClient: apiClient);
+    await auth.login(username: 'khachhangdv', password: 'password');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
+        child: MaterialApp(
+          home: CustomerPortalMobilePage(onLogout: () async {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Home has "Dịch vụ" instead of "Xác nhận đơn"
+    expect(find.byKey(const ValueKey('home_tile_services')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_tile_confirmations')), findsNothing);
+
+    // Open "Đặt dịch vụ" page from Home
+    await tester.tap(find.byKey(const ValueKey('home_tile_services')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('customer_service_booking_page')),
+      findsOneWidget,
+    );
+    expect(find.text('Đặt dịch vụ'), findsOneWidget);
+
+    // Verify all 4 requested services are displayed
+    expect(find.text('Sửa chữa biến tần chuyên sâu'), findsOneWidget);
+    expect(
+      find.text('Lắp đặt hệ thống năng lượng mặt trời'),
+      findsOneWidget,
+    );
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('service_card_onsite_maintenance')),
+      find.byType(ListView).first,
+      const Offset(0, -220),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Dịch vụ bảo dưỡng tận nơi'), findsOneWidget);
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('service_card_solar_om')),
+      find.byType(ListView).first,
+      const Offset(0, -220),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Vận hành bảo trì hệ thống năng lượng mặt trời'),
+      findsOneWidget,
+    );
+
+    // Scroll back up and book "Lắp đặt hệ thống năng lượng mặt trời"
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('service_card_solar_install_book_btn')),
+      find.byType(ListView).first,
+      const Offset(0, 260),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('service_card_solar_install_book_btn')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('service_booking_sheet')), findsOneWidget);
+    expect(
+      find.widgetWithText(TextField, 'KCN VSIP II, Bình Dương'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('service_booking_scope_input')),
+      'Hệ thống áp mái 100kWp',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('service_booking_notes_input')),
+      'Cần khảo sát mái tôn nhà xưởng trong tuần này',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('service_booking_submit_btn')),
+    );
+    await tester.tap(find.byKey(const ValueKey('service_booking_submit_btn')));
+    await tester.pumpAndSettle();
+
+    expect(submittedPayload, isNotNull);
+    expect(
+      submittedPayload!['deviceName'],
+      '[Dịch vụ] Lắp đặt hệ thống năng lượng mặt trời',
+    );
+    expect(submittedPayload!['deviceType'], 'Dịch vụ kỹ thuật');
+    expect(
+      submittedPayload!['issueDescription'],
+      contains('Hệ thống áp mái 100kWp'),
+    );
+    expect(
+      submittedPayload!['issueDescription'],
+      contains('KCN VSIP II, Bình Dương'),
+    );
+    expect(
+      submittedPayload!['issueDescription'],
+      contains('Cần khảo sát mái tôn nhà xưởng trong tuần này'),
+    );
+
+    expect(
+      find.byKey(const ValueKey('service_booking_success_dialog')),
+      findsOneWidget,
+    );
+    expect(find.text('REQ-DV-2026-01'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Đóng'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Open All Features -> both "Xác nhận đơn hàng" & "Đặt dịch vụ" exist, and tapping "Đặt dịch vụ" opens booking page
+    await tester.tap(find.byKey(const ValueKey('home_tile_more_features')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('all_features_tile_confirmations')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('all_features_tile_services')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('all_features_tile_services')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('customer_service_booking_page')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('CustomerPortalMobilePage allows rating completed and delivered orders on card and detail sheet', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final List<Map<String, dynamic>> submittedRatings = [];
+
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/login') {
+        return http.Response(
+          jsonEncode({
+            'accessToken': 'test-token',
+            'refreshToken': 'test-refresh-token',
+            'userInfo': {
+              'id': 'cust-rate-1',
+              'username': 'khachhangrate',
+              'fullName': 'Cong Ty Danh Gia',
+              'role': 'CUSTOMER',
+              'status': 'ACTIVE',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/orders') {
+        return http.Response(
+          jsonEncode({
+            'content': [
+              {
+                'id': 'ord-comp-1',
+                'orderCode': 'SC-DONE-01',
+                'deviceName': 'Biến tần Yaskawa A1000 15kW',
+                'deviceType': 'Biến tần',
+                'status': 'COMPLETED',
+                'receivedAt': '2026-11-20T08:00:00Z',
+                'completedAt': '2026-11-22T15:00:00Z',
+              },
+              {
+                'id': 'ord-del-2',
+                'orderCode': 'SC-DEL-02',
+                'deviceName': 'Biến tần Fuji Mega 22kW',
+                'deviceType': 'Biến tần',
+                'status': 'DELIVERED',
+                'receivedAt': '2026-11-10T08:00:00Z',
+                'completedAt': '2026-11-12T15:00:00Z',
+                'deliveredAt': '2026-11-13T10:00:00Z',
+              },
+              {
+                'id': 'ord-prog-3',
+                'orderCode': 'SC-WIP-03',
+                'deviceName': 'PLC Siemens S7-1200',
+                'deviceType': 'PLC',
+                'status': 'IN_PROGRESS',
+                'receivedAt': '2026-12-01T08:00:00Z',
+              },
+            ],
+            'totalElements': 3,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/orders/ord-del-2') {
+        return http.Response(
+          jsonEncode({
+            'id': 'ord-del-2',
+            'orderCode': 'SC-DEL-02',
+            'orderTitle': 'Biến tần Fuji Mega 22kW',
+            'status': 'DELIVERED',
+            'receivedAt': '2026-11-10T08:00:00Z',
+            'completedAt': '2026-11-12T15:00:00Z',
+            'deliveredAt': '2026-11-13T10:00:00Z',
+            'devices': [],
+            'updates': [],
+            'media': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/orders/ord-prog-3') {
+        return http.Response(
+          jsonEncode({
+            'id': 'ord-prog-3',
+            'orderCode': 'SC-WIP-03',
+            'orderTitle': 'PLC Siemens S7-1200',
+            'status': 'IN_PROGRESS',
+            'receivedAt': '2026-12-01T08:00:00Z',
+            'devices': [],
+            'updates': [],
+            'media': [],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/feedbacks' &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({'content': submittedRatings}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/feedbacks' &&
+          request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final created = {
+          'id': 'fb-${submittedRatings.length + 1}',
+          ...body,
+          'status': 'PENDING',
+          'statusName': 'Chờ tiếp nhận',
+        };
+        submittedRatings.add(created);
+        return http.Response(
+          jsonEncode(created),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('Not Found', 404);
+    });
+
+    final apiClient = ApiClient(client: mockClient, baseUrl: 'https://test.api');
+    final auth = AuthProvider(apiClient: apiClient);
+    await auth.login(username: 'khachhangrate', password: 'password');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
+        child: MaterialApp(
+          home: CustomerPortalMobilePage(onLogout: () async {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Home spotlight for latest COMPLETED order shows quick "Đánh giá đơn" button
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('home_spotlight_rate_btn')),
+      find.byType(ListView).first,
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home_spotlight_rate_btn')), findsOneWidget);
+
+    // Go to Đơn hàng tab
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
+
+    // COMPLETED order shows "Đánh giá đơn hàng" button, IN_PROGRESS does NOT
+    expect(
+      find.byKey(const ValueKey('order_rate_button_SC-DONE-01')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('order_rate_button_SC-WIP-03')),
+      findsNothing,
+    );
+
+    // Tap "Đánh giá đơn hàng" on SC-DONE-01
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('order_rate_button_SC-DONE-01')),
+    );
+    await tester.tap(find.byKey(const ValueKey('order_rate_button_SC-DONE-01')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('customer_order_rating_sheet')),
+      findsOneWidget,
+    );
+
+    // Select 4 stars, tap a quick tag, and add a comment
+    await tester.tap(find.byKey(const ValueKey('order_rating_star_4')));
+    await tester.pumpAndSettle();
+    expect(find.text('Hài lòng, chất lượng tốt'), findsOneWidget);
+
+    await tester.tap(find.text('Kỹ thuật nhiệt tình'));
+    await tester.enterText(
+      find.byKey(const ValueKey('order_rating_comment_input')),
+      'Sửa nhanh, chạy tải rất ổn định',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('order_rating_submit_btn')),
+    );
+    await tester.tap(find.byKey(const ValueKey('order_rating_submit_btn')));
+    await tester.pumpAndSettle();
+
+    // Verify API payload and live badge update on card
+    expect(submittedRatings.length, 1);
+    expect(submittedRatings.first['orderCode'], 'SC-DONE-01');
+    expect(submittedRatings.first['rating'], 4);
+    expect(submittedRatings.first['type'], 'SERVICE_QUALITY');
+    expect(submittedRatings.first['content'], 'Sửa nhanh, chạy tải rất ổn định');
+    expect(
+      submittedRatings.first['tags'],
+      contains('Kỹ thuật nhiệt tình'),
+    );
+
+    expect(
+      find.byKey(const ValueKey('order_rate_button_SC-DONE-01')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('order_rated_badge_SC-DONE-01')),
+      findsOneWidget,
+    );
+    expect(find.text('Đã đánh giá • 4/5 sao — Xem đánh giá'), findsOneWidget);
+
+    // Open Order Detail for DELIVERED order SC-DEL-02 -> rate from inside detail sheet
+    await tester.dragUntilVisible(
+      find.text('SC-DEL-02'),
+      find.byKey(const ValueKey('customer_orders_list_view')),
+      const Offset(0, -240),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SC-DEL-02'));
+    await tester.pumpAndSettle();
+
+    await tester.dragUntilVisible(
+      find.byKey(const ValueKey('order_detail_rate_button')),
+      find.byType(ListView).last,
+      const Offset(0, -260),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('order_detail_rate_button')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('order_detail_rate_button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('customer_order_rating_sheet')),
+      findsOneWidget,
+    );
+
+    // Quick 1-tap 5-star submit without typing comment
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('order_rating_submit_btn')),
+    );
+    await tester.tap(find.byKey(const ValueKey('order_rating_submit_btn')));
+    await tester.pumpAndSettle();
+
+    expect(submittedRatings.length, 2);
+    expect(submittedRatings.last['orderCode'], 'SC-DEL-02');
+    expect(submittedRatings.last['rating'], 5);
+    expect(
+      find.byKey(const ValueKey('order_detail_rated_card')),
+      findsOneWidget,
+    );
+    expect(find.text('5/5 sao'), findsOneWidget);
   });
 }
 

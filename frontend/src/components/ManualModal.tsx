@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React, { useState, useRef } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 import type { AttendanceCheckType } from '../mockData';
 import { getAvatarLetters } from '../utils/employee';
 import { getJsonAuthHeaders } from '../utils/auth';
@@ -14,6 +14,7 @@ interface ManualModalProps {
   onClose: () => void;
   showToast: (message: string) => void;
   onSaveSuccess: () => void;
+  defaultTime?: string;
 }
 
 export const ManualModal: React.FC<ManualModalProps> = ({
@@ -22,12 +23,13 @@ export const ManualModal: React.FC<ManualModalProps> = ({
   onClose,
   showToast,
   onSaveSuccess,
+  defaultTime = '08:30',
 }) => {
   const canAction = usePermissionCheck();
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogA11y(true, onClose, dialogRef);
   const [manualType, setManualType] = useState<AttendanceCheckType>('IN');
-  const [manualTime, setManualTime] = useState<string>('08:30');
+  const [manualTime, setManualTime] = useState<string>(defaultTime);
   const [manualNote, setManualNote] = useState<string>('');
   const [manualSubmitting, setManualSubmitting] = useState<boolean>(false);
 

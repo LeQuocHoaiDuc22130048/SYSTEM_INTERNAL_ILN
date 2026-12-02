@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Sparkles, RefreshCw, X, ArrowRight } from 'lucide-react';
+import { Sparkles, RefreshCw, X, ArrowRight } from '@/components/icons';
 import './WebUpdateBanner.css';
 
 interface WebVersionData {

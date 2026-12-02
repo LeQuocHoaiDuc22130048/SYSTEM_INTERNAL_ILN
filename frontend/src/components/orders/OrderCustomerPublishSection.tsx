@@ -5,7 +5,7 @@ import {
   Image,
   MessageSquare,
   Clock,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { CustomerUpdateResponse, CustomerMediaResponse } from '../../types/customer';
 import type { RepairMedia } from '../../types/orders';
 import {

@@ -15,7 +15,7 @@ import {
   CalendarDays,
   CalendarRange,
   SlidersHorizontal,
-} from 'lucide-react';
+} from '@/components/icons';
 import { NotificationBell } from './NotificationBell';
 import type { UserInfo } from '../mockData';
 import type { ResolvedTheme } from '../utils/theme';
@@ -23,7 +23,7 @@ import type { TimeRangePreset } from './dashboardUtils';
 import './Header.css';
 
 interface HeaderProps {
-  activeTab: 'dashboard' | 'monthly' | 'daily' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
+  activeTab: 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
   currentMonth: number;
   currentYear: number;
   prevMonth: () => void;
@@ -126,7 +126,9 @@ export const Header: React.FC<HeaderProps> = ({
                   ? 'Chấm công theo tháng'
                   : activeTab === 'daily'
                     ? 'Chấm công theo ngày'
-                    : activeTab === 'devices'
+                    : activeTab === 'schedule'
+                      ? 'Lịch làm việc & Ngày lễ'
+                      : activeTab === 'devices'
                       ? 'Trạng thái Thiết bị'
                       : activeTab === 'updates'
                         ? 'Cập nhật ứng dụng'

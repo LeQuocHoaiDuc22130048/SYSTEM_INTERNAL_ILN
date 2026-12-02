@@ -1,11 +1,18 @@
 package com.suachuabientan.system_internal.modules.attendance.controller;
 
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
+import com.suachuabientan.system_internal.modules.attendance.dto.response.WorkHolidayResponse;
+import com.suachuabientan.system_internal.modules.attendance.dto.response.WorkScheduleConfigResponse;
 import com.suachuabientan.system_internal.modules.attendance.entity.AttendanceRecord;
+import com.suachuabientan.system_internal.modules.attendance.entity.WorkHoliday;
 import com.suachuabientan.system_internal.modules.attendance.entity.WorkSchedule;
+import com.suachuabientan.system_internal.modules.attendance.entity.WorkScheduleConfig;
 import com.suachuabientan.system_internal.modules.attendance.entity.FieldWorkDay;
 import com.suachuabientan.system_internal.modules.attendance.repository.FieldWorkDayRepository;
+import com.suachuabientan.system_internal.modules.attendance.repository.WorkHolidayRepository;
+import com.suachuabientan.system_internal.modules.attendance.repository.WorkScheduleConfigRepository;
 import com.suachuabientan.system_internal.modules.attendance.service.FieldWorkService;
+import com.suachuabientan.system_internal.modules.attendance.service.WorkScheduleService;
 import com.suachuabientan.system_internal.modules.attendance.enums.AttendanceType;
 import com.suachuabientan.system_internal.modules.attendance.repository.AttendanceRecordRepository;
 import com.suachuabientan.system_internal.modules.attendance.repository.WorkScheduleRepository;
@@ -36,14 +43,31 @@ public class AttendanceQueryController {
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final WorkScheduleRepository workScheduleRepository;
     private final FieldWorkDayRepository fieldWorkDayRepository;
+    private final WorkScheduleConfigRepository workScheduleConfigRepository;
+    private final WorkHolidayRepository workHolidayRepository;
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final LocalTime DEFAULT_SHIFT_START = LocalTime.of(8, 30);
-    private static final LocalTime MORNING_SHIFT_END = LocalTime.of(12, 0);
-    private static final LocalTime AFTERNOON_SHIFT_START = LocalTime.of(13, 30);
-    private static final LocalTime DEFAULT_SHIFT_END = LocalTime.of(17, 30);
-    private static final LocalTime OVERTIME_MIN_CHECKOUT = LocalTime.of(21, 0);
-    private static final int LATE_GRACE_MINUTES = 15;
+    private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+
+    private WorkScheduleConfig loadActiveConfig() {
+        if (workScheduleConfigRepository == null) {
+            return WorkScheduleConfig.defaults();
+        }
+        return workScheduleConfigRepository.findById(WorkScheduleConfig.SINGLETON_ID)
+                .orElseGet(WorkScheduleConfig::defaults);
+    }
+
+    private Map<LocalDate, WorkHoliday> loadHolidays(LocalDate from, LocalDate to) {
+        if (workHolidayRepository == null) {
+            return Collections.emptyMap();
+        }
+        List<WorkHoliday> list = workHolidayRepository.findByHolidayDateBetweenAndIsDeletedFalseOrderByHolidayDateAsc(from, to);
+        if (list == null || list.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return list.stream().collect(Collectors.toMap(
+                WorkHoliday::getHolidayDate, h -> h, (h1, h2) -> h1));
+    }
 
     @GetMapping("/monthly")
     @PreAuthorize("hasAuthority('ATTENDANCE_REPORT_VIEW') or hasRole('SUPER_ADMIN')")
@@ -64,6 +88,12 @@ public class AttendanceQueryController {
 
         List<AttendanceRecord> monthRecords = attendanceRecordRepository.findByCheckTimeBetween(monthStart, monthEnd);
         List<WorkSchedule> monthSchedules = workScheduleRepository.findByWorkDateBetween(startLocalDate, endLocalDate);
+        WorkScheduleConfig activeConfig = loadActiveConfig();
+        Map<LocalDate, WorkHoliday> holidaysByDate = loadHolidays(startLocalDate, endLocalDate);
+        Map<Integer, WorkHolidayResponse> monthHolidaysMap = new LinkedHashMap<>();
+        holidaysByDate.values().stream()
+                .sorted(Comparator.comparing(WorkHoliday::getHolidayDate))
+                .forEach(h -> monthHolidaysMap.put(h.getHolidayDate().getDayOfMonth(), WorkScheduleService.toHolidayResponse(h)));
         Map<UUID, Map<LocalDate, FieldWorkDay>> fieldDaysByEmployee = fieldWorkDayRepository
                 .findByWorkDateBetweenAndIsDeletedFalse(startLocalDate, endLocalDate).stream()
                 .collect(Collectors.groupingBy(FieldWorkDay::getEmployeeId,
@@ -111,12 +141,16 @@ public class AttendanceQueryController {
 
                 List<AttendanceRecord> dayRecords = recordsByDate.getOrDefault(date, Collections.emptyList());
                 WorkSchedule schedule = empSchedules.get(date);
+                WorkHoliday holiday = holidaysByDate.get(date);
+                boolean isHoliday = holiday != null;
                 FieldWorkDay fieldDay = fieldDaysByEmployee.getOrDefault(empId, Collections.emptyMap()).get(date);
-                LocalTime shiftStart = schedule != null ? schedule.getShiftStart() : DEFAULT_SHIFT_START;
-                LocalTime shiftEnd = schedule != null ? schedule.getShiftEnd() : DEFAULT_SHIFT_END;
+                WorkScheduleService.EffectiveDaySchedule eff = WorkScheduleService.resolveEffectiveSchedule(activeConfig, schedule);
 
                 // Thu thập lý do cập nhật/ghi chú và giờ vào/ra trong ngày d
                 Set<String> dayReasons = new LinkedHashSet<>();
+                if (isHoliday) {
+                    dayReasons.add((dayRecords.isEmpty() ? "Nghỉ lễ: " : "Đi làm ngày lễ: ") + holiday.getName());
+                }
                 boolean isApprovedFieldWork = fieldDay != null
                         && "APPROVED".equalsIgnoreCase(fieldDay.getStatus())
                         && !Boolean.TRUE.equals(fieldDay.getIsDeleted());
@@ -201,14 +235,19 @@ public class AttendanceQueryController {
                     patternBuilder.append("p");
                     dailyWorkDays.put(d, 1.0);
                     workDays += 1.0;
-                    totalHours += fieldWorkRecordedHours(date, checkIn, checkOut);
+                    totalHours += fieldWorkRecordedHours(date, checkIn, checkOut, eff.morningEnd(), eff.afternoonStart());
                 } else if (isPendingFieldWork) {
                     patternBuilder.append("w");
                     dailyWorkDays.put(d, 1.0);
                     workDays += 1.0;
-                    totalHours += fieldWorkRecordedHours(date, checkIn, checkOut);
-                } else if (isWeekend && dayRecords.isEmpty()) {
+                    totalHours += fieldWorkRecordedHours(date, checkIn, checkOut, eff.morningEnd(), eff.afternoonStart());
+                } else if ((isHoliday || isWeekend) && dayRecords.isEmpty()) {
                     patternBuilder.append("h");
+                    if (isHoliday) {
+                        double holidayCredit = holiday.getWorkDayCredit() != null ? holiday.getWorkDayCredit() : 1.0;
+                        dailyWorkDays.put(d, holidayCredit);
+                        workDays += holidayCredit;
+                    }
                 } else {
                     if (dayRecords.isEmpty()) {
                         patternBuilder.append("a");
@@ -217,34 +256,31 @@ public class AttendanceQueryController {
                         LocalTime inTime = checkIn != null ? checkIn.atZone(ZONE).toLocalTime() : null;
                         LocalTime outTime = checkOut != null ? checkOut.atZone(ZONE).toLocalTime() : null;
 
-                        // Xác định ca làm việc:
-                        // Ca 1 (Sáng: 08:30 - 12:00): nếu checkout ~12h (<= 13:00) và không làm chiều -> 0.5 công
-                        // Ca 2 (Chiều: 13:30 - 17:30): nếu checkin ~13h30 (>= 12:30) và không làm sáng -> 0.5 công
-                        // Cả ngày (2 ca): làm cả sáng và chiều -> 1.0 công
-                        boolean isHalfDayMorning = outTime != null && !outTime.isAfter(LocalTime.of(13, 0))
-                                && (inTime == null || inTime.isBefore(LocalTime.of(12, 30)));
-                        boolean isHalfDayAfternoon = inTime != null && !inTime.isBefore(LocalTime.of(12, 30))
+                        // Xác định ca làm việc theo cấu hình lịch làm việc hiệu lực (hành chính / ca riêng)
+                        boolean isHalfDayMorning = outTime != null && !outTime.isAfter(eff.morningCheckOutCutoff())
+                                && (inTime == null || inTime.isBefore(eff.afternoonCheckInCutoff()));
+                        boolean isHalfDayAfternoon = inTime != null && !inTime.isBefore(eff.afternoonCheckInCutoff())
                                 && !isHalfDayMorning;
                         boolean isFullDayAfternoon = isHalfDayAfternoon
                                 && checkIn != null
                                 && checkOut != null
                                 && outTime != null
-                                && !outTime.isBefore(OVERTIME_MIN_CHECKOUT);
+                                && !outTime.isBefore(eff.overtimeMinCheckout());
 
                         boolean isLate = false;
                         if (isHalfDayAfternoon) {
-                            if (inTime != null && inTime.isAfter(AFTERNOON_SHIFT_START.plusMinutes(LATE_GRACE_MINUTES))) {
+                            if (inTime != null && inTime.isAfter(eff.afternoonStart().plusMinutes(eff.lateGraceMinutes()))) {
                                 isLate = true;
                             }
                         } else {
-                            if (inTime != null && inTime.isAfter(shiftStart.plusMinutes(LATE_GRACE_MINUTES))) {
+                            if (inTime != null && inTime.isAfter(eff.shiftStart().plusMinutes(eff.lateGraceMinutes()))) {
                                 isLate = true;
                             }
                         }
 
-                        // Tăng ca chỉ khi làm đủ sáng, chiều và tối đến ít nhất 21:00.
-                        boolean isOvertime = inTime != null && inTime.isBefore(LocalTime.of(12, 30))
-                                && outTime != null && !outTime.isBefore(OVERTIME_MIN_CHECKOUT);
+                        // Tăng ca khi làm đủ sáng, chiều và ra từ mốc tối thiểu OT trở đi
+                        boolean isOvertime = inTime != null && inTime.isBefore(eff.afternoonCheckInCutoff())
+                                && outTime != null && !outTime.isBefore(eff.overtimeMinCheckout());
 
                         // Tính số giờ thực làm và số giờ tăng ca
                         if (checkIn != null && checkOut != null) {
@@ -253,15 +289,14 @@ public class AttendanceQueryController {
                             if (isHalfDayMorning || isHalfDayAfternoon) {
                                 actualMinutes = rawMinutes;
                             } else {
-                                // Làm cả ngày: trừ 90 phút (1.5h) nghỉ trưa 12:00 - 13:30
-                                actualMinutes = Math.max(0.0, rawMinutes - 90);
+                                actualMinutes = Math.max(0.0, rawMinutes - eff.lunchMinutes());
                             }
                             totalHours += Math.max(0.0, actualMinutes / 60.0);
 
                             if (isOvertime) {
-                                Instant shiftEndInstant = date.atTime(shiftEnd).atZone(ZONE).toInstant();
-                                if (checkOut.isAfter(shiftEndInstant)) {
-                                    double otMinutes = Duration.between(shiftEndInstant, checkOut).toMinutes();
+                                Instant otStartInstant = date.atTime(eff.overtimeStart()).atZone(ZONE).toInstant();
+                                if (checkOut.isAfter(otStartInstant)) {
+                                    double otMinutes = Duration.between(otStartInstant, checkOut).toMinutes();
                                     overtimeHours += Math.max(0.0, otMinutes / 60.0);
                                 }
                             }
@@ -283,15 +318,27 @@ public class AttendanceQueryController {
                             lateCount++;
                         }
 
-                        double dayWorkDays = (isWeekend || isOvertime) ? 1.5
-                                : (isHalfDayMorning || (isHalfDayAfternoon && !isFullDayAfternoon)) ? 0.5 : 1.0;
+                        double dayWorkDays;
+                        if (isHoliday) {
+                            dayWorkDays = holiday.getWorkedWorkDayCredit() != null
+                                    ? holiday.getWorkedWorkDayCredit()
+                                    : Math.max(holiday.getWorkDayCredit() != null ? holiday.getWorkDayCredit() : 1.0, 2.0);
+                        } else if (isWeekend) {
+                            dayWorkDays = eff.sundayWorkDayCredit();
+                        } else if (isOvertime) {
+                            dayWorkDays = eff.overtimeWorkDayCredit();
+                        } else if (isHalfDayMorning || (isHalfDayAfternoon && !isFullDayAfternoon)) {
+                            dayWorkDays = 0.5;
+                        } else {
+                            dayWorkDays = 1.0;
+                        }
                         dailyWorkDays.put(d, dayWorkDays);
                         workDays += dayWorkDays;
                     }
                 }
             }
 
-            workDays = Math.round(workDays * 10.0) / 10.0;
+            workDays = Math.round(workDays * 100.0) / 100.0;
 
             if ("Nguyễn Kim Thy".equalsIgnoreCase(employee.getFullName())) {
                 formattedNoteList.add(0, "Làm việc Online");
@@ -317,7 +364,11 @@ public class AttendanceQueryController {
             ));
         }
 
-        return ResponseEntity.ok(ApiResponse.success(new MonthlyAttendanceResponse(employeeStatsList)));
+        return ResponseEntity.ok(ApiResponse.success(new MonthlyAttendanceResponse(
+                employeeStatsList,
+                WorkScheduleService.toConfigResponse(activeConfig),
+                monthHolidaysMap
+        )));
     }
 
     @GetMapping("/me/logs")
@@ -352,6 +403,9 @@ public class AttendanceQueryController {
 
         List<AttendanceRecord> monthRecords = attendanceRecordRepository.findByEmployeeIdAndCheckTimeBetween(employeeId, monthStart, monthEnd);
         List<WorkSchedule> monthSchedules = workScheduleRepository.findByEmployeeAndDateRange(employeeId, startLocalDate, endLocalDate);
+        WorkScheduleConfig activeConfig = loadActiveConfig();
+        WorkScheduleConfigResponse configResponse = WorkScheduleService.toConfigResponse(activeConfig);
+        Map<LocalDate, WorkHoliday> holidaysByDate = loadHolidays(startLocalDate, endLocalDate);
         Map<LocalDate, FieldWorkDay> fieldDays = fieldWorkDayRepository
                 .findByEmployeeIdAndWorkDateBetweenAndIsDeletedFalseOrderByWorkDateAsc(employeeId, startLocalDate, endLocalDate)
                 .stream().collect(Collectors.toMap(FieldWorkDay::getWorkDate, day -> day, (d1, d2) -> d1));
@@ -383,9 +437,10 @@ public class AttendanceQueryController {
 
             List<AttendanceRecord> dayRecords = recordsByDate.getOrDefault(date, Collections.emptyList());
             WorkSchedule schedule = schedulesByDate.get(date);
+            WorkHoliday holiday = holidaysByDate.get(date);
+            boolean isHoliday = holiday != null;
             FieldWorkDay fieldDay = fieldDays.get(date);
-            LocalTime shiftStart = schedule != null ? schedule.getShiftStart() : DEFAULT_SHIFT_START;
-            LocalTime shiftEnd = schedule != null ? schedule.getShiftEnd() : DEFAULT_SHIFT_END;
+            WorkScheduleService.EffectiveDaySchedule eff = WorkScheduleService.resolveEffectiveSchedule(activeConfig, schedule);
 
             String status = "PRESENT";
             List<HistoryEvent> events = new ArrayList<>();
@@ -395,6 +450,7 @@ public class AttendanceQueryController {
                     .map(AttendanceRecord::getCheckTime).max(Instant::compareTo).orElse(null);
             double dayActualHours = 0.0;
             double dayOtHours = 0.0;
+            double dayWorkDays = 0.0;
 
             boolean isApprovedFieldWork = fieldDay != null
                     && "APPROVED".equalsIgnoreCase(fieldDay.getStatus())
@@ -407,11 +463,16 @@ public class AttendanceQueryController {
                 status = "FUTURE";
             } else if (isApprovedFieldWork || isPendingFieldWork) {
                 status = "FIELD_WORK";
-                workDays += 1.0;
-                dayActualHours = fieldWorkRecordedHours(date, checkIn, checkOut);
+                dayWorkDays = 1.0;
+                workDays += dayWorkDays;
+                dayActualHours = fieldWorkRecordedHours(date, checkIn, checkOut, eff.morningEnd(), eff.afternoonStart());
                 totalHours += dayActualHours;
-            } else if (isWeekend && dayRecords.isEmpty()) {
+            } else if ((isHoliday || isWeekend) && dayRecords.isEmpty()) {
                 status = "HOLIDAY";
+                if (isHoliday) {
+                    dayWorkDays = holiday.getWorkDayCredit() != null ? holiday.getWorkDayCredit() : 1.0;
+                    workDays += dayWorkDays;
+                }
             } else {
                 if (dayRecords.isEmpty()) {
                     status = "ABSENT";
@@ -432,34 +493,29 @@ public class AttendanceQueryController {
                     LocalTime inTime = checkIn != null ? checkIn.atZone(ZONE).toLocalTime() : null;
                     LocalTime outTime = checkOut != null ? checkOut.atZone(ZONE).toLocalTime() : null;
 
-                    // Xác định ca làm việc:
-                    // Ca 1 (Sáng: 08:30 - 12:00): nếu checkout ~12h (<= 13:00) và không làm chiều -> 0.5 công
-                    // Ca 2 (Chiều: 13:30 - 17:30): nếu checkin ~13h30 (>= 12:30) và không làm sáng -> 0.5 công
-                    // Cả ngày (2 ca): làm cả sáng và chiều -> 1.0 công
-                    boolean isHalfDayMorning = outTime != null && !outTime.isAfter(LocalTime.of(13, 0))
-                            && (inTime == null || inTime.isBefore(LocalTime.of(12, 30)));
-                    boolean isHalfDayAfternoon = inTime != null && !inTime.isBefore(LocalTime.of(12, 30))
+                    boolean isHalfDayMorning = outTime != null && !outTime.isAfter(eff.morningCheckOutCutoff())
+                            && (inTime == null || inTime.isBefore(eff.afternoonCheckInCutoff()));
+                    boolean isHalfDayAfternoon = inTime != null && !inTime.isBefore(eff.afternoonCheckInCutoff())
                             && !isHalfDayMorning;
                     boolean isFullDayAfternoon = isHalfDayAfternoon
                             && checkIn != null
                             && checkOut != null
                             && outTime != null
-                            && !outTime.isBefore(OVERTIME_MIN_CHECKOUT);
+                            && !outTime.isBefore(eff.overtimeMinCheckout());
 
                     boolean isLate = false;
                     if (isHalfDayAfternoon) {
-                        if (inTime != null && inTime.isAfter(AFTERNOON_SHIFT_START.plusMinutes(LATE_GRACE_MINUTES))) {
+                        if (inTime != null && inTime.isAfter(eff.afternoonStart().plusMinutes(eff.lateGraceMinutes()))) {
                             isLate = true;
                         }
                     } else {
-                        if (inTime != null && inTime.isAfter(shiftStart.plusMinutes(LATE_GRACE_MINUTES))) {
+                        if (inTime != null && inTime.isAfter(eff.shiftStart().plusMinutes(eff.lateGraceMinutes()))) {
                             isLate = true;
                         }
                     }
 
-                    // Tăng ca chỉ khi làm đủ sáng, chiều và tối đến ít nhất 21:00.
-                    boolean isOvertime = inTime != null && inTime.isBefore(LocalTime.of(12, 30))
-                            && outTime != null && !outTime.isBefore(OVERTIME_MIN_CHECKOUT);
+                    boolean isOvertime = inTime != null && inTime.isBefore(eff.afternoonCheckInCutoff())
+                            && outTime != null && !outTime.isBefore(eff.overtimeMinCheckout());
 
                     if (checkIn != null && checkOut != null) {
                         double rawMinutes = Duration.between(checkIn, checkOut).toMinutes();
@@ -467,16 +523,15 @@ public class AttendanceQueryController {
                         if (isHalfDayMorning || isHalfDayAfternoon) {
                             actualMinutes = rawMinutes;
                         } else {
-                            // Làm cả ngày: trừ 90 phút (1.5h) nghỉ trưa 12:00 - 13:30
-                            actualMinutes = Math.max(0.0, rawMinutes - 90);
+                            actualMinutes = Math.max(0.0, rawMinutes - eff.lunchMinutes());
                         }
                         dayActualHours = Math.max(0.0, actualMinutes / 60.0);
                         totalHours += dayActualHours;
 
                         if (isOvertime) {
-                            Instant shiftEndInstant = date.atTime(shiftEnd).atZone(ZONE).toInstant();
-                            if (checkOut.isAfter(shiftEndInstant)) {
-                                double otMinutes = Duration.between(shiftEndInstant, checkOut).toMinutes();
+                            Instant otStartInstant = date.atTime(eff.overtimeStart()).atZone(ZONE).toInstant();
+                            if (checkOut.isAfter(otStartInstant)) {
+                                double otMinutes = Duration.between(otStartInstant, checkOut).toMinutes();
                                 dayOtHours = Math.max(0.0, otMinutes / 60.0);
                                 overtimeHours += dayOtHours;
                             }
@@ -499,13 +554,20 @@ public class AttendanceQueryController {
                         lateCount++;
                     }
 
-                    if (isWeekend || isOvertime) {
-                        workDays += 1.5;
+                    if (isHoliday) {
+                        dayWorkDays = holiday.getWorkedWorkDayCredit() != null
+                                ? holiday.getWorkedWorkDayCredit()
+                                : Math.max(holiday.getWorkDayCredit() != null ? holiday.getWorkDayCredit() : 1.0, 2.0);
+                    } else if (isWeekend) {
+                        dayWorkDays = eff.sundayWorkDayCredit();
+                    } else if (isOvertime) {
+                        dayWorkDays = eff.overtimeWorkDayCredit();
                     } else if (isHalfDayMorning || (isHalfDayAfternoon && !isFullDayAfternoon)) {
-                        workDays += 0.5;
+                        dayWorkDays = 0.5;
                     } else {
-                        workDays += 1.0;
+                        dayWorkDays = 1.0;
                     }
+                    workDays += dayWorkDays;
                 }
             }
 
@@ -526,6 +588,10 @@ public class AttendanceQueryController {
             String checkInStr = checkIn != null ? timeFormatter.format(checkIn) : null;
             String checkOutStr = checkOut != null ? timeFormatter.format(checkOut) : null;
             String dayNote = schedule != null && schedule.getNote() != null ? schedule.getNote() : "";
+            if (isHoliday) {
+                String holidayNote = (dayRecords.isEmpty() ? "Nghỉ lễ: " : "Đi làm ngày lễ: ") + holiday.getName();
+                dayNote = holidayNote + (dayNote.isBlank() ? "" : "; " + dayNote);
+            }
             if (isApprovedFieldWork) {
                 dayNote = FieldWorkService.displayNote(fieldDay) + (dayNote.isBlank() ? "" : "; " + dayNote);
             } else if (isPendingFieldWork) {
@@ -542,19 +608,23 @@ public class AttendanceQueryController {
                     Math.round(dayActualHours * 10.0) / 10.0,
                     Math.round(dayOtHours * 10.0) / 10.0,
                     dayNote,
-                    events
+                    events,
+                    Math.round(dayWorkDays * 100.0) / 100.0,
+                    isHoliday ? holiday.getName() : null,
+                    HH_MM.format(eff.shiftStart()),
+                    HH_MM.format(eff.shiftEnd())
             ));
         }
 
-        workDays = Math.round(workDays * 10.0) / 10.0;
+        workDays = Math.round(workDays * 100.0) / 100.0;
 
         EmployeeInfo empInfo = new EmployeeInfo(
                 employee.getId(),
                 employee.getFullName(),
                 employee.getDepartment() != null ? employee.getDepartment() : "General",
-                "Ca hành chính (Sáng: 08:30 - 12:00, Chiều: 13:30 - 17:30)",
-                DEFAULT_SHIFT_START.toString(),
-                DEFAULT_SHIFT_END.toString()
+                configResponse.shiftSummary(),
+                configResponse.morningStart(),
+                configResponse.afternoonEnd()
         );
 
         HistorySummary summary = new HistorySummary(
@@ -565,7 +635,7 @@ public class AttendanceQueryController {
                 Math.round(overtimeHours * 10.0) / 10.0
         );
 
-        return ResponseEntity.ok(ApiResponse.success(new EmployeeHistoryResponse(empInfo, summary, daysList)));
+        return ResponseEntity.ok(ApiResponse.success(new EmployeeHistoryResponse(empInfo, summary, daysList, configResponse)));
     }
 
     private String getVietnameseDayOfWeek(DayOfWeek dow) {
@@ -712,7 +782,11 @@ public class AttendanceQueryController {
     }
 
     // DTO records
-    public record MonthlyAttendanceResponse(List<EmployeeMonthlyStats> employees) {}
+    public record MonthlyAttendanceResponse(
+            List<EmployeeMonthlyStats> employees,
+            WorkScheduleConfigResponse scheduleConfig,
+            Map<Integer, WorkHolidayResponse> holidays
+    ) {}
 
     public record EmployeeMonthlyStats(
             UUID id,
@@ -735,7 +809,8 @@ public class AttendanceQueryController {
     public record EmployeeHistoryResponse(
             EmployeeInfo employee,
             HistorySummary summary,
-            List<DailyHistoryLog> days
+            List<DailyHistoryLog> days,
+            WorkScheduleConfigResponse scheduleConfig
     ) {}
 
     public record EmployeeInfo(
@@ -755,10 +830,10 @@ public class AttendanceQueryController {
             double overtimeHours
     ) {}
 
-    private static double fieldWorkRecordedHours(LocalDate date, Instant checkIn, Instant checkOut) {
+    private static double fieldWorkRecordedHours(LocalDate date, Instant checkIn, Instant checkOut, LocalTime morningEnd, LocalTime afternoonStart) {
         if (checkIn == null || checkOut == null || checkOut.isBefore(checkIn)) return 0.0;
-        Instant lunchStart = date.atTime(MORNING_SHIFT_END).atZone(ZONE).toInstant();
-        Instant lunchEnd = date.atTime(AFTERNOON_SHIFT_START).atZone(ZONE).toInstant();
+        Instant lunchStart = date.atTime(morningEnd).atZone(ZONE).toInstant();
+        Instant lunchEnd = date.atTime(afternoonStart).atZone(ZONE).toInstant();
         Instant overlapStart = checkIn.isAfter(lunchStart) ? checkIn : lunchStart;
         Instant overlapEnd = checkOut.isBefore(lunchEnd) ? checkOut : lunchEnd;
         long lunchMinutes = Math.max(0, Duration.between(overlapStart, overlapEnd).toMinutes());
@@ -775,7 +850,11 @@ public class AttendanceQueryController {
             double totalHours,
             double overtimeHours,
             String note,
-            List<HistoryEvent> events
+            List<HistoryEvent> events,
+            double workDays,
+            String holidayName,
+            String shiftStart,
+            String shiftEnd
     ) {}
 
     public record HistoryEvent(

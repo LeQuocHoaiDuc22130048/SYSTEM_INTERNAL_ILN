@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, Shield, RotateCcw, Save, CheckCircle2, XCircle, MinusCircle, Key } from 'lucide-react';
+import { X, Shield, RotateCcw, Save, CheckCircle2, XCircle, MinusCircle, Key } from '@/components/icons';
 import { PERMISSION_LABELS } from '../utils/permissions';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { AccessibleDialog } from './AccessibleDialog';

@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React from 'react';
-import { Search, Filter, Calendar, Plus, X, User, Phone, AlertTriangle, Settings2 } from 'lucide-react';
+import { Search, Filter, Calendar, Plus, X, User, Phone, AlertTriangle, Settings2 } from '@/components/icons';
 import { isOrderAwaitingCustomerConfirmation, type RepairOrder } from '../../types/orders';
 import type { RepairWorkflowStep } from '../../types/workflow';
 

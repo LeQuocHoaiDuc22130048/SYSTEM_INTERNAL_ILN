@@ -23,7 +23,7 @@ import {
   UploadCloud,
   Eye,
   X
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders } from '../utils/auth';
 import './UpdateTab.css';
 

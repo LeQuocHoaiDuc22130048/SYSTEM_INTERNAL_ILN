@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { X, KeyRound, Eye, EyeOff, ShieldCheck, Dices, Check, AlertCircle } from 'lucide-react';
+import { X, KeyRound, Eye, EyeOff, ShieldCheck, Dices, Check, AlertCircle } from '@/components/icons';
 import { getJsonAuthHeaders } from '../utils/auth';
 import { getRoleLabel } from '../utils/permissions';
 import { useDialogA11y } from '../hooks/useMotion';

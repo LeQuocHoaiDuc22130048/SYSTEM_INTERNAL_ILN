@@ -16,10 +16,14 @@ import com.suachuabientan.system_internal.modules.attendance.dto.response.DailyA
 import com.suachuabientan.system_internal.modules.attendance.dto.response.WorkScheduleResponse;
 import com.suachuabientan.system_internal.modules.attendance.entity.AttendanceRecord;
 import com.suachuabientan.system_internal.modules.attendance.entity.FieldWorkDay;
+import com.suachuabientan.system_internal.modules.attendance.entity.WorkHoliday;
+import com.suachuabientan.system_internal.modules.attendance.entity.WorkScheduleConfig;
 import com.suachuabientan.system_internal.modules.attendance.repository.FieldWorkDayRepository;
 import com.suachuabientan.system_internal.modules.attendance.entity.WorkSchedule;
 import com.suachuabientan.system_internal.modules.attendance.enums.AttendanceType;
 import com.suachuabientan.system_internal.modules.attendance.repository.AttendanceRecordRepository;
+import com.suachuabientan.system_internal.modules.attendance.repository.WorkHolidayRepository;
+import com.suachuabientan.system_internal.modules.attendance.repository.WorkScheduleConfigRepository;
 import com.suachuabientan.system_internal.modules.attendance.repository.WorkScheduleRepository;
 import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
@@ -27,9 +31,9 @@ import com.suachuabientan.system_internal.modules.auth.enums.UserStatus;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
 import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
 import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -55,12 +59,8 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AttendanceService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final LocalTime DEFAULT_SHIFT_START = LocalTime.of(8, 30);
-    private static final LocalTime DEFAULT_SHIFT_END = LocalTime.of(17, 30);
-    private static final Duration LATE_GRACE = Duration.ofMinutes(15);
     private static final Duration OFFLINE_DEDUP_WINDOW = Duration.ofMinutes(2);
 
     private final AttendanceRecordRepository attendanceRecordRepository;
@@ -71,6 +71,46 @@ public class AttendanceService {
     private final FaceRecognitionMonitoringService faceRecognitionMonitoringService;
     private final PlatformTransactionManager transactionManager;
     private final FieldWorkDayRepository fieldWorkDayRepository;
+    private final WorkScheduleConfigRepository workScheduleConfigRepository;
+    private final WorkHolidayRepository workHolidayRepository;
+
+    @Autowired
+    public AttendanceService(
+            AttendanceRecordRepository attendanceRecordRepository,
+            WorkScheduleRepository workScheduleRepository,
+            UserRepository userRepository,
+            FaceRecognitionService faceRecognitionService,
+            NotificationService notificationService,
+            FaceRecognitionMonitoringService faceRecognitionMonitoringService,
+            PlatformTransactionManager transactionManager,
+            FieldWorkDayRepository fieldWorkDayRepository,
+            WorkScheduleConfigRepository workScheduleConfigRepository,
+            WorkHolidayRepository workHolidayRepository) {
+        this.attendanceRecordRepository = attendanceRecordRepository;
+        this.workScheduleRepository = workScheduleRepository;
+        this.userRepository = userRepository;
+        this.faceRecognitionService = faceRecognitionService;
+        this.notificationService = notificationService;
+        this.faceRecognitionMonitoringService = faceRecognitionMonitoringService;
+        this.transactionManager = transactionManager;
+        this.fieldWorkDayRepository = fieldWorkDayRepository;
+        this.workScheduleConfigRepository = workScheduleConfigRepository;
+        this.workHolidayRepository = workHolidayRepository;
+    }
+
+    public AttendanceService(
+            AttendanceRecordRepository attendanceRecordRepository,
+            WorkScheduleRepository workScheduleRepository,
+            UserRepository userRepository,
+            FaceRecognitionService faceRecognitionService,
+            NotificationService notificationService,
+            FaceRecognitionMonitoringService faceRecognitionMonitoringService,
+            PlatformTransactionManager transactionManager,
+            FieldWorkDayRepository fieldWorkDayRepository) {
+        this(attendanceRecordRepository, workScheduleRepository, userRepository,
+                faceRecognitionService, notificationService, faceRecognitionMonitoringService,
+                transactionManager, fieldWorkDayRepository, null, null);
+    }
 
     @Value("${app.attendance.face.match-threshold}")
     private double faceMatchThreshold;
@@ -547,7 +587,9 @@ public class AttendanceService {
 
         FieldWorkDay fieldDay = fieldWorkDayRepository
                 .findByEmployeeIdAndWorkDateAndIsDeletedFalse(employeeId, date).orElse(null);
-        return toDailyResponse(employeeId, date, records, schedule, fieldDay);
+        WorkScheduleConfig config = loadActiveConfig();
+        WorkHoliday holiday = loadHoliday(date);
+        return toDailyResponse(employeeId, date, records, schedule, fieldDay, config, holiday);
     }
 
     @Transactional(readOnly = true)
@@ -591,13 +633,16 @@ public class AttendanceService {
         Map<UUID, FieldWorkDay> fieldDays = fieldWorkDayRepository.findByWorkDateAndIsDeletedFalse(reportDate)
                 .stream().filter(day -> allowedUserIds.contains(day.getEmployeeId()))
                 .collect(Collectors.toMap(FieldWorkDay::getEmployeeId, day -> day));
+        WorkScheduleConfig config = loadActiveConfig();
+        WorkHoliday holiday = loadHoliday(reportDate);
         java.util.Set<UUID> reportEmployeeIds = new java.util.LinkedHashSet<>(byEmployee.keySet());
         reportEmployeeIds.addAll(fieldDays.keySet());
+        reportEmployeeIds.addAll(schedules.keySet());
         return reportEmployeeIds.stream()
                 .map(employeeId -> toDailyResponse(employeeId, reportDate,
                         byEmployee.getOrDefault(employeeId, List.of()).stream()
                                 .sorted(Comparator.comparing(AttendanceRecord::getCheckTime)).toList(),
-                        schedules.get(employeeId), fieldDays.get(employeeId)))
+                        schedules.get(employeeId), fieldDays.get(employeeId), config, holiday))
                 .toList();
     }
 
@@ -607,16 +652,34 @@ public class AttendanceService {
         if (!request.shiftEnd().isAfter(request.shiftStart())) {
             throw new BusinessException("Giờ kết thúc ca phải sau giờ bắt đầu");
         }
+        if (request.morningEnd() != null && (!request.morningEnd().isAfter(request.shiftStart()) || !request.morningEnd().isBefore(request.shiftEnd()))) {
+            throw new BusinessException("Giờ kết thúc ca sáng phải nằm trong khung giờ làm việc");
+        }
+        if (request.afternoonStart() != null && (!request.afternoonStart().isAfter(request.shiftStart()) || !request.afternoonStart().isBefore(request.shiftEnd()))) {
+            throw new BusinessException("Giờ bắt đầu ca chiều phải nằm trong khung giờ làm việc");
+        }
+        if (request.morningEnd() != null && request.afternoonStart() != null && request.afternoonStart().isBefore(request.morningEnd())) {
+            throw new BusinessException("Giờ bắt đầu ca chiều phải sau hoặc bằng giờ kết thúc ca sáng");
+        }
+        if (request.overtimeStart() != null && request.overtimeMinCheckout() != null && request.overtimeMinCheckout().isBefore(request.overtimeStart())) {
+            throw new BusinessException("Mốc giờ ra tối thiểu tính OT phải sau hoặc bằng giờ bắt đầu tính OT");
+        }
 
         WorkSchedule schedule = workScheduleRepository
-                .findByEmployeeIdAndWorkDateAndIsDeletedFalse(request.employeeId(), request.workDate())
+                .findByEmployeeIdAndWorkDate(request.employeeId(), request.workDate())
                 .orElseGet(WorkSchedule::new);
 
         schedule.setEmployeeId(request.employeeId());
         schedule.setWorkDate(request.workDate());
         schedule.setShiftStart(request.shiftStart());
         schedule.setShiftEnd(request.shiftEnd());
+        schedule.setMorningEnd(request.morningEnd());
+        schedule.setAfternoonStart(request.afternoonStart());
+        schedule.setOvertimeStart(request.overtimeStart());
+        schedule.setOvertimeMinCheckout(request.overtimeMinCheckout());
         schedule.setNote(request.note());
+        schedule.setIsDeleted(false);
+        schedule.setDeletedAt(null);
 
         return toScheduleResponse(workScheduleRepository.save(schedule), employee);
     }
@@ -633,7 +696,29 @@ public class AttendanceService {
                 .toList();
     }
 
-    private DailyAttendanceResponse toDailyResponse(UUID employeeId, LocalDate date, List<AttendanceRecord> records, WorkSchedule schedule, FieldWorkDay fieldDay) {
+    private WorkScheduleConfig loadActiveConfig() {
+        if (workScheduleConfigRepository == null) {
+            return WorkScheduleConfig.defaults();
+        }
+        return workScheduleConfigRepository.findById(WorkScheduleConfig.SINGLETON_ID)
+                .orElseGet(WorkScheduleConfig::defaults);
+    }
+
+    private WorkHoliday loadHoliday(LocalDate date) {
+        if (workHolidayRepository == null || date == null) {
+            return null;
+        }
+        return workHolidayRepository.findByHolidayDateAndIsDeletedFalse(date).orElse(null);
+    }
+
+    private DailyAttendanceResponse toDailyResponse(
+            UUID employeeId,
+            LocalDate date,
+            List<AttendanceRecord> records,
+            WorkSchedule schedule,
+            FieldWorkDay fieldDay,
+            WorkScheduleConfig config,
+            WorkHoliday holiday) {
         Instant checkIn = records.stream()
                 .filter(record -> record.getType() == AttendanceType.IN)
                 .map(AttendanceRecord::getCheckTime)
@@ -645,10 +730,12 @@ public class AttendanceService {
                 .max(Instant::compareTo)
                 .orElse(null);
 
-        LocalTime shiftStart = schedule != null ? schedule.getShiftStart() : DEFAULT_SHIFT_START;
-        LocalTime shiftEnd = schedule != null ? schedule.getShiftEnd() : DEFAULT_SHIFT_END;
+        WorkScheduleService.EffectiveDaySchedule effective = WorkScheduleService.resolveEffectiveSchedule(config, schedule);
+        LocalTime shiftStart = effective.shiftStart();
+        LocalTime shiftEnd = effective.shiftEnd();
         Instant shiftStartInstant = date.atTime(shiftStart).atZone(BUSINESS_ZONE).toInstant();
         Instant shiftEndInstant = date.atTime(shiftEnd).atZone(BUSINESS_ZONE).toInstant();
+        Duration lateGrace = Duration.ofMinutes(effective.lateGraceMinutes());
 
         Long totalMinutes = checkIn != null && checkOut != null
                 ? Duration.between(checkIn, checkOut).toMinutes()
@@ -661,19 +748,30 @@ public class AttendanceService {
                 && !Boolean.TRUE.equals(fieldDay.getIsDeleted())
                 && "APPROVED".equalsIgnoreCase(fieldDay.getStatus());
 
+        LocalTime inTime = checkIn != null ? checkIn.atZone(BUSINESS_ZONE).toLocalTime() : null;
+        boolean isHalfDayAfternoon = inTime != null && !inTime.isBefore(effective.afternoonCheckInCutoff());
+        Instant effectiveStartInstant = isHalfDayAfternoon
+                ? date.atTime(effective.afternoonStart()).atZone(BUSINESS_ZONE).toInstant()
+                : shiftStartInstant;
+
         return new DailyAttendanceResponse(
                 date,
                 checkIn,
                 checkOut,
                 totalMinutes,
-                !isFieldWork && checkIn != null && checkIn.isAfter(shiftStartInstant.plus(LATE_GRACE)),
+                !isFieldWork && checkIn != null && checkIn.isAfter(effectiveStartInstant.plus(lateGrace)),
                 !isFieldWork && checkOut != null && checkOut.isBefore(shiftEndInstant),
                 shiftStart.toString(),
                 shiftEnd.toString(),
                 records.stream().map(record -> toAttendanceResponse(record, null)).toList(),
                 employeeId,
                 fieldDay != null ? FieldWorkService.toResponse(fieldDay) : null,
-                isApprovedFieldWork ? 1.0 : 0.0
+                isApprovedFieldWork ? 1.0 : 0.0,
+                effective.overtimeStart().toString(),
+                effective.overtimeMinCheckout().toString(),
+                holiday != null,
+                holiday != null ? holiday.getName() : null,
+                holiday != null ? holiday.getWorkDayCredit() : null
         );
     }
 
@@ -699,15 +797,7 @@ public class AttendanceService {
     }
 
     private WorkScheduleResponse toScheduleResponse(WorkSchedule schedule, UserEntity employee) {
-        return new WorkScheduleResponse(
-                schedule.getId(),
-                schedule.getEmployeeId(),
-                employee.getFullName(),
-                schedule.getWorkDate(),
-                schedule.getShiftStart(),
-                schedule.getShiftEnd(),
-                schedule.getNote()
-        );
+        return WorkScheduleService.toScheduleResponse(schedule, employee);
     }
 
     private UserEntity findUser(UUID userId) {

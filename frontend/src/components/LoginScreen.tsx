@@ -8,7 +8,7 @@ import {
   EyeOff, 
   AlertCircle, 
   X 
-} from 'lucide-react';
+} from '@/components/icons';
 
 interface LoginScreenProps {
   onLoginSuccess: (userInfo: any) => void;

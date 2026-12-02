@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Calendar,
+  CalendarCog,
   Clock,
   Cpu,
   RefreshCw,
@@ -23,7 +24,7 @@ import {
   MapPin,
   Terminal as TerminalIcon,
   HardDrive,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import { hasPermission, getRoleLabel } from '../utils/permissions';
 import { canAccessTab } from '../utils/tabPermissions';
@@ -33,6 +34,7 @@ export type SidebarTab =
   | 'dashboard'
   | 'monthly'
   | 'daily'
+  | 'schedule'
   | 'devices'
   | 'updates'
   | 'banners'
@@ -46,7 +48,7 @@ export type SidebarTab =
   | 'terminal'
   | 'media-cleanup';
 
-type GroupKey = 'attendance' | 'device' | 'orders' | 'customers' | 'accounts';
+type GroupKey = 'attendance' | 'device' | 'orders' | 'customers' | 'warehouse' | 'accounts';
 
 interface SidebarProps {
   activeTab: SidebarTab;
@@ -74,24 +76,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const showAccountsTab = useMemo(() => canAccessTab(currentUser, 'accounts') || canAccessTab(currentUser, 'terminal') || canAccessTab(currentUser, 'media-cleanup'), [currentUser]);
   const canViewCustomers = useMemo(() => hasPermission(currentUser, 'CUSTOMER_VIEW'), [currentUser]);
   const showOrdersGroup = useMemo(
-    () =>
-      canAccessTab(currentUser, 'orders') ||
-      canAccessTab(currentUser, 'quotations') ||
-      canAccessTab(currentUser, 'warehouse') ||
-      canAccessTab(currentUser, 'locations'),
+    () => canAccessTab(currentUser, 'orders') || canAccessTab(currentUser, 'quotations'),
     [currentUser]
   );
   const showCustomersGroup = useMemo(
     () => canViewCustomers || canAccessTab(currentUser, 'customer-requests'),
     [canViewCustomers, currentUser]
   );
+  const showWarehouseGroup = useMemo(
+    () => canAccessTab(currentUser, 'warehouse') || canAccessTab(currentUser, 'locations'),
+    [currentUser]
+  );
 
   // Xác định nhóm cha tương ứng với tab
   const getGroupByTab = (tab: SidebarTab): GroupKey | null => {
-    if (tab === 'monthly' || tab === 'daily') return 'attendance';
+    if (tab === 'monthly' || tab === 'daily' || tab === 'schedule') return 'attendance';
     if (tab === 'devices' || tab === 'updates' || tab === 'banners') return 'device';
-    if (tab === 'orders' || tab === 'quotations' || tab === 'warehouse' || tab === 'locations') return 'orders';
+    if (tab === 'orders' || tab === 'quotations') return 'orders';
     if (tab === 'customers' || tab === 'customer-requests') return 'customers';
+    if (tab === 'warehouse' || tab === 'locations') return 'warehouse';
     if (tab === 'accounts' || tab === 'terminal' || tab === 'media-cleanup') return 'accounts';
     return null;
   };
@@ -129,10 +132,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   // Kiểm tra nhóm nào có chứa tab đang active
-  const isAttendanceActive = activeTab === 'monthly' || activeTab === 'daily';
+  const isAttendanceActive = activeTab === 'monthly' || activeTab === 'daily' || activeTab === 'schedule';
   const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners';
-  const isOrdersGroupActive = activeTab === 'orders' || activeTab === 'quotations' || activeTab === 'warehouse' || activeTab === 'locations';
+  const isOrdersGroupActive = activeTab === 'orders' || activeTab === 'quotations';
   const isCustomersGroupActive = activeTab === 'customers' || activeTab === 'customer-requests';
+  const isWarehouseGroupActive = activeTab === 'warehouse' || activeTab === 'locations';
   const isAccountsActive = activeTab === 'accounts' || activeTab === 'terminal' || activeTab === 'media-cleanup';
 
   return (
@@ -243,6 +247,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Clock size={16} className="item-icon" />
                 <span>Xem theo ngày</span>
               </button>
+              <button
+                className={`menu-item ${activeTab === 'schedule' ? 'active' : ''}`}
+                onClick={() => handleTabClick('schedule')}
+                style={{ display: canAccessTab(currentUser, 'schedule') ? undefined : 'none' }}
+              >
+                <CalendarCog size={16} className="item-icon" />
+                <span>Lịch làm việc &amp; Lễ</span>
+              </button>
             </div>
           </div>
 
@@ -269,6 +281,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Clock size={15} />
                   <span>Xem theo ngày</span>
+                </button>
+                <button
+                  className={`flyout-item ${activeTab === 'schedule' ? 'active' : ''}`}
+                  onClick={() => handleTabClick('schedule')}
+                  style={{ display: canAccessTab(currentUser, 'schedule') ? undefined : 'none' }}
+                >
+                  <CalendarCog size={15} />
+                  <span>Lịch làm việc &amp; Lễ</span>
                 </button>
               </div>
             </div>
@@ -422,22 +442,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <FileText size={16} className="item-icon" />
                   <span>Quản lý báo giá</span>
                 </button>
-                <button
-                  className={`menu-item ${activeTab === 'warehouse' ? 'active' : ''}`}
-                  onClick={() => handleTabClick('warehouse')}
-                  style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
-                >
-                  <Boxes size={16} className="item-icon" />
-                  <span>Kho bo mạch & Linh kiện</span>
-                </button>
-                <button
-                  className={`menu-item ${activeTab === 'locations' ? 'active' : ''}`}
-                  onClick={() => handleTabClick('locations')}
-                  style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
-                >
-                  <MapPin size={16} className="item-icon" />
-                  <span>Vị trí & Kệ kho</span>
-                </button>
               </div>
             </div>
 
@@ -463,22 +467,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <FileText size={15} />
                     <span>Quản lý báo giá</span>
-                  </button>
-                  <button
-                    className={`flyout-item ${activeTab === 'warehouse' ? 'active' : ''}`}
-                    onClick={() => handleTabClick('warehouse')}
-                    style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
-                  >
-                    <Boxes size={15} />
-                    <span>Kho bo mạch & Linh kiện</span>
-                  </button>
-                  <button
-                    className={`flyout-item ${activeTab === 'locations' ? 'active' : ''}`}
-                    onClick={() => handleTabClick('locations')}
-                    style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
-                  >
-                    <MapPin size={15} />
-                    <span>Vị trí & Kệ kho</span>
                   </button>
                 </div>
               </div>
@@ -560,6 +548,83 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <MessageSquare size={15} />
                     <span>Yêu cầu &amp; Đánh giá KH</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* NHÓM 3C: KHO */}
+        {showWarehouseGroup && (
+          <div className={`sidebar-nav-item-wrap menu-group ${openGroup === 'warehouse' ? 'open' : ''}`}>
+            <button
+              type="button"
+              className={`menu-group-header ${openGroup === 'warehouse' ? 'open' : ''} ${isWarehouseGroupActive ? 'has-active' : ''}`}
+              onClick={() => handleToggleGroup('warehouse')}
+              title={isCollapsed ? 'Kho' : undefined}
+            >
+              <span
+                className={`group-status-bar ${openGroup === 'warehouse' ? 'open' : ''} ${isWarehouseGroupActive ? 'active' : ''}`}
+              />
+              <div className="menu-group-title">
+                <Boxes size={19} className="group-icon" />
+                <span className="menu-label">Kho</span>
+              </div>
+              <div className="group-header-right">
+                {isWarehouseGroupActive && openGroup !== 'warehouse' && (
+                  <span className="group-active-dot" title="Có mục đang chọn" />
+                )}
+                <ChevronDown
+                  size={16}
+                  className={`group-chevron ${openGroup === 'warehouse' ? 'rotated' : ''}`}
+                />
+              </div>
+            </button>
+
+            <div className={`menu-sub-items-wrapper ${openGroup === 'warehouse' ? 'open' : ''}`}>
+              <div className="menu-sub-items">
+                <button
+                  className={`menu-item ${activeTab === 'warehouse' ? 'active' : ''}`}
+                  onClick={() => handleTabClick('warehouse')}
+                  style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
+                >
+                  <Boxes size={16} className="item-icon" />
+                  <span>Kho bo mạch & Linh kiện</span>
+                </button>
+                <button
+                  className={`menu-item ${activeTab === 'locations' ? 'active' : ''}`}
+                  onClick={() => handleTabClick('locations')}
+                  style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
+                >
+                  <MapPin size={16} className="item-icon" />
+                  <span>Vị trí & Kệ kho</span>
+                </button>
+              </div>
+            </div>
+
+            {isCollapsed && (
+              <div className="sidebar-flyout-menu">
+                <div className="flyout-header">
+                  <Boxes size={16} />
+                  <span>Kho</span>
+                </div>
+                <div className="flyout-items">
+                  <button
+                    className={`flyout-item ${activeTab === 'warehouse' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('warehouse')}
+                    style={{ display: canAccessTab(currentUser, 'warehouse') ? undefined : 'none' }}
+                  >
+                    <Boxes size={15} />
+                    <span>Kho bo mạch & Linh kiện</span>
+                  </button>
+                  <button
+                    className={`flyout-item ${activeTab === 'locations' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('locations')}
+                    style={{ display: canAccessTab(currentUser, 'locations') ? undefined : 'none' }}
+                  >
+                    <MapPin size={15} />
+                    <span>Vị trí & Kệ kho</span>
                   </button>
                 </div>
               </div>

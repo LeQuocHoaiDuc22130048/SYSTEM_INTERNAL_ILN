@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { FieldWorkModal } from './FieldWorkModal';
-import { AlertTriangle, Briefcase, RefreshCw, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { AlertTriangle, Briefcase, RefreshCw, CheckCircle2, ChevronDown, ChevronUp } from '@/components/icons';
 import './FieldWorkRequests.css';
 
 type Request = { id: string; employeeId: string; employeeName?: string; workDate: string; note: string; status: string; version: number };

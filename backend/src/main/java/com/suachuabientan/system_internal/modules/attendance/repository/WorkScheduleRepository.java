@@ -14,6 +14,11 @@ public interface WorkScheduleRepository extends JpaRepository<WorkSchedule, UUID
     Optional<WorkSchedule> findByEmployeeIdAndWorkDateAndIsDeletedFalse(
             UUID employeeId, LocalDate workDate);
 
+    Optional<WorkSchedule> findByEmployeeIdAndWorkDate(
+            UUID employeeId, LocalDate workDate);
+
+    Optional<WorkSchedule> findByIdAndIsDeletedFalse(UUID id);
+
     /**
      * Lịch làm việc của nhân viên trong khoảng ngày.
      */

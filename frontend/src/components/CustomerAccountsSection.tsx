@@ -14,7 +14,7 @@ import {
   EyeOff,
   UserCheck,
   Sparkles,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { Customer, CustomerAccount, CreateCustomerAccountRequest } from '../types/customer';
 import {
   getCustomerAccounts,

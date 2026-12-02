@@ -12,7 +12,7 @@ import {
   Settings2,
   Copy,
   MapPin,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   type LocationQrExportData,
   type BoardQrExportData,

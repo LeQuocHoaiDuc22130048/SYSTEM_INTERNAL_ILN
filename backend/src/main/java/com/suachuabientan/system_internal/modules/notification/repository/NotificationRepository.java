@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -69,4 +70,40 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     void markAllAsRead(@Param("recipientId") UUID recipientId);
 
     Optional<Notification> findByIdAndRecipientIdAndIsDeletedFalse(UUID id, UUID recipientId);
+
+    @Modifying
+    @Query("""
+            UPDATE Notification n
+            SET n.title = :title,
+                n.body = :body,
+                n.updatedAt = :updatedAt
+            WHERE n.refType = :refType
+              AND n.refId = :refId
+              AND n.isDeleted = false
+            """)
+    int updateContentByRef(
+            @Param("refType") String refType,
+            @Param("refId") String refId,
+            @Param("title") String title,
+            @Param("body") String body,
+            @Param("updatedAt") Instant updatedAt);
+
+    @Modifying
+    @Query("""
+            UPDATE Notification n
+            SET n.isDeleted = true,
+                n.deletedAt = :deletedAt,
+                n.updatedAt = :deletedAt
+            WHERE n.refType = :refType
+              AND n.refId = :refId
+              AND n.isDeleted = false
+            """)
+    int softDeleteByRef(
+            @Param("refType") String refType,
+            @Param("refId") String refId,
+            @Param("deletedAt") Instant deletedAt);
+
+    long countByRefTypeAndRefIdAndIsDeletedFalse(String refType, String refId);
+
+    long countByRefTypeAndRefIdAndIsReadTrueAndIsDeletedFalse(String refType, String refId);
 }

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { X, Briefcase, Calendar, FileText, Trash2, CheckCircle2 } from 'lucide-react';
+import { X, Briefcase, Calendar, FileText, Trash2, CheckCircle2 } from '@/components/icons';
 import { getJsonAuthHeaders } from '../utils/auth';
 import { useDialogA11y } from '../hooks/useMotion';
 

@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../../utils/permissionContext';
 import React from 'react';
-import { Boxes, Edit2, Trash2, ArrowUpRight, MapPin } from 'lucide-react';
+import { Boxes, Edit2, Trash2, ArrowUpRight, MapPin } from '@/components/icons';
 import type { Part } from '../../types/warehouse';
 
 interface PartDetailPanelProps {

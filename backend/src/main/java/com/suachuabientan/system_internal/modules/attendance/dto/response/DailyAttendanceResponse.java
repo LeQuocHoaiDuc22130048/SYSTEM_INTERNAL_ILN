@@ -20,6 +20,11 @@ public record DailyAttendanceResponse(
         List<AttendanceResponse> records,  // Toàn bộ bản ghi trong ngày
         java.util.UUID employeeId,
         FieldWorkDayResponse fieldWork,
-        Double fieldWorkCredit // Chỉ phần công được ghi nhận từ đi công trình (0 hoặc 1)
+        Double fieldWorkCredit, // Chỉ phần công được ghi nhận từ đi công trình (0 hoặc 1)
+        String overtimeStart,
+        String overtimeMinCheckout,
+        Boolean isHoliday,
+        String holidayName,
+        Double holidayWorkDayCredit
 ) {
 }

@@ -9,7 +9,7 @@ import {
   Crop as CropIcon,
   Smartphone,
   Sparkles
-} from 'lucide-react';
+} from '@/components/icons';
 import './ImageCropperModal.css';
 
 export interface CropRatio {

@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Camera,
   ImagePlus,
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { isManagerOrAbove as _isManagerOrAbove, hasPermission } from '../utils/permissions';
 import { MediaPreviewModal } from './MediaPreviewModal';

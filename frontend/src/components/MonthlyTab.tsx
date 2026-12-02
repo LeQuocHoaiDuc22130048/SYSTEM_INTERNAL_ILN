@@ -4,9 +4,17 @@ import { createPortal } from 'react-dom';
 import {
   Search, Download, ExternalLink, Edit3, ChevronRight, X, Calendar,
   Clock, Zap, CalendarCheck, AlertTriangle, LayoutGrid, CalendarDays,
-  CalendarRange, ChevronUp
-} from 'lucide-react';
+  CalendarRange, ChevronUp, CalendarCog
+} from '@/components/icons';
 import type { EmployeeMonthlyStats, EmployeeHistoryResponse } from '../mockData';
+import type { WorkHoliday, WorkScheduleConfig } from '../types/workSchedule';
+import {
+  DEFAULT_WORK_SCHEDULE_CONFIG,
+  formatWorkDayNumber,
+  getScheduleTimingRules,
+  isOvertimeTimePair,
+  parseTimeToMinutes,
+} from '../types/workSchedule';
 import { getAvatarLetters, normalizeHistoryResponse, DAILY_STATUS_LABEL_MAP } from '../utils/employee';
 import { getAuthHeaders } from '../utils/auth';
 import { useDialogA11y } from '../hooks/useMotion';
@@ -23,6 +31,9 @@ interface MonthlyTabProps {
   handleExportExcel: () => void;
   setHistoryEmployee: (emp: { id: string; name: string; dept: string } | null) => void;
   showToast: (message: string) => void;
+  scheduleConfig?: WorkScheduleConfig;
+  monthHolidays?: Record<string | number, WorkHoliday>;
+  onOpenScheduleTab?: () => void;
 }
 
 interface HoveredDayTooltip {
@@ -45,8 +56,12 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
   handleExportExcel,
   setHistoryEmployee,
   showToast,
+  scheduleConfig = DEFAULT_WORK_SCHEDULE_CONFIG,
+  monthHolidays,
+  onOpenScheduleTab,
 }) => {
   const canAction = usePermissionCheck();
+  const standardDays = scheduleConfig.standardWorkDays || 26;
   const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
   const [expandedLogs, setExpandedLogs] = useState<Record<string, EmployeeHistoryResponse>>({});
   const [expandedLogsLoading, setExpandedLogsLoading] = useState<Record<string, boolean>>({});
@@ -209,19 +224,19 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
     if (!dt) {
       if (isToday) {
         if (char === 'p' || char === 'l') {
-          dt = 'Vào: 08:20 (Đang làm)';
+          dt = `Vào: ${scheduleConfig.morningStart} (Đang làm)`;
         }
       } else {
         if (char === 'p') {
-          dt = 'Vào: 08:30 | Ra: 17:30';
+          dt = `Vào: ${scheduleConfig.morningStart} | Ra: ${scheduleConfig.afternoonEnd}`;
         } else if (char === 'l') {
-          dt = 'Vào: 08:45 | Ra: 17:30';
+          dt = `Vào muộn | Ra: ${scheduleConfig.afternoonEnd}`;
         } else if (char === 'o') {
-          dt = 'Vào: 08:30 | Ra: 19:30';
+          dt = `Vào: ${scheduleConfig.morningStart} | Ra: ${scheduleConfig.overtimeMinCheckout}`;
         } else if (char === 'm') {
-          dt = 'Vào: 08:30 | Ra: 12:00';
+          dt = `Vào: ${scheduleConfig.morningStart} | Ra: ${scheduleConfig.morningEnd}`;
         } else if (char === 'c') {
-          dt = 'Vào: 13:00 | Ra: 17:30';
+          dt = `Vào: ${scheduleConfig.afternoonStart} | Ra: ${scheduleConfig.afternoonEnd}`;
         }
       }
     }
@@ -385,11 +400,12 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
                       const checkInEvent = dayLog?.events?.find(e => e.type === 'CHECK_IN');
                       const checkOutEvent = dayLog?.events?.find(e => e.type === 'CHECK_OUT');
 
+                      const holidayInfo = monthHolidays?.[dayObj.day] || monthHolidays?.[String(dayObj.day)];
+                      const effectiveConfig = empLog?.scheduleConfig || scheduleConfig;
+                      const effectiveRules = getScheduleTimingRules(effectiveConfig);
+
                       const isOvertimeLogTime = (logTime?: string): boolean => {
-                        if (!logTime || !checkInEvent || checkInEvent.logTime >= '12:30') return false;
-                        const [h, m] = logTime.split(':').map(Number);
-                        if (isNaN(h)) return false;
-                        return h > 21 || (h === 21 && (isNaN(m) || m >= 0));
+                        return isOvertimeTimePair(logTime, checkInEvent?.logTime, effectiveConfig);
                       };
 
                       const getCellState = () => {
@@ -422,10 +438,12 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
                                 default: state = 'p';
                               }
                             } else {
-                              const isAfternoon = checkInEvent && checkInEvent.logTime >= '12:30';
+                              const inMin = parseTimeToMinutes(checkInEvent?.logTime) ?? -1;
+                              const isAfternoon = inMin >= effectiveRules.afternoonCheckInCutoffMin;
+                              const shiftStartMin = parseTimeToMinutes(dayLog?.shiftStart) ?? effectiveRules.morningStartMin;
                               const isLate = isAfternoon
-                                ? (checkInEvent && checkInEvent.logTime > '13:45')
-                                : (checkInEvent && checkInEvent.logTime > '08:45');
+                                ? inMin > effectiveRules.afternoonStartMin + effectiveRules.lateGraceMinutes
+                                : inMin > shiftStartMin + effectiveRules.lateGraceMinutes;
                               if (isLate) {
                                 state = 'l';
                               } else if (isAfternoon) {
@@ -447,7 +465,11 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
                           case 'l': return 'Đi muộn';
                           case 'a': return 'Vắng';
                           case 'v': return 'Nghỉ phép';
-                          case 'h': return isWeekendDay ? 'Cuối tuần' : 'Nghỉ lễ';
+                          case 'h':
+                            if (holidayInfo) {
+                              return `Lễ (${formatWorkDayNumber(holidayInfo.workDayCredit)}c)`;
+                            }
+                            return isWeekendDay ? 'Cuối tuần' : 'Nghỉ lễ';
                           case 'o': return 'Tăng ca';
                           case 'm': return 'Ca sáng';
                           case 'c': return 'Ca chiều';
@@ -552,12 +574,26 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
             />
           </div>
         </div>
-        {canAction('ATTENDANCE_EXPORT') && (
-          <button id="btn-export-excel" className="export-btn desktop-only-export-btn" onClick={handleExportExcel}>
-            <Download size={18} />
-            <span>Xuất Excel</span>
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {onOpenScheduleTab && (canAction('SCHEDULE_UPDATE') || canAction('SCHEDULE_VIEW')) && (
+            <button
+              type="button"
+              className="action-btn-outline"
+              onClick={onOpenScheduleTab}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              title={`Giờ hành chính: ${scheduleConfig.morningStart} - ${scheduleConfig.afternoonEnd} · OT từ ${scheduleConfig.overtimeStart}`}
+            >
+              <CalendarCog size={16} />
+              <span>Cập nhật lịch làm việc</span>
+            </button>
+          )}
+          {canAction('ATTENDANCE_EXPORT') && (
+            <button id="btn-export-excel" className="export-btn desktop-only-export-btn" onClick={handleExportExcel}>
+              <Download size={18} />
+              <span>Xuất Excel</span>
+            </button>
+          )}
+        </div>
       </section>
 
       <main className="table-card">
@@ -658,9 +694,12 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
                               const isSun = d.getDay() === 0;
                               const isSat = d.getDay() === 6;
                               const dayOfWeekVi = isSun ? 'Chủ Nhật' : isSat ? 'Thứ 7' : `Thứ ${d.getDay() + 1}`;
-                              const statusLabel = DAILY_STATUS_LABEL_MAP[char as keyof typeof DAILY_STATUS_LABEL_MAP] ?? 'Đủ công';
+                              const holidayInfo = monthHolidays?.[dayNum] || monthHolidays?.[String(dayNum)];
+                              const statusLabel = char === 'h' && holidayInfo
+                                ? `Nghỉ lễ: ${holidayInfo.name}`
+                                : (DAILY_STATUS_LABEL_MAP[char as keyof typeof DAILY_STATUS_LABEL_MAP] ?? 'Đủ công');
                               const updateReason = emp.updateNotes?.[dayNum] || emp.updateNotes?.[String(dayNum)];
-                              const workHours = emp.dailyWorkDays?.[dayNum] || emp.dailyWorkDays?.[String(dayNum)];
+                              const workHours = emp.dailyWorkDays?.[dayNum] ?? emp.dailyWorkDays?.[String(dayNum)];
                               const isDayToday = isCurrentYear && isCurrentMonth && dayNum === todayDate;
                               const dayTimes = getDayTimesDisplay(emp, dayNum, char, isDayToday);
                               const dateLabel = `${dayOfWeekVi}, ${dayNum.toString().padStart(2, '0')}/${currentMonth.toString().padStart(2, '0')}`;
@@ -761,7 +800,7 @@ export const MonthlyTab: React.FC<MonthlyTabProps> = ({
 
               {filteredEmployees.map((emp) => {
                 const isSelected = expandedEmployeeId === emp.id;
-                const attendancePercent = emp.workDays > 0 ? Math.min(100, Math.round((emp.workDays / 26) * 100)) : 0;
+                const attendancePercent = emp.workDays > 0 ? Math.min(100, Math.round((emp.workDays / standardDays) * 100)) : 0;
                 const isShowingDays = mobileViewMode === 'daily' || Boolean(individualExpandedDays[emp.id]);
                 return (
                   <div

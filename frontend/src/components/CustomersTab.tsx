@@ -23,7 +23,7 @@ import {
   AlertCircle,
   Wrench,
   MessageSquare,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import { hasPermission } from '../utils/permissions';
 import type {

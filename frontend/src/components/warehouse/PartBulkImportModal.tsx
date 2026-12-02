@@ -10,7 +10,7 @@ import {
   Loader2,
   Trash2,
   Info,
-} from 'lucide-react';
+} from '@/components/icons';
 import ExcelJS from 'exceljs';
 import { getJsonAuthHeaders } from '../../utils/auth';
 import type { Part, BulkImportPartItem } from '../../types/warehouse';

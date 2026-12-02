@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,7 +13,13 @@ import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
 import '../utils/api_client.dart';
 import '../utils/auth_provider.dart';
+import '../widgets/animated_lucide_icon.dart';
 import '../widgets/app_banner_carousel.dart';
+import '../widgets/customer/customer_notifications_page.dart';
+import '../widgets/customer/customer_order_rating_sheet.dart';
+import '../widgets/customer/customer_profile_view.dart';
+import '../widgets/customer/customer_service_booking_page.dart';
+import '../widgets/customer/customer_support_chat_page.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
 import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
@@ -67,6 +74,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   List<Map<String, dynamic>> _portalNotifications = [];
   int _portalUnreadCount = 0;
   bool _loadingNotifications = false;
+  bool _isUploadingProfileAvatar = false;
+  String _notificationsInitialCategory = 'ALL';
+  final GlobalKey _profileSettingsSectionKey = GlobalKey();
+  final ValueNotifier<int> _feedbackPageTick = ValueNotifier<int>(0);
+  bool _isFeedbackPageOpen = false;
+  int _contactNavTapCount = 0;
 
   static const String defaultHotlinePhone = '0964 266 771'; // Số điện thoại hỗ trợ kỹ thuật
   static const String defaultWorkshopAddress =
@@ -77,6 +90,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   String _hotlineNumber = defaultHotlinePhone;
   String _hotlineLabel = 'Liên hệ kỹ thuật';
   String _workshopAddress = defaultWorkshopAddress;
+  String _workingHours = '08:00 - 18:00 (Thứ 2 - Thứ 7)';
   String? _workshopMapUrl;
   double _workshopLat = workshopLatitude;
   double _workshopLng = workshopLongitude;
@@ -112,9 +126,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (_isFeedbackPageOpen) {
+      _feedbackPageTick.value++;
+    }
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _feedbackContentController.dispose();
+    _feedbackPageTick.dispose();
     super.dispose();
   }
 
@@ -215,18 +238,27 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     if (btn.actionType == 'BOOKING') {
       _showNewRequestDialog();
     } else if (btn.actionType == 'REPAIR_ORDER') {
-      if (mounted) setState(() => _currentNavIndex = 0);
+      if (mounted) setState(() => _currentNavIndex = 1);
     } else if (btn.actionType == 'SCREEN') {
       final value = (btn.actionValue ?? '').trim().toLowerCase();
       if (!mounted) return;
-      if (value.contains('profile') || value.contains('hồ sơ')) {
-        await _showProfileDialog();
-      } else if (value.contains('feedback') || value.contains('phản hồi')) {
-        setState(() => _currentNavIndex = 1);
-      } else if (value.contains('warranty') || value.contains('bảo hành')) {
-        setState(() => _currentNavIndex = 2);
-      } else if (value.contains('support') || value.contains('hỗ trợ')) {
+      if (value.contains('profile') ||
+          value.contains('hồ sơ') ||
+          value.contains('cá nhân') ||
+          value.contains('setting') ||
+          value.contains('cài đặt')) {
         setState(() => _currentNavIndex = 3);
+      } else if (value.contains('notification') || value.contains('thông báo')) {
+        setState(() => _currentNavIndex = 2);
+        await _refreshPortalNotifications();
+      } else if (value.contains('order') || value.contains('đơn hàng')) {
+        setState(() => _currentNavIndex = 1);
+      } else if (value.contains('feedback') || value.contains('phản hồi')) {
+        await _openFeedbackPage();
+      } else if (value.contains('warranty') || value.contains('bảo hành')) {
+        await _openWarrantyPage();
+      } else if (value.contains('support') || value.contains('hỗ trợ')) {
+        await _openSupportPage();
       } else {
         setState(() => _currentNavIndex = 0);
       }
@@ -460,6 +492,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             _workshopAddress = addr;
           } else {
             _workshopAddress = defaultWorkshopAddress;
+          }
+
+          final hours = res['workingHours']?.toString().trim();
+          if (hours != null && hours.isNotEmpty) {
+            _workingHours = hours;
           }
 
           final mUrl = res['mapUrl']?.toString().trim();
@@ -870,66 +907,241 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
-  // Warranty book dialog
-  void _showWarrantyDialog() {
-    showDialog<void>(
+  // Contact bottom sheet triggered from the center "Liên hệ" navbar button:
+  // displays 2 options: in-app Chat & Direct hotline call.
+  void _showContactOptionsSheet() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? AppColors.surfaceDark : Colors.white;
+    final titleColor = isDark
+        ? AppColors.textPrimaryDark
+        : const Color(0xFF0F172A);
+    final subtitleColor = isDark
+        ? AppColors.textSecondaryDark
+        : const Color(0xFF64748B);
+
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(LucideIcons.shieldCheck, color: Color(0xFF10B981)),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Sổ bảo hành điện tử',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Container(
+          key: const ValueKey('customer_contact_options_sheet'),
+          decoration: BoxDecoration(
+            color: sheetBg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.borderDark
+                        : const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFA7F3D0)),
-              ),
-              child: const Row(
+              const SizedBox(height: 16),
+              Row(
                 children: [
-                  Icon(LucideIcons.checkCircle2, color: Color(0xFF059669), size: 18),
-                  SizedBox(width: 8),
+                  const Icon(
+                    LucideIcons.headset,
+                    color: Color(0xFF2563EB),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Bảo hành chính hãng Like New 06 - 12 tháng theo từng hạng mục sửa chữa.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF065F46), fontWeight: FontWeight.w600),
+                      'Liên hệ hỗ trợ',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: titleColor,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Toàn bộ thiết bị sau khi nghiệm thu và bàn giao được lưu mã QR bảo hành điện tử trên hệ thống trung tâm.',
-              style: TextStyle(fontSize: 13, color: Color(0xFF475569), height: 1.4),
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Đã hiểu'),
+              const SizedBox(height: 6),
+              Text(
+                'Chọn hình thức liên hệ thuận tiện nhất cho Quý khách:',
+                style: TextStyle(fontSize: 12.5, color: subtitleColor),
+              ),
+              const SizedBox(height: 16),
+
+              // Option 1: Chat trực tiếp trong ứng dụng
+              InkWell(
+                key: const ValueKey('contact_option_chat'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openSupportChatPage();
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF172554).withValues(alpha: 0.45)
+                        : const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF1D4ED8).withValues(alpha: 0.5)
+                          : const Color(0xFFBFDBFE),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2563EB),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          LucideIcons.messageCircle,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Chat',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF1E3A8A),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Nhắn tin trực tiếp với đội ngũ kỹ thuật viên & CSKH ngay trong ứng dụng.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark
+                                    ? const Color(0xFF93C5FD)
+                                    : const Color(0xFF3B82F6),
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Option 2: Liên hệ trực tiếp (gọi điện hotline)
+              InkWell(
+                key: const ValueKey('contact_option_direct_call'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _makePhoneCall(_hotlineNumber);
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF064E3B).withValues(alpha: 0.4)
+                        : const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF10B981).withValues(alpha: 0.5)
+                          : const Color(0xFFA7F3D0),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          LucideIcons.phoneCall,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Liên hệ trực tiếp',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF065F46),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$_hotlineLabel: $_hotlineNumber\nGọi điện trực tiếp tới kỹ thuật viên để được hỗ trợ ngay.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark
+                                    ? const Color(0xFF6EE7B7)
+                                    : const Color(0xFF059669),
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: Color(0xFF10B981),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSupportChatPage() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CustomerSupportChatPage(
+          hotlineNumber: _hotlineNumber,
+          hotlineLabel: _hotlineLabel,
+          onCallHotline: () => _makePhoneCall(_hotlineNumber),
+          imagePicker: _imagePicker,
+        ),
       ),
     );
   }
@@ -2448,8 +2660,69 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
+  Map<String, dynamic>? _findOrderRating(String orderCode) {
+    final normalized = orderCode.trim().toUpperCase();
+    if (normalized.isEmpty) return null;
+
+    Map<String, dynamic>? fallback;
+    for (final fb in _myFeedbacks) {
+      final fbOrderCode = (fb['orderCode'] ?? '').toString().trim().toUpperCase();
+      if (fbOrderCode != normalized) continue;
+      final type = (fb['type'] ?? '').toString().trim().toUpperCase();
+      if (type == 'SERVICE_QUALITY' || type.isEmpty) {
+        return fb;
+      }
+      fallback ??= fb;
+    }
+    return fallback;
+  }
+
+  int _parseRatingValue(Map<String, dynamic> feedback) {
+    final raw = feedback['rating'];
+    if (raw is num) return raw.toInt().clamp(1, 5);
+    return int.tryParse(raw?.toString() ?? '')?.clamp(1, 5) ?? 5;
+  }
+
+  Future<Map<String, dynamic>?> _openOrderRatingSheet({
+    required String orderCode,
+    required String deviceModel,
+    Map<String, dynamic>? existingRating,
+  }) async {
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => CustomerOrderRatingSheet(
+        orderCode: orderCode,
+        deviceModel: deviceModel,
+        existingRating: existingRating,
+        imagePicker: widget.imagePicker,
+      ),
+    );
+
+    if (result != null && mounted) {
+      setState(() {
+        _myFeedbacks.insert(0, result);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text('Cảm ơn bạn đã đánh giá đơn hàng $orderCode!'),
+        ),
+      );
+    }
+    return result;
+  }
+
   Future<void> _openOrderDetail(String orderId) async {
     final matchedQuotation = _findQuotationForOrder(orderId);
+    final matchedOrder = _orders.firstWhere(
+      (o) => o['id']?.toString() == orderId,
+      orElse: () => const <String, dynamic>{},
+    );
+    final matchedCode = (matchedOrder['orderCode'] ?? '').toString();
+    final existingRating = _findOrderRating(matchedCode);
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2461,6 +2734,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         imagePicker: widget.imagePicker,
         onConfirmationUpdated: _fetchOrders,
         matchedQuotation: matchedQuotation,
+        existingRating: existingRating,
+        onRateOrder: (code, deviceModel, currentRating) =>
+            _openOrderRatingSheet(
+          orderCode: code,
+          deviceModel: deviceModel,
+          existingRating: currentRating,
+        ),
         onOpenQuotation: (quotation) {
           Navigator.of(ctx).pop();
           _openQuotationModal(quotation, initialOrderId: orderId);
@@ -2503,9 +2783,35 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
-  Future<void> _handlePortalNotificationTap(
+  Future<void> _refreshPortalNotifications() async {
+    if (mounted) {
+      setState(() => _loadingNotifications = true);
+    }
+    await _fetchPortalNotifications();
+    if (mounted) {
+      setState(() => _loadingNotifications = false);
+    }
+  }
+
+  Future<void> _markAllPortalNotificationsRead() async {
+    try {
+      await context
+          .read<AuthProvider>()
+          .api
+          .put('/api/v1/notifications/read-all');
+      if (mounted) {
+        setState(() {
+          _portalUnreadCount = 0;
+          _portalNotifications = _portalNotifications
+              .map((n) => {...n, 'isRead': true})
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handlePortalNotificationItemTap(
     Map<String, dynamic> notif,
-    BuildContext sheetContext,
   ) async {
     final id = notif['id']?.toString() ?? '';
     final isRead = notif['isRead'] == true;
@@ -2515,7 +2821,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     if (!isRead && id.isNotEmpty) {
       try {
-        await context.read<AuthProvider>().api.put('/api/v1/notifications/$id/read');
+        await context
+            .read<AuthProvider>()
+            .api
+            .put('/api/v1/notifications/$id/read');
         if (mounted) {
           setState(() {
             _portalUnreadCount = (_portalUnreadCount - 1).clamp(0, 999);
@@ -2527,9 +2836,6 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       } catch (_) {}
     }
 
-    if (sheetContext.mounted && Navigator.of(sheetContext).canPop()) {
-      Navigator.of(sheetContext).pop();
-    }
     if (!mounted) return;
 
     if (refType == 'CUSTOMER_FEEDBACK' || type.startsWith('CUSTOMER_FEEDBACK_')) {
@@ -2537,8 +2843,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       if (!mounted) return;
       setState(() {
         _feedbackViewMode = 'HISTORY';
-        _currentNavIndex = 1;
       });
+      await _openFeedbackPage();
       return;
     }
 
@@ -2551,175 +2857,296 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       if (matched != null) {
         _openQuotationModal(matched);
       } else {
-        setState(() => _currentNavIndex = 0);
+        setState(() => _currentNavIndex = 1);
       }
       return;
     }
 
     if (refType == 'REPAIR_ORDER' && refId.isNotEmpty) {
-      setState(() => _currentNavIndex = 0);
+      setState(() => _currentNavIndex = 1);
       await _openOrderDetail(refId);
     }
   }
 
-  Future<void> _showPortalNotificationsSheet() async {
-    setState(() => _loadingNotifications = true);
-    await _fetchPortalNotifications();
-    if (!mounted) return;
-    setState(() => _loadingNotifications = false);
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return SafeArea(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+  Future<void> _openFeedbackPage() async {
+    _isFeedbackPageOpen = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (pageCtx) {
+            final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+            return Scaffold(
+              key: const ValueKey('customer_feedback_page'),
+              backgroundColor:
+                  isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+              appBar: AppBar(
+                elevation: 0,
+                backgroundColor: AppColors.brandNavy,
+                foregroundColor: Colors.white,
+                systemOverlayStyle: SystemUiOverlayStyle.light,
+                surfaceTintColor: Colors.transparent,
+                title: const Text(
+                  'Phản hồi',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
-                      child: Row(
-                        children: [
-                          const Icon(LucideIcons.bell, size: 20, color: AppColors.brandNavy),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Thông báo của bạn',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                          ),
-                          if (_portalUnreadCount > 0)
-                            TextButton.icon(
-                              onPressed: () async {
-                                try {
-                                  await context
-                                      .read<AuthProvider>()
-                                      .api
-                                      .put('/api/v1/notifications/read-all');
-                                  if (mounted) {
-                                    setState(() {
-                                      _portalUnreadCount = 0;
-                                      _portalNotifications = _portalNotifications
-                                          .map((n) => {...n, 'isRead': true})
-                                          .toList();
-                                    });
-                                    setSheetState(() {});
-                                  }
-                                } catch (_) {}
-                              },
-                              icon: const Icon(LucideIcons.checkCheck, size: 15),
-                              label: const Text('Đọc tất cả', style: TextStyle(fontSize: 12)),
-                            ),
-                          IconButton(
-                            onPressed: () => Navigator.of(sheetCtx).pop(),
-                            icon: const Icon(LucideIcons.x, size: 18),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    if (_loadingNotifications && _portalNotifications.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: CircularProgressIndicator(),
-                      )
-                    else if (_portalNotifications.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 42, horizontal: 24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.bellOff, size: 36, color: Color(0xFF94A3B8)),
-                            SizedBox(height: 10),
-                            Text(
-                              'Chưa có thông báo mới',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF475569),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: _portalNotifications.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (_, index) {
-                            final item = _portalNotifications[index];
-                            final unread = item['isRead'] != true;
-                            return ListTile(
-                              tileColor: unread ? const Color(0xFFEFF6FF) : Colors.white,
-                              leading: CircleAvatar(
-                                radius: 18,
-                                backgroundColor: unread
-                                    ? const Color(0xFFDBEAFE)
-                                    : const Color(0xFFF1F5F9),
-                                child: Icon(
-                                  LucideIcons.bellRing,
-                                  size: 16,
-                                  color: unread
-                                      ? const Color(0xFF1D4ED8)
-                                      : const Color(0xFF64748B),
-                                ),
-                              ),
-                              title: Text(
-                                item['title']?.toString() ?? 'Thông báo',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
-                                  color: const Color(0xFF0F172A),
-                                ),
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text(
-                                  item['body']?.toString() ?? '',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: Color(0xFF475569),
-                                  ),
-                                ),
-                              ),
-                              trailing: unread
-                                  ? Container(
-                                      width: 8,
-                                      height: 8,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFF2563EB),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    )
-                                  : null,
-                              onTap: () => _handlePortalNotificationTap(item, sheetCtx),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
-                ),
+              ),
+              body: ValueListenableBuilder<int>(
+                valueListenable: _feedbackPageTick,
+                builder: (_, _, _) => _buildFeedbackBody(),
               ),
             );
           },
+        ),
+      );
+    } finally {
+      _isFeedbackPageOpen = false;
+    }
+  }
+
+  Future<void> _openWarrantyPage() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageCtx) {
+          final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+          return Scaffold(
+            key: const ValueKey('customer_warranty_page'),
+            backgroundColor:
+                isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+            appBar: AppBar(
+              elevation: 0,
+              backgroundColor: AppColors.brandNavy,
+              foregroundColor: Colors.white,
+              systemOverlayStyle: SystemUiOverlayStyle.light,
+              surfaceTintColor: Colors.transparent,
+              title: const Text(
+                'Sổ bảo hành điện tử',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+            body: _buildWarrantyBody(
+              onReportWarrantyIssue: (orderCode) {
+                Navigator.of(pageCtx).pop();
+                if (!mounted) return;
+                setState(() {
+                  if (orderCode != null) {
+                    _feedbackSelectedOrderCode = orderCode;
+                  }
+                  _feedbackType = 'WARRANTY_ISSUE';
+                  _feedbackViewMode = 'CREATE';
+                });
+                _openFeedbackPage();
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openSupportPage() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageCtx) {
+          final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+          return Scaffold(
+            key: const ValueKey('customer_support_page'),
+            backgroundColor:
+                isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+            appBar: AppBar(
+              elevation: 0,
+              backgroundColor: AppColors.brandNavy,
+              foregroundColor: Colors.white,
+              systemOverlayStyle: SystemUiOverlayStyle.light,
+              surfaceTintColor: Colors.transparent,
+              title: const Text(
+                'Hỗ trợ & Liên hệ',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              actions: [
+                IconButton(
+                  tooltip: '$_hotlineLabel: $_hotlineNumber',
+                  icon: const Icon(LucideIcons.phoneCall, size: 19),
+                  onPressed: () => _makePhoneCall(_hotlineNumber),
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+            body: _buildSupportBody(),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openSettingsFromHeader() {
+    setState(() => _currentNavIndex = 3);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _profileSettingsSectionKey.currentContext;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          alignment: 0.1,
         );
-      },
+      }
+    });
+  }
+
+  void _copyCustomerCodeToClipboard(String codeDisplay) {
+    Clipboard.setData(ClipboardData(text: codeDisplay));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Đã sao chép mã khách hàng: #$codeDisplay'),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _pickAndUploadProfileAvatar(ImageSource source) async {
+    final auth = context.read<AuthProvider>();
+    final api = auth.api;
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 1024,
+        maxHeight: 1024,
+      );
+      if (picked == null) return;
+
+      final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > 10 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Dung lượng ảnh đại diện tối đa 10MB.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (mounted) {
+        setState(() => _isUploadingProfileAvatar = true);
+      }
+
+      final ext = picked.name.split('.').last.toLowerCase();
+      final contentType = ext == 'png'
+          ? 'image/png'
+          : ext == 'webp'
+              ? 'image/webp'
+              : 'image/jpeg';
+      final res = await api.postMultipart(
+        '/api/v1/customer/avatar',
+        fields: {},
+        filename: picked.name,
+        bytes: bytes,
+        contentType: contentType,
+      );
+
+      final updatedData = res is Map<String, dynamic>
+          ? (res.containsKey('data') && res['data'] is Map<String, dynamic>
+              ? res['data'] as Map<String, dynamic>
+              : res)
+          : null;
+
+      if (updatedData != null && mounted) {
+        final newAvatar = updatedData['avatarUrl']?.toString();
+        setState(() {
+          _accountProfile = updatedData;
+          _isUploadingProfileAvatar = false;
+        });
+        auth.updateCurrentUser(
+          avatar: newAvatar,
+          name: updatedData['contactName']?.toString(),
+          phone: updatedData['phone']?.toString(),
+          email: updatedData['email']?.toString(),
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cập nhật ảnh đại diện thành công!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else if (mounted) {
+        setState(() => _isUploadingProfileAvatar = false);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _isUploadingProfileAvatar = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: Colors.red),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isUploadingProfileAvatar = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể tải lên ảnh đại diện. Vui lòng thử lại.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  void _showAvatarSourcePicker() {
+    if (_isUploadingProfileAvatar) return;
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Cập nhật ảnh đại diện',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(LucideIcons.camera, color: Color(0xFF2563EB)),
+                ),
+                title: const Text('Chụp ảnh mới từ máy ảnh'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  _pickAndUploadProfileAvatar(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(LucideIcons.image, color: Color(0xFF334155)),
+                ),
+                title: const Text('Chọn ảnh từ thư viện'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  _pickAndUploadProfileAvatar(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -2841,291 +3268,147 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
+  PreferredSizeWidget? _buildPerTabAppBar() {
+    if (_currentNavIndex == 0) {
+      return AppBar(
+        key: const ValueKey('home_app_bar'),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        centerTitle: true,
+        backgroundColor: AppColors.brandNavy,
+        foregroundColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        surfaceTintColor: Colors.transparent,
+        title: Image.asset(
+          'assets/images/app_logo.png',
+          key: const ValueKey('home_header_logo'),
+          height: 32,
+          fit: BoxFit.contain,
+          alignment: Alignment.center,
+          errorBuilder: (_, _, _) => const Icon(
+            LucideIcons.wrench,
+            color: Colors.white,
+            size: 22,
+          ),
+        ),
+      );
+    }
+
+    final title = switch (_currentNavIndex) {
+      1 => 'Đơn hàng',
+      2 => 'Thông báo',
+      3 => 'Cá nhân',
+      _ => 'Cổng khách hàng',
+    };
+
+    return AppBar(
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      automaticallyImplyLeading: false,
+      centerTitle: true,
+      backgroundColor: AppColors.brandNavy,
+      foregroundColor: Colors.white,
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      surfaceTintColor: Colors.transparent,
+      title: Text(
+        title,
+        key: const ValueKey('page_header_title'),
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.2,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthProvider>();
     final user = auth.currentUser;
-    final companyName = _accountProfile?['customerName']?.toString() ?? user?.name ?? 'Khách hàng';
+    final companyName =
+        _accountProfile?['customerName']?.toString() ?? user?.name ?? 'Khách hàng';
     final contactName = _accountProfile?['contactName']?.toString() ?? '';
     final avatarUrl = _accountProfile?['avatarUrl']?.toString() ?? user?.avatar;
+    final resolvedAvatarUrl = (avatarUrl != null && avatarUrl.isNotEmpty)
+        ? auth.api.resolveUrl(avatarUrl)
+        : null;
     final rawPhone = (_accountProfile?['phone']?.toString() ?? '').trim().isNotEmpty
         ? _accountProfile!['phone'].toString().trim()
         : ((user?.phone?.trim().isNotEmpty == true)
             ? user!.phone!.trim()
             : (user?.username ?? '').trim());
     final formattedPhone = _formatProfilePhone(rawPhone);
-    const hasAvatarNotification = true;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: AppColors.brandNavy,
-        foregroundColor: Colors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: 16,
-        title: Row(
-          children: [
-            // App Brand Logo directly on Brand Navy header
-            Image.asset(
-              'assets/images/app_logo.png',
-              width: 34,
-              height: 34,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Icon(
-                LucideIcons.wrench,
-                color: Colors.white,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Flexible(
-                        child: Text(
-                          'CỔNG KHÁCH HÀNG',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.5,
-                            color: Colors.white,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: AppColors.brandCyan,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    'Theo dõi tiến độ sửa chữa thiết bị',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.78),
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          // Action Icon: Portal Notification Bell
-          IconButton(
-            key: const ValueKey('portal_notification_bell'),
-            tooltip: 'Thông báo',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
-                  ),
-                  child: const Icon(LucideIcons.bell, size: 16, color: Colors.white),
-                ),
-                if (_portalUnreadCount > 0)
-                  Positioned(
-                    right: -2,
-                    top: -2,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.brandNavy, width: 1.5),
-                      ),
-                      child: Text(
-                        _portalUnreadCount > 9 ? '9+' : '$_portalUnreadCount',
-                        style: const TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            onPressed: _showPortalNotificationsSheet,
-          ),
-          const SizedBox(width: 6),
-          // Action Icon: Quick call technical support
-          IconButton(
-            tooltip: '$_hotlineLabel: $_hotlineNumber',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            icon: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
-              ),
-              child: const Icon(LucideIcons.phoneCall, size: 16, color: Colors.white),
-            ),
-            onPressed: () => _makePhoneCall(_hotlineNumber),
-          ),
-          const SizedBox(width: 8),
-          // Profile Circular Button with Red Notification Dot Badge
-          PopupMenuButton<String>(
-            tooltip: 'Tài khoản & Cài đặt',
-            offset: const Offset(0, 48),
-            color: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            elevation: 16,
-            shadowColor: Colors.black.withValues(alpha: 0.25),
-            menuPadding: const EdgeInsets.symmetric(vertical: 6),
-            constraints: const BoxConstraints(minWidth: 224, maxWidth: 268),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: Color(0xFFF1F5F9), width: 1),
-            ),
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-                  ),
-                  child: ClipOval(
-                    child: (avatarUrl != null && avatarUrl.isNotEmpty)
-                        ? Image.network(
-                            context.read<AuthProvider>().api.resolveUrl(avatarUrl),
-                            width: 36,
-                            height: 36,
-                            fit: BoxFit.cover,
-                            errorBuilder: (ctx, err, stack) => const Icon(
-                              LucideIcons.userRound,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(
-                            LucideIcons.userRound,
-                            size: 18,
-                            color: Colors.white,
-                          ),
-                  ),
-                ),
-                if (hasAvatarNotification)
-                  Positioned(
-                    top: -1,
-                    right: -1,
-                    child: Container(
-                      key: const ValueKey('avatar_notification_dot'),
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.brandNavy, width: 2),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            onSelected: (value) {
-              if (value == 'profile') {
-                _showProfileDialog();
-              } else if (value == 'change_pwd') {
-                _showChangePasswordDialog(context);
-              } else if (value == 'warranty') {
-                _showWarrantyDialog();
-              } else if (value == 'logout') {
-                _confirmLogout(context);
-              }
-            },
-            itemBuilder: (ctx) => [
-              _ProfileMenuHeader(
-                displayName: companyName,
-                contactName: contactName,
-                phone: formattedPhone,
-              ),
-              const _ProfileMenuDivider(),
-              const _ProfileMenuActionItem(
-                value: 'profile',
-                icon: LucideIcons.userCog300,
-                iconColor: AppColors.brandBlue,
-                label: 'Hồ sơ cá nhân',
-                showDot: hasAvatarNotification,
-              ),
-              const _ProfileMenuActionItem(
-                value: 'change_pwd',
-                icon: LucideIcons.keyRound300,
-                iconColor: AppColors.brandBlue,
-                label: 'Đổi mật khẩu',
-              ),
-              const _ProfileMenuDivider(),
-              const _ProfileMenuActionItem(
-                value: 'logout',
-                icon: LucideIcons.logOut300,
-                iconColor: Color(0xFFDC2626),
-                label: 'Đăng xuất',
-                textColor: Color(0xFFDC2626),
-                hoverColor: Color(0xFFFEF2F2),
-              ),
-            ],
-          ),
-          const SizedBox(width: 10),
-        ],
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      appBar: _buildPerTabAppBar(),
+      body: _buildCurrentBody(
+        companyName: companyName,
+        contactName: contactName,
+        formattedPhone: formattedPhone,
+        resolvedAvatarUrl: resolvedAvatarUrl,
       ),
-      body: _buildCurrentBody(),
-      bottomNavigationBar: _buildBottomNavigation(),
+      bottomNavigationBar: _buildBottomNavigation(
+        isDark: isDark,
+        resolvedAvatarUrl: resolvedAvatarUrl,
+      ),
     );
   }
 
-  // Search Bar with QR scanner button (Stitch Design)
+  // Floating Pill Search Bar (Orders Tab)
   Widget _buildSearchBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: isDark
+              ? AppColors.borderDark
+              : const Color(0xFF1D4ED8).withValues(alpha: 0.25),
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: AppColors.brandNavy.withValues(alpha: isDark ? 0.28 : 0.1),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: TextField(
         controller: _searchController,
+        textInputAction: TextInputAction.search,
         onChanged: (val) => setState(() => _searchQuery = val),
+        style: TextStyle(
+          fontSize: 13.5,
+          color: isDark ? AppColors.textPrimaryDark : const Color(0xFF0F172A),
+        ),
         decoration: InputDecoration(
           hintText: 'Tìm kiếm mã đơn, tên thiết bị hoặc số sê-ri...',
-          hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
-          prefixIcon: const Icon(LucideIcons.search, size: 18, color: Color(0xFF64748B)),
+          hintStyle: TextStyle(
+            fontSize: 13,
+            color: isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B),
+          ),
+          prefixIcon: Icon(
+            LucideIcons.search,
+            size: 18,
+            color: isDark ? AppColors.brandCyan : const Color(0xFF2563EB),
+          ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
-                  icon: const Icon(LucideIcons.x, size: 16, color: Color(0xFF64748B)),
+                  icon: Icon(
+                    LucideIcons.x,
+                    size: 16,
+                    color: isDark
+                        ? AppColors.textSecondaryDark
+                        : const Color(0xFF64748B),
+                  ),
                   onPressed: () {
                     _searchController.clear();
                     setState(() => _searchQuery = '');
@@ -3133,7 +3416,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         ),
       ),
     );
@@ -3216,6 +3499,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     required bool isActive,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -3224,15 +3508,21 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         curve: AppMotion.easeStandard,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: isActive ? const Color(0xFFE8EFF8) : Colors.white,
+          color: isActive
+              ? (isDark
+                  ? AppColors.brandBlue.withValues(alpha: 0.22)
+                  : const Color(0xFFE8EFF8))
+              : (isDark ? AppColors.surfaceDark : Colors.white),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isActive ? AppColors.brandBlue : const Color(0xFFE2E8F0),
+            color: isActive
+                ? (isDark ? AppColors.brandCyan : AppColors.brandBlue)
+                : (isDark ? AppColors.borderDark : const Color(0xFFE2E8F0)),
             width: isActive ? 1.5 : 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
+              color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.03),
               blurRadius: 4,
               offset: const Offset(0, 1),
             ),
@@ -3244,7 +3534,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             Icon(
               icon,
               size: 13,
-              color: isActive ? AppColors.brandBlue : const Color(0xFF64748B),
+              color: isActive
+                  ? (isDark ? AppColors.brandCyan : AppColors.brandBlue)
+                  : (isDark
+                      ? AppColors.textSecondaryDark
+                      : const Color(0xFF64748B)),
             ),
             const SizedBox(width: 6),
             Text(
@@ -3252,14 +3546,20 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                color: isActive ? AppColors.brandNavy : const Color(0xFF334155),
+                color: isActive
+                    ? (isDark ? AppColors.brandCyan : AppColors.brandNavy)
+                    : (isDark
+                        ? AppColors.textPrimaryDark
+                        : const Color(0xFF334155)),
               ),
             ),
             const SizedBox(width: 4),
             Icon(
               LucideIcons.chevronDown,
               size: 12,
-              color: isActive ? AppColors.brandBlue : const Color(0xFF94A3B8),
+              color: isActive
+                  ? (isDark ? AppColors.brandCyan : AppColors.brandBlue)
+                  : const Color(0xFF94A3B8),
             ),
           ],
         ),
@@ -3444,7 +3744,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
 
   Widget _buildFilterChip(String filterKey, String title, IconData icon, Color? iconTint) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isSelected = _selectedFilter == filterKey;
+    final selectedBg = isDark ? AppColors.brandBlue : AppColors.brandNavy;
     return InkWell(
       onTap: () => setState(() => _selectedFilter = filterKey),
       borderRadius: BorderRadius.circular(12),
@@ -3453,15 +3755,19 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         curve: AppMotion.easeStandard,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.brandNavy : Colors.white,
+          color: isSelected
+              ? selectedBg
+              : (isDark ? AppColors.surfaceDark : Colors.white),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? AppColors.brandNavy : const Color(0xFFE2E8F0),
+            color: isSelected
+                ? selectedBg
+                : (isDark ? AppColors.borderDark : const Color(0xFFE2E8F0)),
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: AppColors.brandNavy.withValues(alpha: 0.28),
+                    color: selectedBg.withValues(alpha: 0.28),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
@@ -3473,7 +3779,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             Icon(
               icon,
               size: 13,
-              color: isSelected ? Colors.white : (iconTint ?? const Color(0xFF64748B)),
+              color: isSelected
+                  ? Colors.white
+                  : (iconTint ??
+                      (isDark
+                          ? AppColors.textSecondaryDark
+                          : const Color(0xFF64748B))),
             ),
             const SizedBox(width: 6),
             Text(
@@ -3481,7 +3792,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                color: isSelected ? Colors.white : const Color(0xFF334155),
+                color: isSelected
+                    ? Colors.white
+                    : (isDark
+                        ? AppColors.textPrimaryDark
+                        : const Color(0xFF334155)),
               ),
             ),
           ],
@@ -3492,6 +3807,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   // Modern Order Card with Inline 5-Step Stepper (Stitch Screen 1)
   Widget _buildOrderCard(Map<String, dynamic> ord) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardSurface = isDark ? AppColors.surfaceDark : Colors.white;
+    final subtleSurface =
+        isDark ? AppColors.surfaceSubtleDark : const Color(0xFFF1F5F9);
+    final subtleBorder = isDark ? AppColors.borderDark : const Color(0xFFE2E8F0);
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : const Color(0xFF0F172A);
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B);
+
     final orderCode = ord['orderCode']?.toString() ?? '';
     final orderTitle = _resolveOrderTitle(ord);
     final status = (ord['status'] ?? 'PENDING').toString();
@@ -3509,22 +3834,26 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     final isCompleted = status == 'COMPLETED' || status == 'DELIVERED';
     final statusColor = _getStatusColor(status);
-    final statusBgColor = _getStatusBgColor(status);
-    final statusBorderColor = _getStatusBorderColor(status);
+    final statusBgColor = isDark
+        ? statusColor.withValues(alpha: 0.16)
+        : _getStatusBgColor(status);
+    final statusBorderColor = isDark
+        ? statusColor.withValues(alpha: 0.38)
+        : _getStatusBorderColor(status);
     final statusIcon = _getStatusIcon(status);
     final timelineStep = _getTimelineStep(status);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardSurface,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: statusBorderColor,
+          color: isDark ? AppColors.borderDark : statusBorderColor,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
+            color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.04),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),
@@ -3560,22 +3889,22 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
+                                color: subtleSurface,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                                border: Border.all(color: subtleBorder),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(LucideIcons.fileText, size: 12, color: Color(0xFF64748B)),
+                                  Icon(LucideIcons.fileText, size: 12, color: textSecondary),
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
                                       orderCode,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12,
-                                        color: Color(0xFF1E293B),
+                                        color: textPrimary,
                                         fontFamily: 'monospace',
                                       ),
                                       maxLines: 1,
@@ -3721,10 +4050,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       // Order Title
                       Text(
                         orderTitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
+                          color: textPrimary,
                           height: 1.3,
                         ),
                       ),
@@ -3732,18 +4061,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         const SizedBox(height: 6),
                         Row(
                           children: [
-                            const Text(
+                            Text(
                               'Số sê-ri: ',
-                              style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                              style: TextStyle(fontSize: 11, color: textSecondary),
                             ),
                             Flexible(
                               child: Text(
                                 serialNumber,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                   fontFamily: 'monospace',
-                                  color: Color(0xFF1E293B),
+                                  color: textPrimary,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -3756,7 +4085,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         const SizedBox(height: 4),
                         Text(
                           'Tình trạng: $description',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                          style: TextStyle(fontSize: 11, color: textSecondary),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -3772,21 +4101,35 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
+                              color: isDark
+                                  ? AppColors.brandBlue.withValues(alpha: 0.18)
+                                  : const Color(0xFFEFF6FF),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: const Color(0xFFDBEAFE)),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.brandBlue.withValues(alpha: 0.35)
+                                    : const Color(0xFFDBEAFE),
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(LucideIcons.cpu, size: 11, color: Color(0xFF2563EB)),
+                                Icon(
+                                  LucideIcons.cpu,
+                                  size: 11,
+                                  color: isDark
+                                      ? AppColors.brandCyan
+                                      : const Color(0xFF2563EB),
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   '$deviceCount thiết bị',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: Color(0xFF1D4ED8),
+                                    color: isDark
+                                        ? AppColors.brandCyan
+                                        : const Color(0xFF1D4ED8),
                                   ),
                                 ),
                               ],
@@ -3800,7 +4143,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                                 const SizedBox(width: 4),
                                 Text(
                                   'Ngày nhận: $receivedDate',
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                  style: TextStyle(fontSize: 11, color: textSecondary),
                                 ),
                               ],
                             ),
@@ -3812,7 +4155,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                                 const SizedBox(width: 4),
                                 Text(
                                   'Dự kiến: $estimatedDate',
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                  style: TextStyle(fontSize: 11, color: textSecondary),
                                 ),
                               ],
                             ),
@@ -3836,10 +4179,22 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
                         decoration: BoxDecoration(
-                          color: isCompleted ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF),
+                          color: isDark
+                              ? (isCompleted
+                                  ? const Color(0xFF10B981).withValues(alpha: 0.16)
+                                  : AppColors.brandBlue.withValues(alpha: 0.18))
+                              : (isCompleted
+                                  ? const Color(0xFFECFDF5)
+                                  : const Color(0xFFEFF6FF)),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isCompleted ? const Color(0xFFA7F3D0) : const Color(0xFFBFDBFE),
+                            color: isDark
+                                ? (isCompleted
+                                    ? const Color(0xFF34D399).withValues(alpha: 0.35)
+                                    : AppColors.brandCyan.withValues(alpha: 0.35))
+                                : (isCompleted
+                                    ? const Color(0xFFA7F3D0)
+                                    : const Color(0xFFBFDBFE)),
                           ),
                         ),
                         child: Row(
@@ -3847,7 +4202,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                             Icon(
                               isCompleted ? LucideIcons.image : LucideIcons.search,
                               size: 14,
-                              color: isCompleted ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                              color: isDark
+                                  ? (isCompleted
+                                      ? const Color(0xFF34D399)
+                                      : AppColors.brandCyan)
+                                  : (isCompleted
+                                      ? const Color(0xFF059669)
+                                      : const Color(0xFF2563EB)),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -3858,7 +4219,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: isCompleted ? const Color(0xFF065F46) : const Color(0xFF1E40AF),
+                                  color: isDark
+                                      ? (isCompleted
+                                          ? const Color(0xFF6EE7B7)
+                                          : AppColors.brandCyan)
+                                      : (isCompleted
+                                          ? const Color(0xFF065F46)
+                                          : const Color(0xFF1E40AF)),
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -3867,49 +4234,134 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                             Icon(
                               LucideIcons.chevronRight,
                               size: 14,
-                              color: isCompleted ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                              color: isDark
+                                  ? (isCompleted
+                                      ? const Color(0xFF34D399)
+                                      : AppColors.brandCyan)
+                                  : (isCompleted
+                                      ? const Color(0xFF059669)
+                                      : const Color(0xFF2563EB)),
                             ),
                           ],
                         ),
                       ),
                       if (isCompleted) ...[
                         const SizedBox(height: 8),
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _currentNavIndex = 1;
-                              _feedbackSelectedOrderCode = orderCode;
-                              _feedbackType = 'SERVICE_QUALITY';
-                              _feedbackViewMode = 'CREATE';
-                            });
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF3C7),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFFFDE68A)),
-                            ),
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(LucideIcons.star, size: 13, color: Color(0xFFD97706)),
-                                SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    'Gửi phản hồi / Đánh giá chất lượng đơn này',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF92400E),
+                        Builder(
+                          builder: (_) {
+                            final existingRating = _findOrderRating(orderCode);
+                            if (existingRating != null) {
+                              final stars = _parseRatingValue(existingRating);
+                              return InkWell(
+                                key: ValueKey('order_rated_badge_$orderCode'),
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => _openOrderRatingSheet(
+                                  orderCode: orderCode,
+                                  deviceModel: orderTitle,
+                                  existingRating: existingRating,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF10B981)
+                                            .withValues(alpha: 0.16)
+                                        : const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF34D399)
+                                              .withValues(alpha: 0.35)
+                                          : const Color(0xFFA7F3D0),
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.star_rounded,
+                                        size: 15,
+                                        color: Color(0xFFF59E0B),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          'Đã đánh giá • $stars/5 sao — Xem đánh giá',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDark
+                                                ? const Color(0xFF6EE7B7)
+                                                : const Color(0xFF065F46),
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
+                              );
+                            }
+
+                            return InkWell(
+                              key: ValueKey('order_rate_button_$orderCode'),
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => _openOrderRatingSheet(
+                                orderCode: orderCode,
+                                deviceModel: orderTitle,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFFF59E0B)
+                                          .withValues(alpha: 0.16)
+                                      : const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? const Color(0xFFFBBF24)
+                                            .withValues(alpha: 0.42)
+                                        : const Color(0xFFFDE68A),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.star_rounded,
+                                      size: 15,
+                                      color: isDark
+                                          ? const Color(0xFFFBBF24)
+                                          : const Color(0xFFD97706),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'Đánh giá đơn hàng',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: isDark
+                                              ? const Color(0xFFFDE68A)
+                                              : const Color(0xFF92400E),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ],
@@ -4005,12 +4457,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     if (resolvedIdx < 0) resolvedIdx = 0;
     if (resolvedIdx >= stages.length) resolvedIdx = stages.length - 1;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: isDark ? AppColors.surfaceSubtleDark : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : const Color(0xFFF1F5F9),
+        ),
       ),
       child: Column(
         children: [
@@ -4037,7 +4492,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: (isDelivered || isCompleted) ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                  color: (isDelivered || isCompleted)
+                      ? (isDark
+                          ? const Color(0xFF34D399)
+                          : const Color(0xFF059669))
+                      : (isDark
+                          ? AppColors.brandCyan
+                          : const Color(0xFF2563EB)),
                 ),
               ),
             ],
@@ -4121,191 +4582,307 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
-  // Fast Support Banner (Stitch Screen 1)
-  Widget _buildFastSupportBanner() {
+  // Bottom Navigation Bar matching reference screenshot style:
+  // Flat crisp white bar, clean royal-blue active icons/labels, neutral outline inactive icons,
+  // and a prominent raised circular blue center action button with white outer ring.
+  Widget _buildBottomNavigation({
+    required bool isDark,
+    String? resolvedAvatarUrl,
+  }) {
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final borderColor = isDark ? AppColors.borderDark : const Color(0xFFE5EAF2);
+    final activeColor = isDark ? AppColors.brandCyan : const Color(0xFF1A56DB);
+    final inactiveIconColor =
+        isDark ? AppColors.textSecondaryDark : const Color(0xFF94A3B8);
+    final inactiveLabelColor =
+        isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final badgeText = _portalUnreadCount > 0
+        ? (_portalUnreadCount > 9 ? '9+' : '$_portalUnreadCount')
+        : null;
+
     return Container(
-      padding: const EdgeInsets.all(14),
+      height: 62 + bottomInset,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: surface,
+        border: Border(top: BorderSide(color: borderColor, width: 1)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, -3),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: const Color(0xFF2563EB).withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF3B82F6).withValues(alpha: 0.3)),
-            ),
-            child: const Icon(LucideIcons.fileQuestion, color: Color(0xFF93C5FD), size: 18),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: EdgeInsets.only(left: 4, right: 4, bottom: bottomInset),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.bottomCenter,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Cần gửi thêm thiết bị sửa mới?',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                _buildNavItem(
+                  index: 0,
+                  navKey: const ValueKey('customer_nav_home'),
+                  icon: LucideIcons.house,
+                  label: 'Trang chủ',
+                  isDark: isDark,
+                  activeColor: activeColor,
+                  inactiveIconColor: inactiveIconColor,
+                  inactiveLabelColor: inactiveLabelColor,
+                  onTap: () {
+                    setState(() {
+                      _currentNavIndex = 0;
+                    });
+                  },
                 ),
-                Text(
-                  'Tạo phiếu nhận máy tận nơi cấp tốc',
-                  style: TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                _buildNavItem(
+                  index: 1,
+                  navKey: const ValueKey('customer_nav_orders'),
+                  icon: LucideIcons.clipboardList,
+                  label: 'Đơn hàng',
+                  isDark: isDark,
+                  activeColor: activeColor,
+                  inactiveIconColor: inactiveIconColor,
+                  inactiveLabelColor: inactiveLabelColor,
+                  onTap: () {
+                    setState(() => _currentNavIndex = 1);
+                  },
+                ),
+                // Center slot: label aligned with other tabs + raised blue circular FAB above top edge
+                Expanded(
+                  child: GestureDetector(
+                    key: const ValueKey('customer_nav_contact'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      setState(() => _contactNavTapCount++);
+                      _showContactOptionsSheet();
+                    },
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        Positioned(
+                          top: -20,
+                          child: Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: surface,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF1D4ED8)
+                                      .withValues(alpha: isDark ? 0.35 : 0.24),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            padding: const EdgeInsets.all(4),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFF2563EB),
+                                    Color(0xFF1A56DB),
+                                  ],
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                ),
+                              ),
+                              child: Center(
+                                child: AnimatedLucideIcon(
+                                  LucideIcons.headset,
+                                  color: Colors.white,
+                                  size: 25,
+                                  animateTrigger: _contactNavTapCount,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Text(
+                            'Liên hệ',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: inactiveLabelColor,
+                              height: 1.15,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                _buildNavItem(
+                  index: 2,
+                  navKey: const ValueKey('customer_nav_notifications'),
+                  icon: LucideIcons.bell,
+                  label: 'Thông báo',
+                  isDark: isDark,
+                  activeColor: activeColor,
+                  inactiveIconColor: inactiveIconColor,
+                  inactiveLabelColor: inactiveLabelColor,
+                  badgeText: badgeText,
+                  onTap: () {
+                    setState(() {
+                      _notificationsInitialCategory = 'ALL';
+                      _currentNavIndex = 2;
+                    });
+                    _refreshPortalNotifications();
+                  },
+                ),
+                _buildNavItem(
+                  index: 3,
+                  navKey: const ValueKey('customer_nav_profile'),
+                  icon: LucideIcons.circleUserRound,
+                  label: 'Cá nhân',
+                  isDark: isDark,
+                  activeColor: activeColor,
+                  inactiveIconColor: inactiveIconColor,
+                  inactiveLabelColor: inactiveLabelColor,
+                  customIcon: _buildNavProfileIcon(
+                    isSelected: _currentNavIndex == 3,
+                    isDark: isDark,
+                    activeColor: activeColor,
+                    inactiveColor: inactiveIconColor,
+                    resolvedAvatarUrl: resolvedAvatarUrl,
+                  ),
+                  onTap: () {
+                    setState(() => _currentNavIndex = 3);
+                    _fetchAccountProfile();
+                  },
                 ),
               ],
             ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: _showNewRequestDialog,
-            child: const Text('Gửi yêu cầu', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-
-  // Modern Bottom Navigation Bar (Stitch Screen 1)
-  Widget _buildBottomNavigation() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Row(
-            children: [
-              _buildNavItem(0, LucideIcons.receipt, 'Đơn hàng', () {
-                setState(() {
-                  _currentNavIndex = 0;
-                  _selectedFilter = 'ALL';
-                });
-              }),
-              _buildNavItem(1, LucideIcons.messageSquare, 'Phản hồi', () {
-                setState(() => _currentNavIndex = 1);
-              }),
-              // Center Action Button "+ Yêu cầu mới"
-              Expanded(
-                child: GestureDetector(
-                  onTap: _showNewRequestDialog,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [AppColors.brandNavy, AppColors.brandBlue],
-                            begin: Alignment.bottomLeft,
-                            end: Alignment.topRight,
-                          ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.brandNavy.withValues(alpha: 0.35),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                        child: const Icon(LucideIcons.plus, color: Colors.white, size: 20),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Tạo đơn',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              _buildNavItem(2, LucideIcons.shieldCheck, 'Bảo hành', () {
-                setState(() => _currentNavIndex = 2);
-              }),
-              _buildNavItem(3, LucideIcons.circleHelp, 'Hỗ trợ', () {
-                setState(() => _currentNavIndex = 3);
-              }),
-            ],
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildNavItem(int index, IconData icon, String label, VoidCallback onTap) {
+  Widget _buildNavProfileIcon({
+    required bool isSelected,
+    required bool isDark,
+    required Color activeColor,
+    required Color inactiveColor,
+    String? resolvedAvatarUrl,
+  }) {
+    if (resolvedAvatarUrl != null && resolvedAvatarUrl.isNotEmpty) {
+      return Container(
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: isSelected ? activeColor : inactiveColor,
+            width: isSelected ? 2 : 1.4,
+          ),
+        ),
+        child: ClipOval(
+          child: Image.network(
+            resolvedAvatarUrl,
+            width: 24,
+            height: 24,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Icon(
+              LucideIcons.circleUserRound,
+              size: 22,
+              color: isSelected ? activeColor : inactiveColor,
+            ),
+          ),
+        ),
+      );
+    }
+    return Icon(
+      LucideIcons.circleUserRound,
+      size: 22,
+      color: isSelected ? activeColor : inactiveColor,
+    );
+  }
+
+  Widget _buildNavItem({
+    required int index,
+    required Key navKey,
+    required IconData icon,
+    required String label,
+    required bool isDark,
+    required Color activeColor,
+    required Color inactiveIconColor,
+    required Color inactiveLabelColor,
+    required VoidCallback onTap,
+    Widget? customIcon,
+    String? badgeText,
+  }) {
     final isSelected = _currentNavIndex == index;
     return Expanded(
       child: InkWell(
+        key: navKey,
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.only(top: 8, bottom: 7),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: MainAxisSize.max,
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(
-                    icon,
-                    size: 20,
-                    color: isSelected ? AppColors.brandBlue : const Color(0xFF94A3B8),
-                  ),
-                  if (isSelected)
+                  customIcon ??
+                      AnimatedLucideIcon(
+                        icon,
+                        size: 22,
+                        color: isSelected ? activeColor : inactiveIconColor,
+                        isActive: isSelected,
+                      ),
+                  if (badgeText != null && badgeText.isNotEmpty)
                     Positioned(
-                      top: -2,
-                      right: -4,
+                      top: -5,
+                      right: -9,
                       child: Container(
-                        width: 5,
-                        height: 5,
-                        decoration: const BoxDecoration(
-                          color: AppColors.brandCyan,
-                          shape: BoxShape.circle,
+                        key: const ValueKey('customer_nav_notification_badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4.5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isDark ? AppColors.surfaceDark : Colors.white,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: const TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: 4),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                  color: isSelected ? AppColors.brandNavy : const Color(0xFF64748B),
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? activeColor : inactiveLabelColor,
+                  height: 1.15,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -4319,12 +4896,20 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   // Vibrant Empty State
   Widget _buildEmptyState() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : const Color(0xFFE2E8F0);
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : const Color(0xFF0F172A);
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B);
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: border),
       ),
       child: Column(
         children: [
@@ -4332,22 +4917,37 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             width: 68,
             height: 68,
             decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
+              color: isDark
+                  ? AppColors.brandBlue.withValues(alpha: 0.16)
+                  : const Color(0xFFEFF6FF),
               shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFFDBEAFE), width: 2),
+              border: Border.all(
+                color: isDark
+                    ? AppColors.brandBlue.withValues(alpha: 0.35)
+                    : const Color(0xFFDBEAFE),
+                width: 2,
+              ),
             ),
-            child: const Icon(LucideIcons.packageOpen, size: 32, color: Color(0xFF2563EB)),
+            child: Icon(
+              LucideIcons.packageOpen,
+              size: 32,
+              color: isDark ? AppColors.brandCyan : const Color(0xFF2563EB),
+            ),
           ),
           const SizedBox(height: 16),
-          const Text(
+          Text(
             'Chưa có đơn sửa chữa nào',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: textPrimary,
+            ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Khi Quý khách gửi thiết bị tới trung tâm kỹ thuật, toàn bộ quy trình kiểm tra, tiến độ sửa chữa và hình ảnh nghiệm thu sẽ tự động hiển thị tại đây.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Color(0xFF64748B), fontSize: 13, height: 1.4),
+            style: TextStyle(color: textSecondary, fontSize: 13, height: 1.4),
           ),
           const SizedBox(height: 20),
           Row(
@@ -4369,8 +4969,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               const SizedBox(width: 10),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF334155),
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  foregroundColor: textPrimary,
+                  side: BorderSide(color: border),
                   padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
@@ -4387,23 +4987,36 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   // Error Card
   Widget _buildErrorCard() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
+        color: isDark
+            ? AppColors.error.withValues(alpha: 0.14)
+            : const Color(0xFFFEF2F2),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFECACA)),
+        border: Border.all(
+          color: isDark
+              ? AppColors.error.withValues(alpha: 0.38)
+              : const Color(0xFFFECACA),
+        ),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              const Icon(LucideIcons.alertTriangle, color: Color(0xFFDC2626), size: 20),
+              const Icon(LucideIcons.alertTriangle, color: Color(0xFFEF4444), size: 20),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   _error!,
-                  style: const TextStyle(color: Color(0xFF991B1B), fontSize: 13, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: isDark
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFF991B1B),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -4424,24 +5037,122 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
 
   // ==========================================================================
-  // BODY SWITCHER & SUB-SCREENS (Orders, Feedback, Warranty, Support)
+  // BODY SWITCHER & SUB-SCREENS (Orders, Feedback, Notifications, Profile)
   // ==========================================================================
 
-  Widget _buildCurrentBody() {
+  Widget _buildCurrentBody({
+    required String companyName,
+    required String contactName,
+    required String formattedPhone,
+    String? resolvedAvatarUrl,
+  }) {
     if (_currentNavIndex == 1) {
-      return _buildFeedbackBody();
+      return _buildOrdersListBody();
     }
     if (_currentNavIndex == 2) {
-      return _buildWarrantyBody();
+      return CustomerNotificationsView(
+        notifications: _portalNotifications,
+        unreadCount: _portalUnreadCount,
+        isLoading: _loadingNotifications,
+        orders: _orders,
+        quotations: _quotations,
+        initialCategory: _notificationsInitialCategory,
+        onRefresh: () async {
+          await Future.wait([
+            _refreshPortalNotifications(),
+            _fetchOrders(),
+            _fetchQuotations(),
+          ]);
+        },
+        onMarkAllRead: _markAllPortalNotificationsRead,
+        onTapNotification: _handlePortalNotificationItemTap,
+        onOpenOrder: _openOrderDetail,
+        onOpenQuotation: (q) => _openQuotationModal(q),
+      );
     }
     if (_currentNavIndex == 3) {
-      return _buildSupportBody();
+      final auth = context.read<AuthProvider>();
+      final user = auth.currentUser;
+      final customerCode = _accountProfile?['customerCode']?.toString() ?? '';
+      final username =
+          _accountProfile?['username']?.toString() ?? user?.username ?? '';
+      final email = (_accountProfile?['email']?.toString() ?? '').trim();
+      final companyTaxCode =
+          (_accountProfile?['companyTaxCode']?.toString() ?? '').trim();
+      final companyAddress =
+          (_accountProfile?['companyAddress']?.toString() ?? '').trim();
+      final codeDisplay = customerCode.isNotEmpty
+          ? customerCode
+          : (username.isNotEmpty ? username : 'Chưa cập nhật');
+      final warrantyCount = _orders.where((o) {
+        final isWarranty = o['underWarranty'] == true;
+        final st = (o['status'] ?? '').toString().toUpperCase();
+        return isWarranty || st == 'COMPLETED' || st == 'DELIVERED';
+      }).length;
+
+      return CustomerProfileView(
+        companyName: companyName,
+        contactName: contactName,
+        formattedPhone: formattedPhone,
+        email: email,
+        customerCode: customerCode,
+        username: username,
+        companyTaxCode: companyTaxCode,
+        companyAddress: companyAddress,
+        resolvedAvatarUrl: resolvedAvatarUrl,
+        hotlineNumber: _hotlineNumber,
+        hotlineLabel: _hotlineLabel,
+        warrantyOrderCount: warrantyCount,
+        unreadNotificationsCount: _portalUnreadCount,
+        isUploadingAvatar: _isUploadingProfileAvatar,
+        settingsSectionKey: _profileSettingsSectionKey,
+        onRefresh: () async {
+          await Future.wait([
+            _fetchAccountProfile(),
+            _fetchSupportConfig(),
+            _fetchPortalNotifications(),
+          ]);
+        },
+        onEditProfile: _showProfileDialog,
+        onChangeAvatar: _showAvatarSourcePicker,
+        onCopyCustomerCode: () => _copyCustomerCodeToClipboard(codeDisplay),
+        onCallHotline: () => _makePhoneCall(_hotlineNumber),
+        onOpenWarranty: _openWarrantyPage,
+        onOpenSupport: _openSupportPage,
+        onOpenNotifications: () {
+          setState(() {
+            _notificationsInitialCategory = 'ALL';
+            _currentNavIndex = 2;
+          });
+          _refreshPortalNotifications();
+        },
+        onChangePassword: () => _showChangePasswordDialog(context),
+        onLogout: () => _confirmLogout(context),
+      );
     }
-    return _buildOrdersBody();
+    return _buildHomeBody(companyName: companyName);
   }
 
-  // 1. Orders Body
-  Widget _buildOrdersBody() {
+  // 1. Home Body (Left-aligned Greeting -> 4 Minimalist Icon Actions -> Banner Carousel)
+  Widget _buildHomeBody({
+    required String companyName,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final pendingConfirmCount = _orders.where(_isAwaitingCustomerConfirmation).length +
+        _quotations
+            .where(
+              (q) =>
+                  q.status == 'SENT' ||
+                  ((q.status == 'APPROVED' || q.status == 'PARTIAL_APPROVED') &&
+                      q.totalApprovedAmount > 0 &&
+                      !q.hasVerifiedPayment),
+            )
+            .length;
+
     return RefreshIndicator(
       onRefresh: () async {
         await Future.wait([
@@ -4450,29 +5161,1011 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           _fetchBanners(),
           _fetchSupportConfig(),
           _fetchAccountProfile(),
+          _fetchPortalNotifications(),
         ]);
       },
-      color: const Color(0xFF2563EB),
+      color: AppColors.brandBlue,
       child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.only(top: 16, bottom: 24),
         children: [
-          // BANNER QUẢN LÝ ỨNG DỤNG
-          AppBannerCarousel(
-            banners: _banners,
-            baseUrl: context.read<AuthProvider>().api.activeBaseUrl,
-            showLoadingPlaceholder: _isLoadingBanners && _banners.isEmpty,
-            horizontalPadding: 0,
-            onActionTap: _handleCustomerBannerAction,
+          // LEFT-ALIGNED GREETING BELOW HEADER
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: InkWell(
+                key: const ValueKey('header_customer_identity'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _currentNavIndex = 3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Chào $companyName,',
+                      key: const ValueKey('header_customer_name'),
+                      style: TextStyle(
+                        fontSize: 17.5,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                        height: 1.25,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Chúc bạn một ngày tốt lành',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
 
-          // SEARCH BAR & QUICK FILTERS
-          _buildSearchBar(),
+          // 4 ICON-ONLY QUICK FEATURE ACTIONS (Above Banner, Below Greeting)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: _buildHomeFeatureGrid(
+              isDark: isDark,
+              pendingConfirmCount: pendingConfirmCount,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // PROMOTIONAL BANNER CAROUSEL (Below 4 Quick Feature Actions)
+          KeyedSubtree(
+            key: const ValueKey('home_banner_carousel'),
+            child: AppBannerCarousel(
+              banners: _banners,
+              baseUrl: context.read<AuthProvider>().api.activeBaseUrl,
+              showLoadingPlaceholder: _isLoadingBanners && _banners.isEmpty,
+              horizontalPadding: 16,
+              viewportFraction: 0.90,
+              padEnds: false,
+              onActionTap: _handleCustomerBannerAction,
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // PLAN A MODULES BELOW BANNER
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. Overview KPI Mini-Card (3 live status counters)
+                _buildHomeOverviewKpiCard(
+                  isDark: isDark,
+                  pendingConfirmCount: pendingConfirmCount,
+                ),
+                const SizedBox(height: 16),
+
+                // 2. Action Required (shown when pending quotations or unconfirmed orders exist)
+                _buildHomeActionRequiredSection(isDark: isDark),
+
+                // 3. Active Order Spotlight (1 latest order progress card)
+                _buildHomeActiveOrderSpotlight(isDark: isDark),
+                const SizedBox(height: 16),
+
+                // 4. Workshop Address & Quick Directions Card
+                _buildHomeWorkshopQuickCard(isDark: isDark),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Plan A - Module 1: Compact 3-metric Overview KPI Card
+  Widget _buildHomeOverviewKpiCard({
+    required bool isDark,
+    required int pendingConfirmCount,
+  }) {
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : AppColors.borderLight;
+    final dividerColor = isDark
+        ? AppColors.borderDark.withValues(alpha: 0.8)
+        : const Color(0xFFE2E8F0);
+    final labelColor =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final numberColor =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+
+    Widget buildMetric({
+      required Key key,
+      required String label,
+      required int count,
+      required Color dotColor,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: count > 0 ? dotColor : numberColor,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: dotColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: labelColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('home_overview_kpi_card'),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            buildMetric(
+              key: const ValueKey('home_kpi_in_progress'),
+              label: 'Đang sửa',
+              count: _inProgressCount,
+              dotColor: isDark
+                  ? const Color(0xFFFBBF24)
+                  : const Color(0xFFD97706),
+              onTap: () {
+                setState(() {
+                  _selectedFilter = 'IN_PROGRESS';
+                  _currentNavIndex = 1;
+                });
+              },
+            ),
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              indent: 14,
+              endIndent: 14,
+              color: dividerColor,
+            ),
+            buildMetric(
+              key: const ValueKey('home_kpi_pending_confirm'),
+              label: 'Chờ xác nhận',
+              count: pendingConfirmCount,
+              dotColor: isDark ? const Color(0xFF60A5FA) : AppColors.primary,
+              onTap: () {
+                setState(() {
+                  _notificationsInitialCategory = 'CONFIRMATION';
+                  _currentNavIndex = 2;
+                });
+                _refreshPortalNotifications();
+              },
+            ),
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              indent: 14,
+              endIndent: 14,
+              color: dividerColor,
+            ),
+            buildMetric(
+              key: const ValueKey('home_kpi_completed'),
+              label: 'Sẵn sàng nhận',
+              count: _completedCount,
+              dotColor: isDark ? const Color(0xFF34D399) : AppColors.success,
+              onTap: () {
+                setState(() {
+                  _selectedFilter = 'COMPLETED';
+                  _currentNavIndex = 1;
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Plan A - Module 2: Action Required Section (only shown when customer action is needed)
+  Widget _buildHomeActionRequiredSection({required bool isDark}) {
+    final pendingQuotes = _quotations.where((q) => q.status == 'SENT').toList();
+    final payableQuotes = _quotations
+        .where(
+          (q) =>
+              (q.status == 'APPROVED' || q.status == 'PARTIAL_APPROVED') &&
+              q.totalApprovedAmount > 0 &&
+              !q.hasVerifiedPayment,
+        )
+        .toList();
+    final pendingConfirmOrders = _orders
+        .where(_isAwaitingCustomerConfirmation)
+        .toList();
+
+    if (pendingQuotes.isEmpty &&
+        payableQuotes.isEmpty &&
+        pendingConfirmOrders.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : AppColors.borderLight;
+
+    final List<Widget> actionCards = [];
+
+    for (final q in pendingQuotes.take(2)) {
+      actionCards.add(
+        _buildHomeActionRowCard(
+          isDark: isDark,
+          surface: surface,
+          border: border,
+          accentColor:
+              isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+          icon: LucideIcons.fileText,
+          title: 'Duyệt báo giá ${q.quoteCode}',
+          subtitle: 'Chi phí dự kiến: ${formatVnd(q.totalEstimatedAmount)}',
+          ctaLabel: 'Xem ngay',
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          onTap: () => _openQuotationModal(q),
+        ),
+      );
+    }
+
+    for (final q in payableQuotes.take(2)) {
+      actionCards.add(
+        _buildHomeActionRowCard(
+          isDark: isDark,
+          surface: surface,
+          border: border,
+          accentColor: isDark ? const Color(0xFF60A5FA) : AppColors.primary,
+          icon: LucideIcons.qrCode,
+          title: q.hasPendingProof
+              ? '${q.quoteCode} • Đang đối soát CK'
+              : 'Thanh toán báo giá ${q.quoteCode}',
+          subtitle: 'Tổng duyệt: ${formatVnd(q.totalApprovedAmount)}',
+          ctaLabel: q.hasPendingProof ? 'Xem' : 'Thanh toán',
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          onTap: () => _openQuotationModal(q),
+        ),
+      );
+    }
+
+    for (final ord in pendingConfirmOrders.take(2)) {
+      final orderId = ord['id']?.toString() ?? '';
+      final orderCode = ord['orderCode']?.toString() ?? '';
+      final orderTitle = _resolveOrderTitle(ord);
+      actionCards.add(
+        _buildHomeActionRowCard(
+          isDark: isDark,
+          surface: surface,
+          border: border,
+          accentColor: isDark ? AppColors.brandCyan : AppColors.brandNavy,
+          icon: LucideIcons.fileCheck2,
+          title: 'Xác nhận đơn $orderCode',
+          subtitle: orderTitle,
+          ctaLabel: 'Xác nhận',
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          onTap: () {
+            if (orderId.isNotEmpty) {
+              _openOrderDetail(orderId);
+            }
+          },
+        ),
+      );
+    }
+
+    return Padding(
+      key: const ValueKey('home_action_required_section'),
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Xác nhận đơn',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${pendingQuotes.length + payableQuotes.length + pendingConfirmOrders.length}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.error,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...actionCards,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHomeActionRowCard({
+    required bool isDark,
+    required Color surface,
+    required Color border,
+    required Color accentColor,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String ctaLabel,
+    required Color textPrimary,
+    required Color textSecondary,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: accentColor),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 11.5, color: textSecondary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: isDark ? 0.18 : 0.11),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: accentColor.withValues(alpha: isDark ? 0.42 : 0.22),
+                  ),
+                ),
+                child: Text(
+                  ctaLabel,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Plan A - Module 3: Single Active Order Spotlight Card
+  Widget _buildHomeActiveOrderSpotlight({required bool isDark}) {
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : AppColors.borderLight;
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+
+    Map<String, dynamic>? spotlightOrder;
+    if (_orders.isNotEmpty) {
+      spotlightOrder = _orders.where((o) {
+        final st = (o['status'] ?? '').toString().toUpperCase();
+        return st != 'DELIVERED' && st != 'CANCELLED' && st != 'RETURNED';
+      }).firstOrNull ?? _orders.first;
+    }
+
+    return Column(
+      key: const ValueKey('home_active_order_spotlight'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Đơn mới nhất',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              key: const ValueKey('home_spotlight_view_all'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                foregroundColor:
+                    isDark ? AppColors.brandCyan : AppColors.brandBlue,
+              ),
+              onPressed: () {
+                setState(() {
+                  _selectedFilter = 'ALL';
+                  _currentNavIndex = 1;
+                });
+              },
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Xem tất cả',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  SizedBox(width: 2),
+                  Icon(LucideIcons.chevronRight, size: 14),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (_isLoading && _orders.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: border),
+            ),
+            child: const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: AppColors.brandBlue,
+                ),
+              ),
+            ),
+          )
+        else if (spotlightOrder == null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: border),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.clipboardCheck,
+                  size: 24,
+                  color: isDark ? AppColors.brandCyan : AppColors.brandNavy,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Chưa có thiết bị đang sửa chữa',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Gửi yêu cầu mới để kỹ thuật viên tiếp nhận nhanh.',
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor:
+                        isDark ? AppColors.brandCyan : AppColors.brandBlue,
+                  ),
+                  onPressed: _showNewRequestDialog,
+                  child: const Text(
+                    'Tạo yêu cầu',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          _buildHomeSpotlightOrderCard(
+            ord: spotlightOrder,
+            isDark: isDark,
+            surface: surface,
+            border: border,
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHomeSpotlightOrderCard({
+    required Map<String, dynamic> ord,
+    required bool isDark,
+    required Color surface,
+    required Color border,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    final orderId = ord['id']?.toString() ?? '';
+    final orderCode = ord['orderCode']?.toString() ?? '';
+    final orderTitle = _resolveOrderTitle(ord);
+    final status = (ord['status'] ?? 'PENDING').toString();
+    final friendlyStatus = _translateStatusToVietnamese(
+      status,
+      (ord['statusLabel'] ?? ord['friendlyStatus'])?.toString(),
+    );
+    final statusColor = _getStatusColor(status);
+    final statusBgColor = isDark
+        ? statusColor.withValues(alpha: 0.18)
+        : _getStatusBgColor(status);
+    final isCompleted = status == 'COMPLETED' || status == 'DELIVERED';
+    final timelineStep = _getTimelineStep(status);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          if (orderId.isNotEmpty) {
+            _openOrderDetail(orderId);
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      orderCode,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusBgColor,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      friendlyStatus,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                orderTitle,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 12),
+              _buildMiniProgressTimeline(
+                timelineStep,
+                isCompleted: isCompleted,
+                isDelivered: status == 'DELIVERED',
+                statusCode: status,
+                workflowStepId: ord['workflowStepId']?.toString(),
+                workflowStepName: ord['workflowStepName']?.toString(),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (isCompleted)
+                    Builder(
+                      builder: (_) {
+                        final spotlightRating = _findOrderRating(orderCode);
+                        if (spotlightRating != null) {
+                          final stars = _parseRatingValue(spotlightRating);
+                          return InkWell(
+                            key: const ValueKey('home_spotlight_rated_badge'),
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _openOrderRatingSheet(
+                              orderCode: orderCode,
+                              deviceModel: orderTitle,
+                              existingRating: spotlightRating,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 14,
+                                    color: Color(0xFFF59E0B),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Đã đánh giá $stars/5',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF059669),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+                        return InkWell(
+                          key: const ValueKey('home_spotlight_rate_btn'),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _openOrderRatingSheet(
+                            orderCode: orderCode,
+                            deviceModel: orderTitle,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFFF59E0B)
+                                      .withValues(alpha: 0.16)
+                                  : const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isDark
+                                    ? const Color(0xFFFBBF24)
+                                        .withValues(alpha: 0.42)
+                                    : const Color(0xFFFDE68A),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.star_rounded,
+                                  size: 13,
+                                  color: isDark
+                                      ? const Color(0xFFFBBF24)
+                                      : const Color(0xFFD97706),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Đánh giá đơn',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDark
+                                        ? const Color(0xFFFDE68A)
+                                        : const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  Flexible(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Xem chi tiết tiến độ',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.brandCyan
+                                  : AppColors.brandBlue,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(
+                          LucideIcons.chevronRight,
+                          size: 14,
+                          color: isDark
+                              ? AppColors.brandCyan
+                              : AppColors.brandBlue,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Plan A - Module 4: Workshop Address & Quick Directions Card
+  Widget _buildHomeWorkshopQuickCard({required bool isDark}) {
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : AppColors.borderLight;
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final iconColor = isDark ? AppColors.brandCyan : AppColors.brandNavy;
+
+    return Container(
+      key: const ValueKey('home_workshop_quick_card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.mapPin, size: 18, color: iconColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Trung tâm kỹ thuật LikeNew',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _workshopAddress,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: textPrimary,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(LucideIcons.clock, size: 13, color: textSecondary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Giờ làm việc: $_workingHours',
+                  style: TextStyle(fontSize: 11.5, color: textSecondary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
-          _buildFilterTabs(),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  key: const ValueKey('home_workshop_directions_btn'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor:
+                        isDark ? AppColors.brandBlue : AppColors.brandNavy,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => _openGoogleMaps(directions: true),
+                  icon: const Icon(LucideIcons.navigation, size: 15),
+                  label: const Text(
+                    'Chỉ đường',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('home_workshop_map_btn'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: iconColor,
+                    side: BorderSide(color: border),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: _openSupportPage,
+                  icon: const Icon(LucideIcons.map, size: 15),
+                  label: const Text(
+                    'Xem bản đồ',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 2. Dedicated Orders List Body (Navbar Tab 1: "Đơn hàng")
+  Widget _buildOrdersListBody() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : const Color(0xFF0F172A);
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        await Future.wait([
+          _fetchOrders(),
+          _fetchQuotations(),
+        ]);
+      },
+      color: AppColors.brandBlue,
+      child: ListView(
+        key: const ValueKey('customer_orders_list_view'),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        children: [
+          _buildSearchBar(),
           const SizedBox(height: 14),
 
+          // PENDING QUOTATIONS ALERTS
           _buildPendingQuotationsBanners(),
+
+          // QUICK FILTERS
+          _buildFilterTabs(),
+          const SizedBox(height: 18),
 
           // SECTION HEADER
           Row(
@@ -4481,23 +6174,34 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               Expanded(
                 child: Row(
                   children: [
-                    const Flexible(
+                    Flexible(
                       child: Text(
                         'Đơn hàng sửa chữa',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: textPrimary,
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFDBEAFE),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         '${_filteredOrders.length}',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF1D4ED8)),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1D4ED8),
+                        ),
                       ),
                     ),
                   ],
@@ -4510,7 +6214,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 ),
                 onPressed: _fetchOrders,
                 icon: const Icon(LucideIcons.refreshCw, size: 13),
-                label: const Text('Làm mới', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                label: const Text(
+                  'Làm mới',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ],
           ),
@@ -4521,7 +6231,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             const Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 60),
-                child: CircularProgressIndicator(color: Color(0xFF2563EB)),
+                child: CircularProgressIndicator(
+                  color: Color(0xFF2563EB),
+                ),
               ),
             )
           else if (_error != null)
@@ -4531,13 +6243,510 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           else
             ..._filteredOrders.map(_buildOrderCard),
 
-          const SizedBox(height: 14),
-
-          // PRIMARY CTA BANNER
-          _buildFastSupportBanner(),
-
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFeatureIcon({
+    String? assetPath,
+    bool tintSvg = false,
+    required IconData fallbackIcon,
+    required Color fallbackColor,
+    double size = 44,
+    double svgSize = 32,
+    double fallbackIconSize = 26,
+  }) {
+    if (assetPath != null && assetPath.isNotEmpty) {
+      if (assetPath.toLowerCase().endsWith('.svg')) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: Center(
+            child: SvgPicture.asset(
+              assetPath,
+              width: svgSize,
+              height: svgSize,
+              fit: BoxFit.contain,
+              colorFilter: tintSvg
+                  ? ColorFilter.mode(fallbackColor, BlendMode.srcIn)
+                  : null,
+            ),
+          ),
+        );
+      }
+      final cacheDim = (size * 3).round();
+      return SizedBox(
+        width: size,
+        height: size,
+        child: Image.asset(
+          assetPath,
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          cacheWidth: cacheDim,
+          cacheHeight: cacheDim,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => Center(
+            child: AnimatedLucideIcon(
+              fallbackIcon,
+              size: fallbackIconSize,
+              color: fallbackColor,
+            ),
+          ),
+        ),
+      );
+    }
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: AnimatedLucideIcon(
+          fallbackIcon,
+          size: fallbackIconSize,
+          color: fallbackColor,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHomeFeatureGrid({
+    required bool isDark,
+    required int pendingConfirmCount,
+  }) {
+    final iconColor = isDark ? AppColors.brandCyan : AppColors.brandNavy;
+    final labelColor =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+
+    final actions = [
+      (
+        key: const ValueKey('home_tile_create_order'),
+        label: 'Tạo yêu cầu\nsửa chữa',
+        icon: LucideIcons.plusCircle,
+        assetPath: 'assets/icons/tao_yeu_cau_sua_chua.svg' as String?,
+        tintSvg: false,
+        badge: null as String?,
+        onTap: _showNewRequestDialog,
+      ),
+      (
+        key: const ValueKey('home_tile_services'),
+        label: 'Dịch vụ',
+        icon: LucideIcons.wrench,
+        assetPath: 'assets/icons/dich_vu.svg' as String?,
+        tintSvg: true,
+        badge: null as String?,
+        onTap: _openServicesBookingPage,
+      ),
+      (
+        key: const ValueKey('home_tile_warranty'),
+        label: 'Bảo hành',
+        icon: LucideIcons.shieldCheck,
+        assetPath: null as String?,
+        tintSvg: false,
+        badge: null as String?,
+        onTap: _openWarrantyPage,
+      ),
+      (
+        key: const ValueKey('home_tile_more_features'),
+        label: 'Các tính\nnăng khác',
+        icon: LucideIcons.layoutGrid,
+        assetPath: 'assets/icons/chuc_nang_khac.svg' as String?,
+        tintSvg: true,
+        badge: null as String?,
+        onTap: () => _openAllFeaturesPage(pendingConfirmCount),
+      ),
+    ];
+
+    return Row(
+      key: const ValueKey('home_feature_grid'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: actions.map((item) {
+        return Expanded(
+          child: InkWell(
+            key: item.key,
+            borderRadius: BorderRadius.circular(14),
+            onTap: item.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      _buildFeatureIcon(
+                        assetPath: item.assetPath,
+                        tintSvg: item.tintSvg,
+                        fallbackIcon: item.icon,
+                        fallbackColor: iconColor,
+                        size: 44,
+                        svgSize: 32,
+                        fallbackIconSize: 28,
+                      ),
+                      if (item.badge != null)
+                        Positioned(
+                          top: -2,
+                          right: -8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.error,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              item.badge!,
+                              style: const TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    item.label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: labelColor,
+                      height: 1.25,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Future<void> _openServicesBookingPage() async {
+    final defaultAddress =
+        (_accountProfile?['companyAddress']?.toString() ?? '').trim();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CustomerServiceBookingPage(
+          defaultAddress: defaultAddress,
+          hotlineNumber: _hotlineNumber,
+          hotlineLabel: _hotlineLabel,
+          onCallHotline: () => _makePhoneCall(_hotlineNumber),
+          onOpenChat: _openSupportChatPage,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openAllFeaturesPage(int pendingConfirmCount) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageCtx) {
+          final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+          final iconColor = isDark ? AppColors.brandCyan : AppColors.brandNavy;
+          final textPrimary =
+              isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+          final textSecondary = isDark
+              ? AppColors.textSecondaryDark
+              : AppColors.textSecondaryLight;
+          final cardBg = isDark ? AppColors.surfaceDark : Colors.white;
+          final borderColor =
+              isDark ? AppColors.borderDark : AppColors.borderLight;
+
+          void runAfterClose(VoidCallback action) {
+            Navigator.of(pageCtx).pop();
+            if (!mounted) return;
+            action();
+          }
+
+          final sections = [
+            (
+              title: 'DỊCH VỤ & ĐƠN HÀNG',
+              items: [
+                (
+                  key: const ValueKey('all_features_tile_create_order'),
+                  label: 'Tạo yêu cầu\nsửa chữa',
+                  icon: LucideIcons.plusCircle,
+                  assetPath: 'assets/icons/tao_yeu_cau_sua_chua.svg' as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_showNewRequestDialog),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_services'),
+                  label: 'Đặt dịch vụ',
+                  icon: LucideIcons.wrench,
+                  assetPath: 'assets/icons/dich_vu.svg' as String?,
+                  tintSvg: true,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_openServicesBookingPage),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_orders'),
+                  label: 'Đơn hàng\nsửa chữa',
+                  icon: LucideIcons.clipboardList,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(() {
+                    setState(() => _currentNavIndex = 1);
+                  }),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_confirmations'),
+                  label: 'Xác nhận\nđơn hàng',
+                  icon: LucideIcons.fileCheck2,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: pendingConfirmCount > 0 ? 'Mới' : null,
+                  onTap: () => runAfterClose(() {
+                    setState(() {
+                      _notificationsInitialCategory = 'CONFIRMATION';
+                      _currentNavIndex = 2;
+                    });
+                    _refreshPortalNotifications();
+                  }),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_warranty'),
+                  label: 'Sổ bảo hành\nđiện tử',
+                  icon: LucideIcons.shieldCheck,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_openWarrantyPage),
+                ),
+              ],
+            ),
+            (
+              title: 'HỖ TRỢ & PHẢN HỒI',
+              items: [
+                (
+                  key: const ValueKey('all_features_tile_chat'),
+                  label: 'Chat hỗ trợ\nkỹ thuật',
+                  icon: LucideIcons.messageCircle,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_openSupportChatPage),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_direct_call'),
+                  label: 'Liên hệ\ntrực tiếp',
+                  icon: LucideIcons.phoneCall,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(
+                    () => _makePhoneCall(_hotlineNumber),
+                  ),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_feedback'),
+                  label: 'Gửi phản hồi\ndịch vụ',
+                  icon: LucideIcons.messageSquareHeart,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_openFeedbackPage),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_workshop'),
+                  label: 'Tìm xưởng\n& Bản đồ',
+                  icon: LucideIcons.mapPin,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_openSupportPage),
+                ),
+              ],
+            ),
+            (
+              title: 'TÀI KHOẢN & HỆ THỐNG',
+              items: [
+                (
+                  key: const ValueKey('all_features_tile_notifications'),
+                  label: 'Thông báo',
+                  icon: LucideIcons.bell,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: _portalUnreadCount > 0
+                      ? (_portalUnreadCount > 9 ? '9+' : '$_portalUnreadCount')
+                      : null,
+                  onTap: () => runAfterClose(() {
+                    setState(() {
+                      _notificationsInitialCategory = 'ALL';
+                      _currentNavIndex = 2;
+                    });
+                    _refreshPortalNotifications();
+                  }),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_profile'),
+                  label: 'Hồ sơ\ncá nhân',
+                  icon: LucideIcons.circleUserRound,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(() {
+                    setState(() => _currentNavIndex = 3);
+                    _fetchAccountProfile();
+                  }),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_settings'),
+                  label: 'Cài đặt\nứng dụng',
+                  icon: LucideIcons.slidersHorizontal,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_openSettingsFromHeader),
+                ),
+              ],
+            ),
+          ];
+
+          return Scaffold(
+            key: const ValueKey('customer_all_features_page'),
+            backgroundColor:
+                isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+            appBar: AppBar(
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              centerTitle: true,
+              backgroundColor: AppColors.brandNavy,
+              foregroundColor: Colors.white,
+              systemOverlayStyle: SystemUiOverlayStyle.light,
+              surfaceTintColor: Colors.transparent,
+              title: const Text(
+                'Tất cả tính năng',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            body: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+              itemCount: sections.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 16),
+              itemBuilder: (_, sIdx) {
+                final section = sections[sIdx];
+                return Container(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        section.title,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: section.items.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 1.05,
+                        ),
+                        itemBuilder: (_, idx) {
+                          final item = section.items[idx];
+                          return InkWell(
+                            key: item.key,
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: item.onTap,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 8,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      _buildFeatureIcon(
+                                        assetPath: item.assetPath,
+                                        tintSvg: item.tintSvg,
+                                        fallbackIcon: item.icon,
+                                        fallbackColor: iconColor,
+                                        size: 40,
+                                        svgSize: 28,
+                                        fallbackIconSize: 25,
+                                      ),
+                                      if (item.badge != null)
+                                        Positioned(
+                                          top: -2,
+                                          right: -8,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.error,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              item.badge!,
+                                              style: const TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w800,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    item.label,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: textPrimary,
+                                      height: 1.22,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          );
+        },
       ),
     );
   }
@@ -4648,24 +6857,31 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         ]
                       : null,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      LucideIcons.messageSquarePlus,
-                      size: 16,
-                      color: _feedbackViewMode == 'CREATE' ? AppColors.brandNavy : const Color(0xFF64748B),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Gửi phản hồi mới',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: _feedbackViewMode == 'CREATE' ? FontWeight.bold : FontWeight.w600,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        LucideIcons.messageSquarePlus,
+                        size: 15,
                         color: _feedbackViewMode == 'CREATE' ? AppColors.brandNavy : const Color(0xFF64748B),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          'Gửi phản hồi mới',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: _feedbackViewMode == 'CREATE' ? FontWeight.bold : FontWeight.w600,
+                            color: _feedbackViewMode == 'CREATE' ? AppColors.brandNavy : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -4688,24 +6904,31 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         ]
                       : null,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      LucideIcons.history,
-                      size: 16,
-                      color: _feedbackViewMode == 'HISTORY' ? AppColors.brandNavy : const Color(0xFF64748B),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Lịch sử phản hồi (${_myFeedbacks.length})',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: _feedbackViewMode == 'HISTORY' ? FontWeight.bold : FontWeight.w600,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        LucideIcons.history,
+                        size: 15,
                         color: _feedbackViewMode == 'HISTORY' ? AppColors.brandNavy : const Color(0xFF64748B),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          'Lịch sử phản hồi (${_myFeedbacks.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: _feedbackViewMode == 'HISTORY' ? FontWeight.bold : FontWeight.w600,
+                            color: _feedbackViewMode == 'HISTORY' ? AppColors.brandNavy : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -4925,11 +7148,14 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              '6. Đính kèm hình ảnh hiện trường (Tùy chọn)',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+            const Expanded(
+              child: Text(
+                '6. Đính kèm hình ảnh hiện trường (Tùy chọn)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+              ),
             ),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
                   tooltip: 'Chụp ảnh',
@@ -5194,11 +7420,20 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   Future<void> _fetchMyFeedbacks() async {
     final api = context.read<AuthProvider>().api;
     try {
-      final res = await api.get('/api/v1/customer/feedbacks');
+      final res = await api.get('/api/v1/customer/feedbacks?size=100');
       if (!mounted) return;
-      if (res is Map<String, dynamic> && res['content'] is List) {
+      List<dynamic>? rawList;
+      if (res is Map<String, dynamic>) {
+        if (res['content'] is List) {
+          rawList = res['content'] as List;
+        } else if (res['data'] is Map<String, dynamic> &&
+            (res['data'] as Map<String, dynamic>)['content'] is List) {
+          rawList = (res['data'] as Map<String, dynamic>)['content'] as List;
+        }
+      }
+      if (rawList != null) {
         setState(() {
-          _myFeedbacks = List<Map<String, dynamic>>.from(res['content'] as List);
+          _myFeedbacks = List<Map<String, dynamic>>.from(rawList!);
         });
       }
     } catch (_) {}
@@ -5556,7 +7791,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   // 3. Warranty Body
-  Widget _buildWarrantyBody() {
+  Widget _buildWarrantyBody({
+    void Function(String? orderCode)? onReportWarrantyIssue,
+  }) {
     final underWarrantyOrders = _orders.where((o) {
       final isWarranty = o['underWarranty'] == true;
       final st = (o['status'] ?? '').toString().toUpperCase();
@@ -5636,9 +7873,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   children: [
                     Icon(LucideIcons.info, size: 16, color: AppColors.brandBlue),
                     SizedBox(width: 8),
-                    Text(
-                      'Chính sách bảo hành tiêu chuẩn',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                    Expanded(
+                      child: Text(
+                        'Chính sách bảo hành tiêu chuẩn',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                      ),
                     ),
                   ],
                 ),
@@ -5659,11 +7898,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: () {
-                      setState(() {
-                        _currentNavIndex = 1;
-                        _feedbackType = 'WARRANTY_ISSUE';
-                        _feedbackViewMode = 'CREATE';
-                      });
+                      if (onReportWarrantyIssue != null) {
+                        onReportWarrantyIssue(null);
+                      } else {
+                        setState(() {
+                          _feedbackType = 'WARRANTY_ISSUE';
+                          _feedbackViewMode = 'CREATE';
+                        });
+                        _openFeedbackPage();
+                      }
                     },
                     icon: const Icon(LucideIcons.alertTriangle, size: 15),
                     label: const Text('Báo sự cố bảo hành ngay', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
@@ -5677,9 +7920,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Thiết bị trong thời hạn bảo hành (${underWarrantyOrders.length})',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+              Expanded(
+                child: Text(
+                  'Thiết bị trong thời hạn bảo hành (${underWarrantyOrders.length})',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                ),
               ),
             ],
           ),
@@ -5701,7 +7946,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               ),
             )
           else
-            ...underWarrantyOrders.map((o) => _buildWarrantyOrderCard(o)),
+            ...underWarrantyOrders.map(
+              (o) => _buildWarrantyOrderCard(
+                o,
+                onReportWarrantyIssue: onReportWarrantyIssue,
+              ),
+            ),
 
           const SizedBox(height: 24),
         ],
@@ -5709,7 +7959,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
-  Widget _buildWarrantyOrderCard(Map<String, dynamic> ord) {
+  Widget _buildWarrantyOrderCard(
+    Map<String, dynamic> ord, {
+    void Function(String? orderCode)? onReportWarrantyIssue,
+  }) {
     final orderCode = ord['orderCode']?.toString() ?? '';
     final orderTitle = _resolveOrderTitle(ord);
     final serialNumber = (ord['serialNumber'] ?? '').toString().trim();
@@ -5737,23 +7990,30 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8EFF8),
-                      borderRadius: BorderRadius.circular(8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8EFF8),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(LucideIcons.shieldCheck, size: 16, color: AppColors.brandBlue),
                     ),
-                    child: const Icon(LucideIcons.shieldCheck, size: 16, color: AppColors.brandBlue),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    orderCode,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        orderCode,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -5783,10 +8043,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Bàn giao: $deliveredDate',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              Expanded(
+                child: Text(
+                  'Bàn giao: $deliveredDate',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                ),
               ),
+              const SizedBox(width: 8),
               TextButton(
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -5794,12 +8059,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   foregroundColor: const Color(0xFFEF4444),
                 ),
                 onPressed: () {
-                  setState(() {
-                    _currentNavIndex = 1;
-                    _feedbackSelectedOrderCode = orderCode;
-                    _feedbackType = 'WARRANTY_ISSUE';
-                    _feedbackViewMode = 'CREATE';
-                  });
+                  if (onReportWarrantyIssue != null) {
+                    onReportWarrantyIssue(orderCode);
+                  } else {
+                    setState(() {
+                      _feedbackSelectedOrderCode = orderCode;
+                      _feedbackType = 'WARRANTY_ISSUE';
+                      _feedbackViewMode = 'CREATE';
+                    });
+                    _openFeedbackPage();
+                  }
                 },
                 child: const Text('Báo sự cố thiết bị', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
               ),
@@ -5871,26 +8140,33 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _hotlineLabel,
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _hotlineNumber,
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.brandNavy),
-                      ),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _hotlineLabel,
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _hotlineNumber,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.brandNavy),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 10),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.brandNavy,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
                     onPressed: () => _makePhoneCall(_hotlineNumber),
                     icon: const Icon(LucideIcons.phoneCall, size: 16),
@@ -5900,11 +8176,29 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               ),
               const Divider(height: 24),
               const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(LucideIcons.clock, size: 15, color: Color(0xFF64748B)),
+                  Padding(
+                    padding: EdgeInsets.only(top: 1),
+                    child: Icon(LucideIcons.clock, size: 15, color: Color(0xFF64748B)),
+                  ),
                   SizedBox(width: 8),
-                  Text('Giờ làm việc xưởng: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                  Text('08:00 - 18:00 (Thứ 2 - Thứ 7)', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'Giờ làm việc xưởng: ',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                          ),
+                          TextSpan(
+                            text: '08:00 - 18:00 (Thứ 2 - Thứ 7)',
+                            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -6186,6 +8480,8 @@ class _OrderDetailSheet extends StatefulWidget {
     this.onConfirmationUpdated,
     this.matchedQuotation,
     this.onOpenQuotation,
+    this.existingRating,
+    this.onRateOrder,
   });
 
   final String orderId;
@@ -6195,6 +8491,12 @@ class _OrderDetailSheet extends StatefulWidget {
   final Future<void> Function()? onConfirmationUpdated;
   final RepairQuotationModel? matchedQuotation;
   final void Function(RepairQuotationModel)? onOpenQuotation;
+  final Map<String, dynamic>? existingRating;
+  final Future<Map<String, dynamic>?> Function(
+    String orderCode,
+    String deviceModel,
+    Map<String, dynamic>? currentRating,
+  )? onRateOrder;
 
   @override
   State<_OrderDetailSheet> createState() => _OrderDetailSheetState();
@@ -6204,6 +8506,7 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _detail;
+  late Map<String, dynamic>? _orderRating = widget.existingRating;
 
   @override
   void initState() {
@@ -6350,18 +8653,22 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
         ? _CustomerPortalMobilePageState._resolveOrderTitle(_detail!)
         : '';
     final orderDescription = (_detail?['description'] ?? '').toString().trim();
+    final receivedAtRaw = (_detail?['receivedAt'] ?? _detail?['receivedDate'])?.toString();
     final receivedDate = _CustomerPortalMobilePageState._formatVietnameseDate(
-      (_detail?['receivedAt'] ?? _detail?['receivedDate'])?.toString(),
+      receivedAtRaw,
+      includeTime: true,
     );
     final estimatedDate = _CustomerPortalMobilePageState._formatVietnameseDate(
       (_detail?['estimatedDone'] ?? _detail?['expectedDeliveryDate'])?.toString(),
     );
+    final completedAtRaw = _detail?['completedAt']?.toString();
     final completedDate = _CustomerPortalMobilePageState._formatVietnameseDate(
-      _detail?['completedAt']?.toString(),
+      completedAtRaw,
       includeTime: true,
     );
+    final deliveredAtRaw = _detail?['deliveredAt']?.toString();
     final deliveredDate = _CustomerPortalMobilePageState._formatVietnameseDate(
-      _detail?['deliveredAt']?.toString(),
+      deliveredAtRaw,
       includeTime: true,
     );
     final underWarranty = _detail?['underWarranty'] == true;
@@ -6785,12 +9092,18 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                   builder: (context) {
                                     // Construct connected vertical timeline events from actual database records
                                     final List<Map<String, dynamic>> timelineEvents = [];
+                                    DateTime? parseIso(String? raw) {
+                                      if (raw == null || raw.trim().isEmpty) return null;
+                                      return DateTime.tryParse(raw.trim())?.toLocal();
+                                    }
 
                                     // Event 1: Tiếp nhận đơn tại xưởng
                                     if (receivedDate.isNotEmpty) {
                                       timelineEvents.add({
                                         'title': 'Tiếp nhận thiết bị tại xưởng',
                                         'date': receivedDate,
+                                        'sortTime': parseIso(receivedAtRaw),
+                                        'phase': 0,
                                         'message': orderDescription.isNotEmpty
                                             ? orderDescription
                                             : 'Tiếp nhận thiết bị, kiểm tra sơ bộ ngoại quan và lập phiếu kỹ thuật.',
@@ -6807,8 +9120,10 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                     // Event 2..N: Updates from technical logs
                                     for (final up in updates) {
                                       final upTitle = (up['workflowStepName'] ?? up['title'] ?? '').toString().trim();
+                                      final upRawDate = (up['publishedAt'] ?? up['createdAt'])?.toString();
                                       final upDate = _CustomerPortalMobilePageState._formatVietnameseDate(
-                                        (up['publishedAt'] ?? up['createdAt'])?.toString(),
+                                        upRawDate,
+                                        includeTime: true,
                                       );
                                       final upMessage = (up['message'] ?? up['content'] ?? '').toString().trim();
                                       final upActor = (up['author'] ?? up['authorName'] ?? up['staffName'])?.toString().trim();
@@ -6822,6 +9137,8 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                       timelineEvents.add({
                                         'title': upTitle.isNotEmpty ? upTitle : 'Ghi nhận tiến độ kỹ thuật',
                                         'date': upDate,
+                                        'sortTime': parseIso(upRawDate),
+                                        'phase': 1,
                                         'message': upMessage,
                                         'actor': (upActor != null && upActor.isNotEmpty)
                                             ? 'KTV: $upActor'
@@ -6844,6 +9161,8 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                         timelineEvents.add({
                                           'title': 'Chạy thử tải 100% & Nghiệm thu xuất xưởng',
                                           'date': completedDate,
+                                          'sortTime': parseIso(completedAtRaw),
+                                          'phase': 2,
                                           'message': 'Đo xung PWM, kiểm tra dòng kích IGBT và thử tải công suất thực tế ổn định.',
                                           'actor': assignedTechName.isNotEmpty
                                               ? 'KTV nghiệm thu: $assignedTechName'
@@ -6864,6 +9183,8 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                         timelineEvents.add({
                                           'title': 'Đã bàn giao cho khách hàng',
                                           'date': deliveredDate,
+                                          'sortTime': parseIso(deliveredAtRaw),
+                                          'phase': 3,
                                           'message': 'Thiết bị đã được bàn giao hoàn tất cho khách hàng kèm tem bảo hành kỹ thuật.',
                                           'actor': receivedByName.isNotEmpty
                                               ? 'Bàn giao: $receivedByName'
@@ -6875,6 +9196,21 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                         });
                                       }
                                     }
+
+                                    // Sắp xếp toàn bộ mốc nhật ký theo đúng thứ tự thời gian (từ cũ -> mới)
+                                    timelineEvents.sort((a, b) {
+                                      final ta = a['sortTime'] as DateTime?;
+                                      final tb = b['sortTime'] as DateTime?;
+                                      if (ta != null && tb != null) {
+                                        final cmp = ta.compareTo(tb);
+                                        if (cmp != 0) return cmp;
+                                      } else if (ta != null) {
+                                        return -1;
+                                      } else if (tb != null) {
+                                        return 1;
+                                      }
+                                      return (a['phase'] as int).compareTo(b['phase'] as int);
+                                    });
 
                                     if (timelineEvents.isEmpty) {
                                       return const Text(
@@ -7238,92 +9574,337 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                 }).toList(),
                               ),
                             ),
+                          if (status == 'COMPLETED' || status == 'DELIVERED') ...[
+                            const SizedBox(height: 18),
+                            _buildOrderRatingSection(
+                              orderCode: orderCode,
+                              orderTitle: orderTitle,
+                            ),
+                          ],
                           const SizedBox(height: 24),
                         ],
                       ),
           ),
 
           // Sticky Footer Actions (Order Confirmation + Phone Call)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_detail != null &&
-                    _CustomerPortalMobilePageState._isAwaitingCustomerConfirmation(_detail!)) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(LucideIcons.triangleAlert, size: 15, color: Color(0xFFD97706)),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Cảnh báo: Đơn hàng đang chờ bạn xác nhận phương án / báo giá.',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF92400E),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    key: const ValueKey('order_confirm_button'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brandNavy,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: const Color(0xFF94A3B8),
-                      disabledForegroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onPressed: _detail == null ? null : _openOrderConfirmationSheet,
-                    icon: const Icon(LucideIcons.circleCheckBig, size: 16),
-                    label: const Text(
-                      'Xác nhận đơn hàng',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          Builder(
+            builder: (footerCtx) {
+              final isDark = Theme.of(footerCtx).brightness == Brightness.dark;
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.surfaceDark : Colors.white,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? AppColors.borderDark
+                          : const Color(0xFFE2E8F0),
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    key: const ValueKey('order_contact_button'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_detail != null &&
+                        _CustomerPortalMobilePageState._isAwaitingCustomerConfirmation(_detail!)) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+                              : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isDark
+                                ? const Color(0xFFFBBF24).withValues(alpha: 0.4)
+                                : const Color(0xFFFDE68A),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              LucideIcons.triangleAlert,
+                              size: 15,
+                              color: isDark
+                                  ? const Color(0xFFFBBF24)
+                                  : const Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Cảnh báo: Đơn hàng đang chờ bạn xác nhận phương án / báo giá.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? const Color(0xFFFDE68A)
+                                      : const Color(0xFF92400E),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton.icon(
+                        key: const ValueKey('order_confirm_button'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              isDark ? AppColors.brandBlue : AppColors.brandNavy,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: const Color(0xFF94A3B8),
+                          disabledForegroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: _detail == null ? null : _openOrderConfirmationSheet,
+                        icon: const Icon(LucideIcons.circleCheckBig, size: 16),
+                        label: const Text(
+                          'Xác nhận đơn hàng',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     ),
-                    onPressed: () => widget.onMakeCall(widget.hotlineNumber),
-                    icon: const Icon(LucideIcons.phoneCall, size: 16),
-                    label: Text(
-                      'Liên hệ kỹ thuật (${widget.hotlineNumber})',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton.icon(
+                        key: const ValueKey('order_contact_button'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () => widget.onMakeCall(widget.hotlineNumber),
+                        icon: const Icon(LucideIcons.phoneCall, size: 16),
+                        label: Text(
+                          'Liên hệ kỹ thuật (${widget.hotlineNumber})',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOrderRatingSection({
+    required String orderCode,
+    required String orderTitle,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final existing = _orderRating;
+    if (existing != null) {
+      final rawRating = existing['rating'];
+      final rating = rawRating is num
+          ? rawRating.toInt().clamp(1, 5)
+          : int.tryParse(rawRating?.toString() ?? '')?.clamp(1, 5) ?? 5;
+      final content = (existing['content'] ?? '').toString().trim();
+      final reply = (existing['reply'] ?? '').toString().trim();
+
+      return Container(
+        key: const ValueKey('order_detail_rated_card'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark
+              ? const Color(0xFF10B981).withValues(alpha: 0.14)
+              : const Color(0xFFECFDF5),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark
+                ? const Color(0xFF34D399).withValues(alpha: 0.35)
+                : const Color(0xFFA7F3D0),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.star_rounded,
+                  size: 18,
+                  color: Color(0xFFF59E0B),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Đánh giá của bạn',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: isDark
+                          ? const Color(0xFF6EE7B7)
+                          : const Color(0xFF065F46),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  '$rating/5 sao',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFF047857),
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: List.generate(5, (i) {
+                return Icon(
+                  i < rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                  size: 18,
+                  color: i < rating
+                      ? const Color(0xFFF59E0B)
+                      : (isDark
+                          ? AppColors.borderDark
+                          : const Color(0xFFCBD5E1)),
+                );
+              }),
+            ),
+            if (content.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                content,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: isDark
+                      ? AppColors.textPrimaryDark
+                      : const Color(0xFF064E3B),
+                  height: 1.4,
+                ),
+              ),
+            ],
+            if (reply.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.surfaceSubtleDark
+                      : Colors.white.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Phản hồi LikeNew: $reply',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? const Color(0xFF6EE7B7)
+                        : const Color(0xFF065F46),
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFFF59E0B).withValues(alpha: 0.14)
+            : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFFFBBF24).withValues(alpha: 0.4)
+              : const Color(0xFFFDE68A),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.star_rounded,
+                size: 18,
+                color: isDark
+                    ? const Color(0xFFFBBF24)
+                    : const Color(0xFFD97706),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Đánh giá chất lượng đơn hàng',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark
+                        ? const Color(0xFFFDE68A)
+                        : const Color(0xFF92400E),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Đơn hàng đã hoàn thành. Hãy chia sẻ đánh giá sao và nhận xét để giúp đội ngũ kỹ thuật LikeNew phục vụ tốt hơn.',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark
+                  ? AppColors.textSecondaryDark
+                  : const Color(0xFF78350F),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const ValueKey('order_detail_rate_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD97706),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: widget.onRateOrder == null
+                  ? null
+                  : () async {
+                      final created = await widget.onRateOrder!(
+                        orderCode,
+                        orderTitle,
+                        _orderRating,
+                      );
+                      if (created != null && mounted) {
+                        setState(() => _orderRating = created);
+                      }
+                    },
+              icon: const Icon(Icons.star_rounded, size: 16),
+              label: const Text(
+                'Đánh giá đơn hàng ngay',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+              ),
             ),
           ),
         ],
@@ -7552,193 +10133,4 @@ String _formatProfilePhone(String raw) {
     return '${local.substring(0, 4)} ${local.substring(4, 7)} ${local.substring(7)}';
   }
   return trimmed;
-}
-
-class _ProfileMenuHeader extends PopupMenuEntry<String> {
-  const _ProfileMenuHeader({
-    required this.displayName,
-    required this.contactName,
-    required this.phone,
-  });
-
-  final String displayName;
-  final String contactName;
-  final String phone;
-
-  @override
-  double get height => 52;
-
-  @override
-  bool represents(String? value) => false;
-
-  @override
-  State<_ProfileMenuHeader> createState() => _ProfileMenuHeaderState();
-}
-
-class _ProfileMenuHeaderState extends State<_ProfileMenuHeader> {
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            widget.displayName,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF111827),
-              height: 1.3,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (widget.contactName.isNotEmpty && widget.contactName != widget.displayName) ...[
-            const SizedBox(height: 2),
-            Text(
-              widget.contactName,
-              style: const TextStyle(
-                fontSize: 12,
-                color: Color(0xFF2563EB),
-                fontWeight: FontWeight.w500,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          if (widget.phone.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              widget.phone,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: Color(0xFF6B7280),
-                height: 1.3,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ProfileMenuDivider extends PopupMenuEntry<String> {
-  const _ProfileMenuDivider();
-
-  @override
-  double get height => 9;
-
-  @override
-  bool represents(String? value) => false;
-
-  @override
-  State<_ProfileMenuDivider> createState() => _ProfileMenuDividerState();
-}
-
-class _ProfileMenuDividerState extends State<_ProfileMenuDivider> {
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 4),
-      child: SizedBox(
-        height: 1,
-        width: double.infinity,
-        child: ColoredBox(color: Color(0xFFF1F5F9)),
-      ),
-    );
-  }
-}
-
-class _ProfileMenuActionItem extends PopupMenuEntry<String> {
-  const _ProfileMenuActionItem({
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-    required this.label,
-    this.textColor = const Color(0xFF1E293B),
-    this.hoverColor = const Color(0xFFF8FAFC),
-    this.showDot = false,
-  });
-
-  final String value;
-  final IconData icon;
-  final Color iconColor;
-  final String label;
-  final Color textColor;
-  final Color hoverColor;
-  final bool showDot;
-
-  @override
-  double get height => 44;
-
-  @override
-  bool represents(String? value) => value == this.value;
-
-  @override
-  State<_ProfileMenuActionItem> createState() => _ProfileMenuActionItemState();
-}
-
-class _ProfileMenuActionItemState extends State<_ProfileMenuActionItem> {
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      child: MergeSemantics(
-        child: Semantics(
-          button: true,
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              hoverColor: widget.hoverColor,
-              highlightColor: widget.hoverColor,
-              splashColor: widget.hoverColor,
-              onTap: () => Navigator.pop<String>(context, widget.value),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
-                  children: [
-                    Icon(widget.icon, size: 18, color: widget.iconColor),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        widget.label,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: widget.textColor,
-                          height: 1.3,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (widget.showDot) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        key: const ValueKey('profile_menu_notification_dot'),
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFEF4444),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

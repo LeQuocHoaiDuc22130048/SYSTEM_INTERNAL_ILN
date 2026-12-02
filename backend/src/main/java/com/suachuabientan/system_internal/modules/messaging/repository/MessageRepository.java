@@ -138,4 +138,16 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             @Param("conversationId") UUID conversationId,
             @Param("userId") UUID userId,
             @Param("lastReadAt") Instant lastReadAt);
+
+    @Query("""
+            SELECT COUNT(m) > 0 FROM Message m
+            INNER JOIN ConversationMember cm ON cm.conversationId = m.conversationId
+            WHERE m.mediaUrl = :mediaUrl
+              AND cm.userId = :userId
+              AND m.isDeleted = false
+              AND m.deletedForEveryoneAt IS NULL
+            """)
+    boolean existsVisibleMediaForUser(
+            @Param("mediaUrl") String mediaUrl,
+            @Param("userId") UUID userId);
 }

@@ -10,7 +10,7 @@ import {
   MapPin,
   AlertCircle,
   PackageCheck,
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../../utils/auth';
 
 export interface LocationItem {

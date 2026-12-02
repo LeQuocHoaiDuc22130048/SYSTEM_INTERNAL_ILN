@@ -10,7 +10,7 @@ import {
   ArrowUpRight,
   AlertTriangle,
   Package,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { Board, Part, PartLot } from '../../types/warehouse';
 
 interface UnifiedListPanelProps {

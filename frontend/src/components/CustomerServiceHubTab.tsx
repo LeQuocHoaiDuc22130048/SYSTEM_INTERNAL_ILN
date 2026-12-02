@@ -13,7 +13,7 @@ import {
   Wrench,
   X,
   XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import type {
   CustomerRepairRequest,

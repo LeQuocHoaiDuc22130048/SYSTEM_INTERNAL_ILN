@@ -32,6 +32,18 @@ public class WorkSchedule extends BaseEntity {
     @Column(name = "shift_end", nullable = false)
     private LocalTime shiftEnd;
 
+    @Column(name = "morning_end")
+    private LocalTime morningEnd;
+
+    @Column(name = "afternoon_start")
+    private LocalTime afternoonStart;
+
+    @Column(name = "overtime_start")
+    private LocalTime overtimeStart;
+
+    @Column(name = "overtime_min_checkout")
+    private LocalTime overtimeMinCheckout;
+
     @Column(columnDefinition = "TEXT")
     private String note;
 }

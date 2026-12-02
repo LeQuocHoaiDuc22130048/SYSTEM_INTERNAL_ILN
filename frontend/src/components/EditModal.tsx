@@ -1,6 +1,6 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React, { useState, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@/components/icons';
 import { getAvatarLetters } from '../utils/employee';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { TimePicker24h } from './TimePicker24h';
@@ -14,6 +14,8 @@ interface EditModalProps {
   onClose: () => void;
   showToast: (message: string) => void;
   onSaveSuccess: () => void;
+  defaultShiftStart?: string;
+  defaultShiftEnd?: string;
 }
 
 export const EditModal: React.FC<EditModalProps> = ({
@@ -23,16 +25,18 @@ export const EditModal: React.FC<EditModalProps> = ({
   onClose,
   showToast,
   onSaveSuccess,
+  defaultShiftStart = '08:30',
+  defaultShiftEnd = '17:30',
 }) => {
   const canAction = usePermissionCheck();
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogA11y(true, onClose, dialogRef);
   const [hasEditCheckIn, setHasEditCheckIn] = useState<boolean>(false);
-  const [editCheckInTime, setEditCheckInTime] = useState<string>('08:30');
+  const [editCheckInTime, setEditCheckInTime] = useState<string>(defaultShiftStart);
   const [editCheckInRecordId, setEditCheckInRecordId] = useState<string | null>(null);
 
   const [hasEditCheckOut, setHasEditCheckOut] = useState<boolean>(false);
-  const [editCheckOutTime, setEditCheckOutTime] = useState<string>('17:30');
+  const [editCheckOutTime, setEditCheckOutTime] = useState<string>(defaultShiftEnd);
   const [editCheckOutRecordId, setEditCheckOutRecordId] = useState<string | null>(null);
 
   const [editNote, setEditNote] = useState<string>('');
@@ -44,15 +48,15 @@ export const EditModal: React.FC<EditModalProps> = ({
     const checkOutEvent = dayLog.events?.find((e: any) => e.type === 'CHECK_OUT');
 
     setHasEditCheckIn(!!checkInEvent);
-    setEditCheckInTime(checkInEvent?.logTime?.substring(0, 5) ?? '08:30');
+    setEditCheckInTime(checkInEvent?.logTime?.substring(0, 5) ?? dayLog.shiftStart ?? defaultShiftStart);
     setEditCheckInRecordId(checkInEvent?.id ?? null);
 
     setHasEditCheckOut(!!checkOutEvent);
-    setEditCheckOutTime(checkOutEvent?.logTime?.substring(0, 5) ?? '17:30');
+    setEditCheckOutTime(checkOutEvent?.logTime?.substring(0, 5) ?? dayLog.shiftEnd ?? defaultShiftEnd);
     setEditCheckOutRecordId(checkOutEvent?.id ?? null);
 
     setEditNote('');
-  }, [dayLog]);
+  }, [dayLog, defaultShiftStart, defaultShiftEnd]);
 
   const upsertOrDeleteRecord = async (
     has: boolean,

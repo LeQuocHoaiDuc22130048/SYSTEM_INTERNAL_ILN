@@ -72,4 +72,28 @@ test('Excel preserves late half days and Sunday attendance credits', async (t) =
     await detailWorkbook.xlsx.load(Buffer.from(await blob.arrayBuffer()));
     assert.equal(detailWorkbook.worksheets[0].getCell('G9').value, label);
   }
+
+  // Paid holidays with editable workDayCredit (e.g., 1.0, 1.5, 0)
+  await exporter.exports.exportAttendanceExcel(
+    [{
+      name: 'Holiday Credit Test',
+      dailyPattern: 'hhhaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      dailyWorkDays: { 1: 1, 2: 1.5, 3: 0 },
+    }],
+    9,
+    2026,
+    {
+      1: { id: 'h1', holidayDate: '2026-09-01', name: 'Nghỉ lễ 1', workDayCredit: 1, workedWorkDayCredit: 2 },
+      2: { id: 'h2', holidayDate: '2026-09-02', name: 'Quốc khánh 2/9', workDayCredit: 1.5, workedWorkDayCredit: 3 },
+      3: { id: 'h3', holidayDate: '2026-09-03', name: 'Nghỉ không lương', workDayCredit: 0, workedWorkDayCredit: 1.5 },
+    }
+  );
+  const holidayWorkbook = new ExcelJS.Workbook();
+  await holidayWorkbook.xlsx.load(Buffer.from(await blob.arrayBuffer()));
+  const hRow = holidayWorkbook.worksheets[0].getRow(4);
+  assert.equal(hRow.getCell(3).value, 1, 'Holiday with 1.0 credit');
+  assert.equal(hRow.getCell(4).value, 1.5, 'Holiday with 1.5 credit');
+  assert.equal(hRow.getCell(4).numFmt, '0.0');
+  assert.equal(hRow.getCell(5).value, 0, 'Holiday with 0 credit');
+  assert.equal(hRow.getCell(3).fill.fgColor.argb, 'FFDCEEFF', 'Holiday cell highlighted');
 });

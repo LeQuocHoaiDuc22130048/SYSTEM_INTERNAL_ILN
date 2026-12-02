@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { LocateFixed, Search, ExternalLink } from 'lucide-react';
+import { LocateFixed, Search, ExternalLink } from '@/components/icons';
 
 interface WorkshopMapPickerProps {
   latitude: number;

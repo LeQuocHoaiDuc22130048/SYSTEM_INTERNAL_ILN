@@ -42,18 +42,25 @@ export interface HistoryEvent {
   note: string;
 }
 
+import type { WorkScheduleConfig } from './types/workSchedule';
+
 export interface DailyHistoryLog {
   date: string;
   dayOfWeek: string;
   status: 'PRESENT' | 'LATE' | 'ABSENT' | 'LEAVE' | 'HOLIDAY' | 'OVERTIME' | 'FIELD_WORK' | 'HALF_DAY_MORNING' | 'HALF_DAY_AFTERNOON' | 'HALF_DAY' | 'FUTURE';
   note?: string;
   events: HistoryEvent[];
+  workDays?: number;
+  holidayName?: string | null;
+  shiftStart?: string;
+  shiftEnd?: string;
 }
 
 export interface EmployeeHistoryResponse {
   employee: EmployeeInfo;
   summary: HistorySummary;
   days: DailyHistoryLog[];
+  scheduleConfig?: WorkScheduleConfig;
 }
 
 /** Thông tin user đang đăng nhập, trả về từ API login */

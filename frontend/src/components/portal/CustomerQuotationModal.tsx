@@ -15,7 +15,7 @@ import {
   UploadCloud,
   X,
   XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   QuotationItemDecision,
   QuotationItemResponse,

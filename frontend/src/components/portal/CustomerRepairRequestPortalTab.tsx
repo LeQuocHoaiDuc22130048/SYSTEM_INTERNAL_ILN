@@ -11,7 +11,7 @@ import {
   Trash2,
   Wrench,
   XCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { CustomerRepairRequest } from '../../types/customerRepairRequest';
 import {
   cancelMyRepairRequest,

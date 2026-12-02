@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from 'react';
-import { Phone, ArrowRight, ShoppingCart, ExternalLink } from 'lucide-react';
+import { Phone, ArrowRight, ShoppingCart, ExternalLink } from '@/components/icons';
 import { snapPosition, type BannerDesign, type CanvasNode } from './bannerDesign';
 import type { BannerButton } from './BannerTab';
 import './BannerCanvas.css';

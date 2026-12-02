@@ -28,7 +28,7 @@ import {
   List,
   AlertTriangle,
   Server,
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import type { UserInfo } from '../mockData';
 import {

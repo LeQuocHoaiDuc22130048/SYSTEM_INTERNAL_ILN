@@ -1,9 +1,17 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React, { useState, useEffect, useRef } from 'react';
-import { X, LogIn, LogOut, ChevronDown, ChevronUp, Download } from 'lucide-react';
+import { X, LogIn, LogOut, ChevronDown, ChevronUp, Download } from '@/components/icons';
 import type { EmployeeHistoryResponse } from '../mockData';
+import type { WorkScheduleConfig } from '../types/workSchedule';
+import {
+  DEFAULT_WORK_SCHEDULE_CONFIG,
+  formatWorkDayNumber,
+  getScheduleTimingRules,
+  isOvertimeTimePair,
+  parseTimeToMinutes,
+} from '../types/workSchedule';
 import { getAvatarLetters, normalizeHistoryResponse } from '../utils/employee';
-import { getAuthHeaders, createTimeoutController, LATE_GRACE_MINUTES } from '../utils/auth';
+import { getAuthHeaders, createTimeoutController } from '../utils/auth';
 import { exportEmployeeHistoryExcel } from '../utils/excel';
 import { useDialogA11y } from '../hooks/useMotion';
 
@@ -15,6 +23,7 @@ interface HistoryModalProps {
   onClose: () => void;
   onOpenEditModal: (dayLog: any, employee: any) => void;
   showToast: (message: string) => void;
+  scheduleConfig?: WorkScheduleConfig;
 }
 
 /** Фильтры для отображения дней */
@@ -35,6 +44,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onClose,
   onOpenEditModal,
   showToast,
+  scheduleConfig = DEFAULT_WORK_SCHEDULE_CONFIG,
 }) => {
   const canAction = usePermissionCheck();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -76,32 +86,47 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     setExpandedDays(prev => ({ ...prev, [date]: !prev[date] }));
   };
 
+  const activeConfig = historyData?.scheduleConfig || scheduleConfig;
+  const timingRules = getScheduleTimingRules(activeConfig);
+
   const isOvertimeLogTime = (logTime?: string, checkInTime?: string): boolean => {
-    if (!logTime || !checkInTime || checkInTime >= '12:30') return false;
-    const [h, m] = logTime.split(':').map(Number);
-    if (isNaN(h)) return false;
-    return h > 21 || (h === 21 && (isNaN(m) || m >= 0));
+    return isOvertimeTimePair(logTime, checkInTime, activeConfig);
   };
 
-  const getModalDayStatusBadge = (status: string, checkOutTime?: string, checkInTime?: string) => {
+  const getModalDayStatusBadge = (
+    status: string,
+    checkOutTime?: string,
+    checkInTime?: string,
+    holidayName?: string | null,
+    workDays?: number,
+    dayShiftStart?: string
+  ) => {
     let effectiveStatus = status;
     if (checkOutTime) {
       const isOt = isOvertimeLogTime(checkOutTime, checkInTime);
       if (effectiveStatus === 'OVERTIME' && !isOt) {
-        const isAfternoon = checkInTime && checkInTime >= '12:30';
-        const isLate = isAfternoon ? (checkInTime > '13:45') : (checkInTime && checkInTime > '08:45');
+        const inMin = parseTimeToMinutes(checkInTime) ?? -1;
+        const isAfternoon = inMin >= timingRules.afternoonCheckInCutoffMin;
+        const shiftStartMin = parseTimeToMinutes(dayShiftStart) ?? timingRules.morningStartMin;
+        const isLate = isAfternoon
+          ? inMin > timingRules.afternoonStartMin + timingRules.lateGraceMinutes
+          : inMin > shiftStartMin + timingRules.lateGraceMinutes;
         effectiveStatus = isLate ? 'LATE' : isAfternoon ? 'HALF_DAY_AFTERNOON' : 'PRESENT';
       } else if (effectiveStatus === 'PRESENT' && isOt) {
         effectiveStatus = 'OVERTIME';
       }
     }
 
+    const holidayLabel = holidayName
+      ? `Nghỉ lễ (${formatWorkDayNumber(workDays ?? 0)} công)`
+      : 'Nghỉ lễ/CN';
+
     const badgeMap: Record<string, React.ReactNode> = {
       PRESENT: <span className="pill-badge present">Đủ công</span>,
       LATE: <span className="pill-badge late">Vào muộn</span>,
       ABSENT: <span className="pill-badge absent">Vắng KP</span>,
       LEAVE: <span className="pill-badge leave">Nghỉ phép</span>,
-      HOLIDAY: <span className="pill-badge holiday">Nghỉ lễ/CN</span>,
+      HOLIDAY: <span className="pill-badge holiday">{holidayLabel}</span>,
       OVERTIME: <span className="pill-badge ot">Tăng ca</span>,
       FIELD_WORK: <span className="pill-badge field-work" style={{ backgroundColor: '#fef3c7', color: '#92400e', borderColor: '#f59e0b' }}>Đi công trình</span>,
       HALF_DAY_MORNING: <span className="pill-badge present" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', borderColor: '#0284c7' }}>Nửa công (Sáng)</span>,
@@ -109,7 +134,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       HALF_DAY: <span className="pill-badge present" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', borderColor: '#0284c7' }}>Nửa công (0.5)</span>,
       FUTURE: null,
     };
-    return badgeMap[effectiveStatus] ?? <span className="pill-badge holiday">Nghỉ lễ/CN</span>;
+    return badgeMap[effectiveStatus] ?? <span className="pill-badge holiday">{holidayLabel}</span>;
   };
 
   const getEventTimeDiffs = (events: any[], shiftStart: string, shiftEnd: string) => {
@@ -121,14 +146,14 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     let realMsg = 'Thực làm: 0h';
 
     if (inEvent) {
-      const [sh, sm] = (shiftStart || '08:30').split(':').map(Number);
+      const [sh, sm] = (shiftStart || activeConfig.morningStart).split(':').map(Number);
       const [eh, em] = inEvent.logTime.split(':').map(Number);
       const diffMin = (eh * 60 + em) - (sh * 60 + sm);
-      inMsg = diffMin > LATE_GRACE_MINUTES ? `Vào: muộn +${diffMin}p` : 'Vào: đúng giờ';
+      inMsg = diffMin > timingRules.lateGraceMinutes ? `Vào: muộn +${diffMin}p` : 'Vào: đúng giờ';
     }
 
     if (outEvent) {
-      const [sh, sm] = (shiftEnd || '17:30').split(':').map(Number);
+      const [sh, sm] = (shiftEnd || activeConfig.afternoonEnd).split(':').map(Number);
       const [eh, em] = outEvent.logTime.split(':').map(Number);
       const diffMin = (sh * 60 + sm) - (eh * 60 + em);
       outMsg = diffMin > 5 ? `Ra: sớm -${diffMin}p` : 'Ra: đúng giờ';
@@ -140,9 +165,8 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       const inMin = ih * 60 + im;
       const outMin = oh * 60 + om;
       let diffMin = outMin - inMin;
-      // Trừ 1.5h nghỉ trưa nếu làm cả ngày qua 2 ca
-      if (inMin < 12 * 60 + 30 && outMin > 13 * 60) {
-        diffMin = Math.max(0, diffMin - 90);
+      if (inMin < timingRules.afternoonCheckInCutoffMin && outMin > timingRules.morningCheckOutCutoffMin) {
+        diffMin = Math.max(0, diffMin - timingRules.lunchMinutes);
       }
       const hrs = Math.floor(diffMin / 60);
       const mins = diffMin % 60;
@@ -256,8 +280,8 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                   const isCollapsed = !expandedDays[dayLog.date];
                   const { inMsg, outMsg, realMsg } = getEventTimeDiffs(
                     dayLog.events,
-                    historyData.employee.shiftStart,
-                    historyData.employee.shiftEnd
+                    dayLog.shiftStart || historyData.employee.shiftStart,
+                    dayLog.shiftEnd || historyData.employee.shiftEnd
                   );
                   const checkInEvent = dayLog.events.find(e => e.type === 'CHECK_IN');
                   const checkOutEvent = dayLog.events.find(e => e.type === 'CHECK_OUT');
@@ -298,7 +322,14 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           </div>
                         </div>
                         <div className="day-right-side">
-                          {getModalDayStatusBadge(dayLog.status, checkOutEvent?.logTime, checkInEvent?.logTime)}
+                          {getModalDayStatusBadge(
+                            dayLog.status,
+                            checkOutEvent?.logTime,
+                            checkInEvent?.logTime,
+                            dayLog.holidayName,
+                            dayLog.workDays,
+                            dayLog.shiftStart
+                          )}
                           {isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
                         </div>
                       </div>

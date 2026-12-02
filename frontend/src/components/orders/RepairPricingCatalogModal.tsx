@@ -12,7 +12,7 @@ import {
   Trash2,
   Wrench,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import type {
   RepairServiceCatalogItem,
   RepairWarrantyPackageItem,

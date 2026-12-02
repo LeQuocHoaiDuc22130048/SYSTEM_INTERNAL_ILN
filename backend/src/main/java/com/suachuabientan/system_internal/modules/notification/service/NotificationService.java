@@ -7,10 +7,13 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
 import com.suachuabientan.system_internal.modules.notification.dto.response.NotificationResponse;
 import com.suachuabientan.system_internal.modules.notification.entity.Notification;
+import com.suachuabientan.system_internal.modules.notification.entity.NotificationTemplate;
 import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
 import com.suachuabientan.system_internal.modules.notification.repository.NotificationRepository;
+import com.suachuabientan.system_internal.modules.notification.repository.NotificationTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -21,6 +24,8 @@ import org.springframework.util.StringUtils;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -31,6 +36,13 @@ public class NotificationService {
     private final UserRepository userRepository;
     private final FcmService fcmService;
     private final SimpMessagingTemplate messagingTemplate;
+
+    private NotificationTemplateRepository notificationTemplateRepository;
+
+    @Autowired(required = false)
+    public void setNotificationTemplateRepository(NotificationTemplateRepository notificationTemplateRepository) {
+        this.notificationTemplateRepository = notificationTemplateRepository;
+    }
 
     @Transactional(readOnly = true)
     public Page<NotificationResponse> getMyNotifications(UUID recipientId, Pageable pageable) {
@@ -85,14 +97,32 @@ public class NotificationService {
             String refType,
             String refId,
             boolean pushEnabled) {
+        String effectiveTitle = title == null ? "" : title;
+        String effectiveBody = body == null ? "" : body;
+        boolean effectivePush = pushEnabled;
+
+        if (notificationTemplateRepository != null && type != NotificationType.SYSTEM_ANNOUNCEMENT) {
+            Optional<NotificationTemplate> templateOpt = notificationTemplateRepository.findByTypeAndIsDeletedFalse(type);
+            if (templateOpt.isPresent()) {
+                NotificationTemplate template = templateOpt.get();
+                if (!Boolean.TRUE.equals(template.getEnabled())) {
+                    log.debug("Notification type {} is disabled by admin template config; skipping user {}", type, recipientId);
+                    return null;
+                }
+                effectiveTitle = renderTemplate(template.getTitleTemplate(), effectiveTitle, effectiveBody, refType, refId, 200);
+                effectiveBody = renderTemplate(template.getBodyTemplate(), effectiveTitle, effectiveBody, refType, refId, 4000);
+                effectivePush = pushEnabled && Boolean.TRUE.equals(template.getPushEnabled());
+            }
+        }
+
         UserEntity recipient = userRepository.findByIdAndIsDeletedFalse(recipientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người nhận: " + recipientId));
 
         Notification notification = Notification.builder()
                 .recipientId(recipientId)
                 .type(type)
-                .title(title)
-                .body(body)
+                .title(effectiveTitle)
+                .body(effectiveBody)
                 .refType(refType)
                 .refId(refId)
                 .isRead(false)
@@ -102,11 +132,11 @@ public class NotificationService {
         NotificationResponse response = toResponse(saved);
         publishInApp(response);
 
-        if (pushEnabled && StringUtils.hasText(recipient.getDeviceToken())) {
+        if (effectivePush && StringUtils.hasText(recipient.getDeviceToken())) {
             fcmService.sendToDevice(
                     recipient.getDeviceToken(),
-                    title,
-                    body,
+                    effectiveTitle,
+                    effectiveBody,
                     Map.of(
                             "notificationId", saved.getId().toString(),
                             "type", type.name(),
@@ -130,7 +160,30 @@ public class NotificationService {
         return recipientIds.stream()
                 .distinct()
                 .map(recipientId -> sendToUser(recipientId, type, title, body, refType, refId, pushEnabled))
+                .filter(Objects::nonNull)
                 .toList();
+    }
+
+    static String renderTemplate(
+            String template,
+            String originalTitle,
+            String originalBody,
+            String refType,
+            String refId,
+            int maxLength) {
+        if (!StringUtils.hasText(template)) {
+            return originalTitle.length() > maxLength ? originalTitle.substring(0, maxLength) : originalTitle;
+        }
+        String rendered = template
+                .replace("{{title}}", originalTitle == null ? "" : originalTitle)
+                .replace("{{body}}", originalBody == null ? "" : originalBody)
+                .replace("{{refType}}", refType == null ? "" : refType)
+                .replace("{{refId}}", refId == null ? "" : refId)
+                .trim();
+        if (rendered.length() > maxLength) {
+            return rendered.substring(0, maxLength);
+        }
+        return rendered;
     }
 
     @Transactional

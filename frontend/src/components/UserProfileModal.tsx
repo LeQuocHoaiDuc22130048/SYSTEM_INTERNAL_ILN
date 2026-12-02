@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Hash,
   Sparkles,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { getRoleLabel } from '../utils/permissions';

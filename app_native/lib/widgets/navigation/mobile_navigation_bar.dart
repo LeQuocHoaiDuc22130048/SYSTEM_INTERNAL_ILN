@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../theme/app_colors.dart';
 import '../../theme/app_motion.dart';
+import '../animated_lucide_icon.dart';
 import '../interactive_bounce.dart';
 import 'account_avatar.dart';
 
@@ -133,7 +134,7 @@ class MobileNavigationBar extends StatelessWidget {
                                   ),
                                 ),
                                 child: const Center(
-                                  child: Icon(
+                                  child: AnimatedLucideIcon(
                                     LucideIcons.plus,
                                     key: ValueKey('bottom-nav-center-icon'),
                                     color: Colors.white,
@@ -246,7 +247,14 @@ class MobileNavigationBar extends StatelessWidget {
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: iconWidget ?? Icon(icon, size: 18, color: color),
+                      child:
+                          iconWidget ??
+                          AnimatedLucideIcon(
+                            icon,
+                            size: 18,
+                            color: color,
+                            isActive: selected,
+                          ),
                     ),
                     if (badgeText != null && badgeText.isNotEmpty)
                       Positioned(

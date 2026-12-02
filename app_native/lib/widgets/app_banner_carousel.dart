@@ -18,6 +18,9 @@ class AppBannerCarousel extends StatefulWidget {
     required this.baseUrl,
     this.showLoadingPlaceholder = false,
     this.horizontalPadding = 6,
+    this.viewportFraction = 1.0,
+    this.padEnds = true,
+    this.slideSpacing = 0,
     this.onActionTap,
   });
 
@@ -25,6 +28,9 @@ class AppBannerCarousel extends StatefulWidget {
   final String baseUrl;
   final bool showLoadingPlaceholder;
   final double horizontalPadding;
+  final double viewportFraction;
+  final bool padEnds;
+  final double slideSpacing;
   final Future<void> Function(AppBannerButton button)? onActionTap;
 
   @override
@@ -53,7 +59,10 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _bannerController = PageController(initialPage: _kInitialVirtualPage);
+    _bannerController = PageController(
+      initialPage: _kInitialVirtualPage,
+      viewportFraction: widget.viewportFraction,
+    );
   }
 
   @override
@@ -219,19 +228,30 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final bannerHeight = (constraints.maxWidth - horizontalPad * 2) / 2;
+        final isPeekLayout = widget.viewportFraction < 1.0 && !widget.padEnds;
+        final singleBannerHeight = (constraints.maxWidth - horizontalPad * 2) / 2;
+        final multiBannerCardWidth = isPeekLayout
+            ? (constraints.maxWidth * widget.viewportFraction) -
+                horizontalPad -
+                widget.slideSpacing
+            : (constraints.maxWidth * widget.viewportFraction) -
+                horizontalPad * 2;
+        final multiBannerHeight = (multiBannerCardWidth / 2).clamp(
+          110.0,
+          double.infinity,
+        );
         if (widget.showLoadingPlaceholder) {
           _stopBannerAutoPlay();
           return Padding(
             padding: EdgeInsets.symmetric(horizontal: horizontalPad),
             child: SizedBox(
               key: const ValueKey('banner-loading'),
-              height: bannerHeight,
+              height: singleBannerHeight,
               width: double.infinity,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(20),
                 ),
               ),
             ),
@@ -241,7 +261,7 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
         if (banners.length == 1) {
           _stopBannerAutoPlay();
           return SizedBox(
-            height: bannerHeight,
+            height: singleBannerHeight,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: horizontalPad),
               child: _buildBannerCard(banners.first, 0, 1),
@@ -252,7 +272,7 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
         _syncBannerAutoPlay(banners.length);
 
         return SizedBox(
-          height: bannerHeight,
+          height: multiBannerHeight,
           child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
               if (notification is ScrollStartNotification) {
@@ -264,6 +284,7 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
             },
             child: PageView.builder(
               controller: _bannerController,
+              padEnds: widget.padEnds,
               physics: const SmoothBannerPhysics(),
               clipBehavior: Clip.hardEdge,
               onPageChanged: (index) {
@@ -276,9 +297,17 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
               },
               itemBuilder: (context, index) {
                 final realIndex = _toRealBannerIndex(index, banners.length);
+                final slidePadding = isPeekLayout
+                    ? EdgeInsets.only(
+                        left: horizontalPad,
+                        right: widget.slideSpacing > 0
+                            ? widget.slideSpacing
+                            : 0,
+                      )
+                    : EdgeInsets.symmetric(horizontal: horizontalPad);
                 return Padding(
                   key: ValueKey('banner-slide-${banners[realIndex].id}'),
-                  padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+                  padding: slidePadding,
                   child: _buildBannerCard(
                     banners[realIndex],
                     _currentBannerIndex,
@@ -321,7 +350,7 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
         width: double.infinity,
         height: double.infinity,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           gradient:
               (banner.backgroundImageUrl == null ||
                   banner.backgroundImageUrl!.isEmpty)

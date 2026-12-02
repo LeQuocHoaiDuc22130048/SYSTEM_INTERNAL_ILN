@@ -13,7 +13,7 @@ import {
   Save,
   RotateCcw,
   AlertTriangle,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   MAPPED_STATUS_OPTIONS,
   type RepairWorkflowStep,

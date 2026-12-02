@@ -7,7 +7,7 @@ import {
   XCircle,
   ExternalLink,
   Edit2,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { QuotationResponse } from '../../types/quotation';
 import {
   cancelRepairQuotation,

@@ -8,9 +8,14 @@ public record WorkScheduleResponse(
         UUID id,
         UUID employeeId,
         String employeeName,
+        String employeeCode,
         LocalDate workDate,
         LocalTime shiftStart,
         LocalTime shiftEnd,
+        LocalTime morningEnd,
+        LocalTime afternoonStart,
+        LocalTime overtimeStart,
+        LocalTime overtimeMinCheckout,
         String note
 ) {
 }

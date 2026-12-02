@@ -124,6 +124,13 @@ class ChatProvider extends ChangeNotifier {
     _subscribeToMessages();
     final token = auth.api.accessToken;
     if (auth.isAuthenticated && token != null) {
+      if (auth.isCustomer) {
+        _lastToken = token;
+        conversations = [];
+        activeConversationId = null;
+        activeMessages = [];
+        return;
+      }
       if (token != _lastToken) {
         _lastToken = token;
         loadConversations();

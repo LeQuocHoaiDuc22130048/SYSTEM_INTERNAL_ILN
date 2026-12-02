@@ -13,7 +13,7 @@ import {
   CheckCircle2,
   Link2,
   RefreshCw,
-} from 'lucide-react';
+} from '@/components/icons';
 import { isOrderAwaitingCustomerConfirmation, type RepairOrder, type TimelineEvent } from '../../types/orders';
 import type { RepairWorkflowStep } from '../../types/workflow';
 import type { UserInfo } from '../../mockData';

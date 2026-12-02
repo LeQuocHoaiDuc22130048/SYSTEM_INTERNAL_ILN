@@ -338,7 +338,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     }
 
     final themeProvider = context.watch<ThemeProvider>();
-    final isDark = themeProvider.isDark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final unreadNotifications = context
         .watch<NotificationProvider>()
         .unreadCount;

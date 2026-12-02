@@ -6,7 +6,7 @@ import {
   Clock,
   RefreshCw,
   Tablet,
-} from 'lucide-react';
+} from '@/components/icons';
 import {
   canManageTablets,
   listTablets,

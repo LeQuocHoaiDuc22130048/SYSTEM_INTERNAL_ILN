@@ -7,7 +7,7 @@ import {
   AlertCircle,
   Info,
   X,
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders } from '../utils/auth';
 import type { UserInfo } from '../mockData';
 import './NotificationBell.css';

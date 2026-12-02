@@ -5,7 +5,7 @@ import {
   Cpu,
   Boxes,
   QrCode,
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { exportLocationQrPdfList, type LocationQrExportData, type QrPrintConfig } from '../utils/pdf';
 import type { Board, BoardHistoryItem, Part, PartLot, PartCheckoutHistoryItem, WarehouseTabProps } from '../types/warehouse';

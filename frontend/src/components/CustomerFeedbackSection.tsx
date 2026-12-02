@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   Flame,
   Filter,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { CustomerFeedback, FeedbackStatus } from '../types/customerFeedback';
 import {
   getCustomerFeedbacks,

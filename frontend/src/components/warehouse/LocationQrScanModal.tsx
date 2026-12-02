@@ -10,7 +10,7 @@ import {
   Edit2,
   Trash2,
   AlertCircle,
-} from 'lucide-react';
+} from '@/components/icons';
 
 import { getAuthHeaders, getJsonAuthHeaders } from '../../utils/auth';
 import type { LocationScanData, LocationPartItem } from '../../types/warehouse';

@@ -13,7 +13,7 @@ import {
   Printer,
   ArrowUpRight,
   FileSpreadsheet,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { Part, PartLot } from '../../types/warehouse';
 
 interface PartListPanelProps {

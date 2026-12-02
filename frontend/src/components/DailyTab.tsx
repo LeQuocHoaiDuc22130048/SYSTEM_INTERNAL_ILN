@@ -1,7 +1,14 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React from 'react';
-import { Search, Plus } from 'lucide-react';
+import { Search, Plus, CalendarCog, CalendarDays } from '@/components/icons';
 import type { EmployeeMonthlyStats } from '../mockData';
+import type { WorkHoliday, WorkScheduleConfig } from '../types/workSchedule';
+import {
+  DEFAULT_WORK_SCHEDULE_CONFIG,
+  formatWorkDayNumber,
+  isOvertimeTimePair,
+  normalizeHHmm,
+} from '../types/workSchedule';
 import { getAvatarLetters, getDailyStatusFromPattern } from '../utils/employee';
 
 interface DailyTabProps {
@@ -13,6 +20,9 @@ interface DailyTabProps {
   dailyLoading: boolean;
   setManualEmployee: (emp: EmployeeMonthlyStats | null) => void;
   setShowManualModal: (show: boolean) => void;
+  scheduleConfig?: WorkScheduleConfig;
+  selectedHoliday?: WorkHoliday | null;
+  onOpenScheduleTab?: () => void;
 }
 
 function formatTime(isoString: string | null): string {
@@ -37,6 +47,9 @@ export const DailyTab: React.FC<DailyTabProps> = ({
   dailyLoading,
   setManualEmployee,
   setShowManualModal,
+  scheduleConfig = DEFAULT_WORK_SCHEDULE_CONFIG,
+  selectedHoliday = null,
+  onOpenScheduleTab,
 }) => {
   const canAction = usePermissionCheck();
   const getTodayStr = () => {
@@ -63,16 +76,16 @@ export const DailyTab: React.FC<DailyTabProps> = ({
     return (currentHours > endHours) || (currentHours === endHours && currentMinutes > endMinutes);
   };
 
-  const isOvertimeCheckout = (checkOutIso: string | null, checkInIso?: string | null): boolean => {
+  const isOvertimeCheckout = (
+    checkOutIso: string | null,
+    checkInIso?: string | null,
+    customOtMinCheckout?: string | null
+  ): boolean => {
     if (!checkOutIso || !checkInIso) return false;
     const checkInTime = formatTime(checkInIso);
-    if (!checkInTime || checkInTime === '-' || checkInTime >= '12:30') return false;
-    const timeStr = formatTime(checkOutIso);
-    if (!timeStr || timeStr === '-') return false;
-    const [h, m] = timeStr.split(':').map(Number);
-    if (isNaN(h)) return false;
-    // Tăng ca cần đủ ca sáng, chiều và tối đến 21:00.
-    return h > 21 || (h === 21 && (isNaN(m) || m >= 0));
+    const checkOutTime = formatTime(checkOutIso);
+    if (!checkInTime || checkInTime === '-' || !checkOutTime || checkOutTime === '-') return false;
+    return isOvertimeTimePair(checkOutTime, checkInTime, scheduleConfig, customOtMinCheckout);
   };
 
   const getStatusPill = (report: any, statusChar: string) => {
@@ -116,7 +129,7 @@ export const DailyTab: React.FC<DailyTabProps> = ({
         return <span className="pill-badge late">Thiếu check-in</span>;
       }
       if (hasIn && !hasOut) {
-        const shiftEnd = report.shiftEnd ?? '17:30';
+        const shiftEnd = report.shiftEnd ?? scheduleConfig.afternoonEnd;
         if (isPast || (isToday && isPastShiftEnd(shiftEnd))) {
           return <span className="pill-badge late">Thiếu check-out</span>;
         }
@@ -132,8 +145,7 @@ export const DailyTab: React.FC<DailyTabProps> = ({
         if (report.isEarlyLeave) {
           return <span className="pill-badge late">Về sớm</span>;
         }
-        // Quy định tăng ca: Chỉ khi checkout từ 21:00 trở đi mới hiển thị Tăng ca
-        const isOT = isOvertimeCheckout(report.checkOut, report.checkIn);
+        const isOT = isOvertimeCheckout(report.checkOut, report.checkIn, report.overtimeMinCheckout);
         if (isOT) {
           return <span className="pill-badge ot">Tăng ca</span>;
         }
@@ -171,8 +183,14 @@ export const DailyTab: React.FC<DailyTabProps> = ({
     if (statusChar === 'v') {
       return <span className="pill-badge leave">Nghỉ phép</span>;
     }
-    if (statusChar === 'h') {
-      return <span className="pill-badge holiday">Cuối tuần / Lễ</span>;
+    if (statusChar === 'h' || selectedHoliday) {
+      return (
+        <span className="pill-badge holiday">
+          {selectedHoliday
+            ? `Nghỉ lễ (${formatWorkDayNumber(selectedHoliday.workDayCredit)}c)`
+            : 'Cuối tuần / Lễ'}
+        </span>
+      );
     }
     if (statusChar === 'a') {
       if (isToday) {
@@ -203,7 +221,55 @@ export const DailyTab: React.FC<DailyTabProps> = ({
             />
           </div>
         </div>
+        {onOpenScheduleTab && (canAction('SCHEDULE_UPDATE') || canAction('SCHEDULE_VIEW')) && (
+          <button
+            type="button"
+            className="action-btn-outline"
+            onClick={onOpenScheduleTab}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <CalendarCog size={16} />
+            <span>Cập nhật lịch làm việc</span>
+          </button>
+        )}
       </section>
+
+      {selectedHoliday && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            padding: '12px 16px',
+            marginBottom: 14,
+            borderRadius: 10,
+            background: 'var(--color-leave-light)',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-text-dark)',
+            fontSize: 13.5,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CalendarDays size={17} color="var(--color-leave)" />
+            <span>
+              <strong>Ngày nghỉ lễ: {selectedHoliday.name}</strong> — Nghỉ lễ tính{' '}
+              <strong>{formatWorkDayNumber(selectedHoliday.workDayCredit)} công</strong> · Đi làm lễ tính{' '}
+              <strong>{formatWorkDayNumber(selectedHoliday.workedWorkDayCredit)} công</strong>
+            </span>
+          </div>
+          {onOpenScheduleTab && canAction('SCHEDULE_UPDATE') && (
+            <button
+              type="button"
+              className="action-btn-outline action-btn-sm"
+              onClick={onOpenScheduleTab}
+            >
+              Chỉnh ngày công lễ
+            </button>
+          )}
+        </div>
+      )}
 
       <main className="table-card daily-table-card">
         {dailyLoading ? (
@@ -231,7 +297,7 @@ export const DailyTab: React.FC<DailyTabProps> = ({
                     const report = dailyReportMap[emp.id];
                     const statusChar = getDailyStatusFromPattern(emp, selectedDate);
 
-                    const isOT = isOvertimeCheckout(report?.checkOut, report?.checkIn);
+                    const isOT = isOvertimeCheckout(report?.checkOut, report?.checkIn, report?.overtimeMinCheckout);
                     const checkInText = report?.checkIn ? `In: ${formatTime(report.checkIn)}` : '-';
                     const checkInClass = report?.checkIn ? (report.isLate ? 'warning' : 'success') : '';
                     const checkOutText = report?.checkOut ? `Out: ${formatTime(report.checkOut)}` : '-';
@@ -240,9 +306,15 @@ export const DailyTab: React.FC<DailyTabProps> = ({
                       ? `${(report.totalMinutes / 60).toFixed(1)}h`
                       : '-';
 
-                    const isStandardShift = !report?.shiftStart || !report?.shiftEnd || (report.shiftStart === '08:30' && report.shiftEnd === '17:30');
-                    const shiftShortName = isStandardShift ? 'Hành chính' : `Ca (${report.shiftStart} - ${report.shiftEnd})`;
-                    const shiftDetailTooltip = isStandardShift ? 'Ca hành chính: 08:30 - 12:00, 13:30 - 17:30' : `Ca làm việc: ${report.shiftStart} - ${report.shiftEnd}`;
+                    const repStart = report?.shiftStart ? normalizeHHmm(report.shiftStart) : scheduleConfig.morningStart;
+                    const repEnd = report?.shiftEnd ? normalizeHHmm(report.shiftEnd) : scheduleConfig.afternoonEnd;
+                    const isStandardShift = repStart === scheduleConfig.morningStart && repEnd === scheduleConfig.afternoonEnd;
+                    const shiftShortName = isStandardShift
+                      ? `Hành chính (${repStart} - ${repEnd})`
+                      : `Ca riêng (${repStart} - ${repEnd})`;
+                    const shiftDetailTooltip = isStandardShift
+                      ? scheduleConfig.shiftSummary
+                      : `Ca làm việc riêng: ${repStart} - ${repEnd}`;
 
                     return (
                       <tr key={emp.id} className="table-row">
@@ -290,16 +362,22 @@ export const DailyTab: React.FC<DailyTabProps> = ({
                 const report = dailyReportMap[emp.id];
                 const statusChar = getDailyStatusFromPattern(emp, selectedDate);
 
-                const isOT = isOvertimeCheckout(report?.checkOut, report?.checkIn);
+                const isOT = isOvertimeCheckout(report?.checkOut, report?.checkIn, report?.overtimeMinCheckout);
                 const checkInTime = report?.checkIn ? formatTime(report.checkIn) : null;
                 const checkOutTime = report?.checkOut ? formatTime(report.checkOut) : null;
 
                 const checkInClass = report?.checkIn ? (report.isLate ? 'warning' : 'success') : '';
                 const checkOutClass = report?.checkOut ? (report.isEarlyLeave ? 'warning' : isOT ? 'ot' : 'success') : '';
 
-                const isStandardShift = !report?.shiftStart || !report?.shiftEnd || (report.shiftStart === '08:30' && report.shiftEnd === '17:30');
-                const shiftShortName = isStandardShift ? 'Hành chính' : `Ca (${report.shiftStart} - ${report.shiftEnd})`;
-                const shiftDetailTooltip = isStandardShift ? 'Ca hành chính: 08:30 - 12:00, 13:30 - 17:30' : `Ca làm việc: ${report.shiftStart} - ${report.shiftEnd}`;
+                const repStart = report?.shiftStart ? normalizeHHmm(report.shiftStart) : scheduleConfig.morningStart;
+                const repEnd = report?.shiftEnd ? normalizeHHmm(report.shiftEnd) : scheduleConfig.afternoonEnd;
+                const isStandardShift = repStart === scheduleConfig.morningStart && repEnd === scheduleConfig.afternoonEnd;
+                const shiftShortName = isStandardShift
+                  ? `Hành chính (${repStart} - ${repEnd})`
+                  : `Ca riêng (${repStart} - ${repEnd})`;
+                const shiftDetailTooltip = isStandardShift
+                  ? scheduleConfig.shiftSummary
+                  : `Ca làm việc riêng: ${repStart} - ${repEnd}`;
 
                 return (
                   <div key={emp.id} className="daily-employee-card">

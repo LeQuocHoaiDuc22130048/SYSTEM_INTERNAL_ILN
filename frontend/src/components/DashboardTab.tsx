@@ -4,7 +4,7 @@ import {
   AlertTriangle, ArrowRight, UserCheck,
   CalendarCheck, Clock, LogIn, LogOut, Briefcase,
   Calendar, BarChart3, PieChart, Inbox
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import { getAuthHeaders } from '../utils/auth';
 import { getAvatarLetters } from '../utils/employee';

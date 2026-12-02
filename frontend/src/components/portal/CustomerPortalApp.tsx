@@ -30,7 +30,7 @@ import {
   ArrowUpDown,
   AlertTriangle,
   FileText,
-} from 'lucide-react';
+} from '@/components/icons';
 import type { UserInfo } from '../../mockData';
 import { isOrderAwaitingCustomerConfirmation } from '../../types/orders';
 import type {

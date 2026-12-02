@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { PhoneCall, MessageSquare, Clock, MapPin, X, Save, AlertCircle, Navigation, Globe } from 'lucide-react';
+import { PhoneCall, MessageSquare, Clock, MapPin, X, Save, AlertCircle, Navigation, Globe } from '@/components/icons';
 import {
   getPortalSupportConfig,
   updatePortalSupportConfig,

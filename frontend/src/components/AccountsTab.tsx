@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Search, Shield, UserCheck, RefreshCw, ChevronLeft, ChevronRight,
   ShieldAlert, Users, User, Lock, KeyRound, Key,
-} from 'lucide-react';
+} from '@/components/icons';
 import { PermissionModal } from './PermissionModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import type { UserInfo } from '../mockData';

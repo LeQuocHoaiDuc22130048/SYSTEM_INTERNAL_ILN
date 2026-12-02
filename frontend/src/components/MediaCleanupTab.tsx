@@ -19,7 +19,7 @@ import {
   Loader2,
   Calendar,
   Save,
-} from 'lucide-react';
+} from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import './MediaCleanupTab.css';
 

@@ -8,6 +8,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_motion.dart';
 import '../../utils/auth_provider.dart';
 import '../../utils/chat_provider.dart';
+import '../animated_lucide_icon.dart';
 
 class SideNavigation extends StatelessWidget {
   const SideNavigation({
@@ -286,10 +287,11 @@ class _SideNavItem extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(
+              AnimatedLucideIcon(
                 icon,
                 size: 20,
                 color: isSelected ? Colors.white : inactiveColor,
+                isActive: isSelected,
               ),
               if (isExpanded) ...[
                 const SizedBox(width: 8),
