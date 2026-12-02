@@ -24,6 +24,7 @@ import {
   MapPin,
   Terminal as TerminalIcon,
   HardDrive,
+  Bell,
 } from '@/components/icons';
 import type { UserInfo } from '../mockData';
 import { hasPermission, getRoleLabel } from '../utils/permissions';
@@ -45,6 +46,7 @@ export type SidebarTab =
   | 'warehouse'
   | 'locations'
   | 'accounts'
+  | 'notifications'
   | 'terminal'
   | 'media-cleanup';
 
@@ -73,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   dataSource = 'api',
 }) => {
-  const showAccountsTab = useMemo(() => canAccessTab(currentUser, 'accounts') || canAccessTab(currentUser, 'terminal') || canAccessTab(currentUser, 'media-cleanup'), [currentUser]);
+  const showAccountsTab = useMemo(() => canAccessTab(currentUser, 'accounts') || canAccessTab(currentUser, 'notifications') || canAccessTab(currentUser, 'terminal') || canAccessTab(currentUser, 'media-cleanup'), [currentUser]);
   const canViewCustomers = useMemo(() => hasPermission(currentUser, 'CUSTOMER_VIEW'), [currentUser]);
   const showOrdersGroup = useMemo(
     () => canAccessTab(currentUser, 'orders') || canAccessTab(currentUser, 'quotations'),
@@ -95,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (tab === 'orders' || tab === 'quotations') return 'orders';
     if (tab === 'customers' || tab === 'customer-requests') return 'customers';
     if (tab === 'warehouse' || tab === 'locations') return 'warehouse';
-    if (tab === 'accounts' || tab === 'terminal' || tab === 'media-cleanup') return 'accounts';
+    if (tab === 'accounts' || tab === 'notifications' || tab === 'terminal' || tab === 'media-cleanup') return 'accounts';
     return null;
   };
 
@@ -137,7 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isOrdersGroupActive = activeTab === 'orders' || activeTab === 'quotations';
   const isCustomersGroupActive = activeTab === 'customers' || activeTab === 'customer-requests';
   const isWarehouseGroupActive = activeTab === 'warehouse' || activeTab === 'locations';
-  const isAccountsActive = activeTab === 'accounts' || activeTab === 'terminal' || activeTab === 'media-cleanup';
+  const isAccountsActive = activeTab === 'accounts' || activeTab === 'notifications' || activeTab === 'terminal' || activeTab === 'media-cleanup';
 
   return (
     <aside className={`sidebar ${isOpen ? 'open' : ''} ${isCollapsed ? 'collapsed' : ''}`}>
@@ -672,6 +674,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span>Quản lý tài khoản</span>
                   </button>
                 )}
+                {canAccessTab(currentUser, 'notifications') && (
+                  <button
+                    className={`menu-item ${activeTab === 'notifications' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('notifications')}
+                  >
+                    <Bell size={16} className="item-icon" />
+                    <span>Quản lý thông báo</span>
+                  </button>
+                )}
                 {canAccessTab(currentUser, 'terminal') && (
                   <button
                     className={`menu-item ${activeTab === 'terminal' ? 'active' : ''}`}
@@ -708,6 +719,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     >
                       <Users size={15} />
                       <span>Quản lý tài khoản</span>
+                    </button>
+                  )}
+                  {canAccessTab(currentUser, 'notifications') && (
+                    <button
+                      className={`flyout-item ${activeTab === 'notifications' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('notifications')}
+                    >
+                      <Bell size={15} />
+                      <span>Quản lý thông báo</span>
                     </button>
                   )}
                   {canAccessTab(currentUser, 'terminal') && (

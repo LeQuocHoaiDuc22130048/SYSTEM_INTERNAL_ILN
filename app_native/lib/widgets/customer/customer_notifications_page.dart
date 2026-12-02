@@ -174,6 +174,9 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
     final type = (item['type'] ?? '').toString().toUpperCase();
     final refType = (item['refType'] ?? '').toString().toUpperCase();
 
+    if (refType == 'SYSTEM_ANNOUNCEMENT' || type == 'SYSTEM_ANNOUNCEMENT') {
+      return LucideIcons.megaphone;
+    }
     if (refType == 'REPAIR_QUOTATION' || type.startsWith('QUOTATION_')) {
       return LucideIcons.fileText;
     }
@@ -194,6 +197,9 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
     final type = (item['type'] ?? '').toString().toUpperCase();
     final refType = (item['refType'] ?? '').toString().toUpperCase();
 
+    if (refType == 'SYSTEM_ANNOUNCEMENT' || type == 'SYSTEM_ANNOUNCEMENT') {
+      return const Color(0xFF0284C7);
+    }
     if (refType == 'REPAIR_QUOTATION' || type.startsWith('QUOTATION_')) {
       return const Color(0xFFD97706);
     }

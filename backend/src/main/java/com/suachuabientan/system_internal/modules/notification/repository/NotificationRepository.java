@@ -1,9 +1,11 @@
 package com.suachuabientan.system_internal.modules.notification.repository;
 
 import com.suachuabientan.system_internal.modules.notification.entity.Notification;
+import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,7 +14,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface NotificationRepository extends JpaRepository<Notification, UUID> {
+public interface NotificationRepository extends JpaRepository<Notification, UUID>, JpaSpecificationExecutor<Notification> {
     /**
      * Danh sách thông báo của user — mới nhất trước.
      */
@@ -106,4 +108,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     long countByRefTypeAndRefIdAndIsDeletedFalse(String refType, String refId);
 
     long countByRefTypeAndRefIdAndIsReadTrueAndIsDeletedFalse(String refType, String refId);
+
+    long countByTypeAndIsDeletedFalse(NotificationType type);
+
+    Optional<Notification> findByIdAndIsDeletedFalse(UUID id);
 }

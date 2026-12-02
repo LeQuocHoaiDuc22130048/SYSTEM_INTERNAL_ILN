@@ -60,14 +60,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
         body: JSON.stringify({ username, password }),
       });
       
-      if (!response.ok) {
-        const errResult = await response.json();
-        throw new Error(errResult.message || 'Sai tên đăng nhập hoặc mật khẩu.');
+      const rawText = await response.text();
+      let parsed: any = null;
+      try {
+        parsed = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        parsed = null;
       }
-      
-      const result = await response.json();
-      if (result && result.data) {
-        const { accessToken, refreshToken, userInfo } = result.data;
+
+      if (!response.ok) {
+        if (!parsed) {
+          throw new Error(
+            response.status >= 500
+              ? 'Máy chủ đang khởi động hoặc tạm thời gián đoạn. Vui lòng thử lại sau vài giây.'
+              : `Lỗi kết nối máy chủ (${response.status}).`
+          );
+        }
+        throw new Error(parsed.message || 'Sai tên đăng nhập hoặc mật khẩu.');
+      }
+
+      if (parsed && parsed.data) {
+        const { accessToken, refreshToken, userInfo } = parsed.data;
         localStorage.setItem('accessToken', accessToken);
         localStorage.setItem('refreshToken', refreshToken);
         localStorage.setItem('currentUser', JSON.stringify(userInfo));

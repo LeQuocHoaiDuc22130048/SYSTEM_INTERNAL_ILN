@@ -2838,6 +2838,57 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     if (!mounted) return;
 
+    if (refType == 'SYSTEM_ANNOUNCEMENT' || type == 'SYSTEM_ANNOUNCEMENT') {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final title = (notif['title'] ?? 'Thông báo hệ thống').toString();
+      final body = (notif['body'] ?? '').toString();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          key: const ValueKey('system_announcement_detail_dialog'),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(
+            children: [
+              Icon(
+                LucideIcons.megaphone,
+                size: 20,
+                color: isDark ? AppColors.brandCyan : AppColors.brandBlue,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              body,
+              style: const TextStyle(fontSize: 14, height: 1.5),
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    isDark ? AppColors.brandBlue : AppColors.brandNavy,
+                foregroundColor: Colors.white,
+                elevation: 0,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (refType == 'CUSTOMER_FEEDBACK' || type.startsWith('CUSTOMER_FEEDBACK_')) {
       await _fetchMyFeedbacks();
       if (!mounted) return;

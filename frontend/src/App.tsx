@@ -30,6 +30,7 @@ import { DashboardTab } from './components/DashboardTab';
 import type { TimeRangePreset } from './components/dashboardUtils';
 import { TerminalTab } from './components/TerminalTab';
 import { MediaCleanupTab } from './components/MediaCleanupTab';
+import { NotificationManagementTab } from './components/NotificationManagementTab';
 import { CustomerPortalApp } from './components/portal/CustomerPortalApp';
 import { WebUpdateBanner } from './components/WebUpdateBanner';
 
@@ -48,7 +49,7 @@ import { fetchWorkScheduleConfig, normalizeConfig } from './utils/workScheduleAp
 type DataSource = 'api' | 'error' | 'loading';
 
 /** Tab đang hiển thị */
-type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
+type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
 
 /** Dữ liệu target để mở EditModal */
 interface EditModalTarget {
@@ -835,6 +836,11 @@ function App() {
             <AccountsTab
               showToast={showToast}
               currentUser={currentUser}
+            />
+          ) : activeTab === 'notifications' ? (
+            <NotificationManagementTab
+              showToast={showToast}
+              refreshTrigger={refreshTrigger}
             />
           ) : activeTab === 'terminal' ? (
             <TerminalTab

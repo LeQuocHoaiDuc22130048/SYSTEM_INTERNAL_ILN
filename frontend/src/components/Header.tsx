@@ -23,7 +23,7 @@ import type { TimeRangePreset } from './dashboardUtils';
 import './Header.css';
 
 interface HeaderProps {
-  activeTab: 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'terminal' | 'media-cleanup';
+  activeTab: 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
   currentMonth: number;
   currentYear: number;
   prevMonth: () => void;
@@ -146,7 +146,9 @@ export const Header: React.FC<HeaderProps> = ({
                                     ? 'Vị trí & Kệ kho'
                                     : activeTab === 'accounts'
                                       ? 'Quản lý tài khoản'
-                                      : activeTab === 'terminal'
+                                      : activeTab === 'notifications'
+                                        ? 'Quản lý thông báo hệ thống'
+                                        : activeTab === 'terminal'
                                         ? 'Quản trị Terminal & Hoạt động'
                                         : activeTab === 'media-cleanup'
                                           ? 'Media Cleanup Engine (S3 & PostgreSQL)'

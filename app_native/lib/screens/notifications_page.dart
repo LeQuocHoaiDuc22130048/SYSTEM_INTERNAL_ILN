@@ -29,6 +29,40 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   void _handleNotificationTap(AppNotification item) {
     final type = item.type;
+    if (type == 'SYSTEM_ANNOUNCEMENT' || item.refType == 'SYSTEM_ANNOUNCEMENT') {
+      showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Row(
+            children: [
+              const Icon(LucideIcons.megaphone, size: 20, color: AppColors.brandBlue),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.displayTitle,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              item.displayBody,
+              style: const TextStyle(fontSize: 14, height: 1.5),
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (type == 'APP_UPDATE') {
       context.read<UpdateProvider>().checkForUpdate(context, manual: true);
       return;
@@ -356,6 +390,12 @@ class _NotificationVisuals {
           icon: LucideIcons.wifi,
           color: AppColors.success,
           background: AppColors.successLight,
+        );
+      case 'SYSTEM_ANNOUNCEMENT':
+        return const _NotificationVisuals(
+          icon: LucideIcons.megaphone,
+          color: AppColors.brandBlue,
+          background: AppColors.infoLight,
         );
       case 'APP_UPDATE':
         return const _NotificationVisuals(

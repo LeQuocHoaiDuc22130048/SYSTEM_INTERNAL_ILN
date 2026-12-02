@@ -11,6 +11,8 @@ public record NotificationTemplateResponse(
         String category,
         String displayName,
         String description,
+        String sampleTitle,
+        String sampleBody,
         String defaultTitleTemplate,
         String defaultBodyTemplate,
         String titleTemplate,
@@ -18,6 +20,7 @@ public record NotificationTemplateResponse(
         boolean enabled,
         boolean pushEnabled,
         boolean customized,
+        long totalSentCount,
         Instant updatedAt
 ) {
 }

@@ -1,8 +1,10 @@
 package com.suachuabientan.system_internal.modules.notification.controller;
 
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
+import com.suachuabientan.system_internal.modules.notification.dto.request.UpdateNotificationItemRequest;
 import com.suachuabientan.system_internal.modules.notification.dto.request.UpdateNotificationTemplateRequest;
 import com.suachuabientan.system_internal.modules.notification.dto.request.UpsertSystemAnnouncementRequest;
+import com.suachuabientan.system_internal.modules.notification.dto.response.AdminNotificationItemResponse;
 import com.suachuabientan.system_internal.modules.notification.dto.response.NotificationTemplateResponse;
 import com.suachuabientan.system_internal.modules.notification.dto.response.SystemAnnouncementResponse;
 import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
@@ -12,6 +14,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -28,6 +31,40 @@ import java.util.UUID;
 public class SystemNotificationAdminController {
 
     private final SystemNotificationManagementService managementService;
+
+    @Operation(summary = "Danh sách toàn bộ thông báo đã phát sinh trong hệ thống")
+    @GetMapping("/all")
+    public ResponseEntity<ApiResponse<Page<AdminNotificationItemResponse>>> listAllNotifications(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) Boolean isRead,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "30") int size) {
+        return ResponseEntity.ok(ApiResponse.success(
+                managementService.listAllNotifications(keyword, type, isRead, page, size)));
+    }
+
+    @Operation(summary = "Chỉnh sửa nội dung một thông báo bất kỳ đã phát sinh trong hệ thống")
+    @PutMapping("/items/{id}")
+    public ResponseEntity<ApiResponse<AdminNotificationItemResponse>> updateNotificationItem(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateNotificationItemRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        UUID actorId = userDetails != null ? userDetails.getUserId() : null;
+        return ResponseEntity.ok(ApiResponse.success(
+                managementService.updateNotificationItem(id, request, actorId),
+                "Đã cập nhật nội dung thông báo"));
+    }
+
+    @Operation(summary = "Thu hồi / xóa một thông báo bất kỳ trong hệ thống")
+    @DeleteMapping("/items/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteNotificationItem(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        UUID actorId = userDetails != null ? userDetails.getUserId() : null;
+        managementService.deleteNotificationItem(id, actorId);
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa thông báo khỏi hệ thống"));
+    }
 
     @Operation(summary = "Danh sách thông báo chung của hệ thống")
     @GetMapping("/announcements")
