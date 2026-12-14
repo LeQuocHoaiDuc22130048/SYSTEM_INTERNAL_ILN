@@ -266,6 +266,58 @@ public class AppUpdateController {
         return ResponseEntity.ok(ApiResponse.success(created));
     }
 
+    @Operation(summary = "Tải lên từng phân đoạn tệp cài đặt (tránh giới hạn dung lượng & timeout)")
+    @PostMapping(value = "/upload-chunk", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('APP_UPDATE_UPLOAD') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<AppUpdateService.ChunkUploadResult>> uploadChunk(
+            @RequestParam("uploadId") String uploadId,
+            @RequestParam("chunkIndex") int chunkIndex,
+            @RequestParam("totalChunks") int totalChunks,
+            @RequestParam("chunk") org.springframework.web.multipart.MultipartFile chunk
+    ) {
+        AppUpdateService.ChunkUploadResult result =
+                appUpdateService.saveUploadChunk(uploadId, chunkIndex, totalChunks, chunk);
+        return ResponseEntity.ok(ApiResponse.success(result));
+    }
+
+    @Operation(summary = "Hoàn tất ghép tệp phân đoạn và tạo bản cập nhật")
+    @PostMapping("/complete-chunked")
+    @PreAuthorize("hasAuthority('APP_UPDATE_UPLOAD') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<AppUpdate>> completeChunkedUpload(
+            @RequestParam("uploadId") String uploadId,
+            @RequestParam("totalChunks") int totalChunks,
+            @RequestParam("fileName") String fileName,
+            @RequestParam(value = "platform", defaultValue = "ANDROID") String platform,
+            @RequestParam("version") String version,
+            @RequestParam("changelog") String changelog,
+            @RequestParam(value = "mandatory", defaultValue = "false") boolean mandatory,
+            @RequestParam(value = "status", defaultValue = "DRAFT") String status,
+            @RequestParam(value = "minSupportedVersion", required = false) String minSupportedVersion,
+            @RequestParam(value = "channel", defaultValue = "PRODUCTION") String channel
+    ) {
+        AppUpdate created = appUpdateService.completeChunkedUpload(
+                uploadId,
+                totalChunks,
+                fileName,
+                platform,
+                version,
+                changelog,
+                mandatory,
+                status,
+                minSupportedVersion,
+                channel
+        );
+        return ResponseEntity.ok(ApiResponse.success(created));
+    }
+
+    @Operation(summary = "Hủy phiên tải lên phân đoạn tạm thời")
+    @DeleteMapping("/upload-chunk/{uploadId}")
+    @PreAuthorize("hasAuthority('APP_UPDATE_UPLOAD') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> abortChunkedUpload(@PathVariable String uploadId) {
+        appUpdateService.abortChunkedUpload(uploadId);
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
     @Operation(summary = "Phát hành bản cập nhật")
     @PostMapping("/{id}/release")
     @PreAuthorize("hasAuthority('APP_UPDATE_RELEASE') or hasRole('SUPER_ADMIN')")

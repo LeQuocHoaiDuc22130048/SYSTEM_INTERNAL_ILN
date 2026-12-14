@@ -37,6 +37,9 @@ class CustomerProfileView extends StatelessWidget {
     required this.onOpenNotifications,
     required this.onChangePassword,
     required this.onLogout,
+    this.isGuest = false,
+    this.onLogin,
+    this.onRegister,
     this.settingsSectionKey,
   });
 
@@ -64,6 +67,9 @@ class CustomerProfileView extends StatelessWidget {
   final VoidCallback onOpenNotifications;
   final VoidCallback onChangePassword;
   final VoidCallback onLogout;
+  final bool isGuest;
+  final VoidCallback? onLogin;
+  final VoidCallback? onRegister;
   final GlobalKey? settingsSectionKey;
 
   ThemeProvider? _maybeWatchThemeProvider(BuildContext context) {
@@ -122,8 +128,135 @@ class CustomerProfileView extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
         children: [
-          // 1. Customer Identity Hero Card
-          Container(
+          // 1. Customer Identity Hero Card (Guest Login/Register vs Authenticated)
+          if (isGuest)
+            Container(
+              key: const ValueKey('profile_guest_hero_card'),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [AppColors.brandNavy, AppColors.brandBlue],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.brandNavy.withValues(alpha: 0.24),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.16),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.75),
+                            width: 2,
+                          ),
+                        ),
+                        child: const Icon(
+                          LucideIcons.userRound,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Chào mừng đến với LikeNew',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Đăng nhập hoặc đăng ký tài khoản doanh nghiệp để theo dõi sửa chữa, báo giá & bảo hành.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Colors.white.withValues(alpha: 0.85),
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          key: const ValueKey('profile_login_button'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.brandNavy,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: onLogin,
+                          icon: const Icon(LucideIcons.logIn, size: 16),
+                          label: const Text(
+                            'Đăng nhập',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('profile_register_button'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            backgroundColor: Colors.white.withValues(alpha: 0.12),
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.65),
+                              width: 1.4,
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: onRegister,
+                          icon: const Icon(LucideIcons.userPlus, size: 16),
+                          label: const Text(
+                            'Đăng ký',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
@@ -450,23 +583,25 @@ class CustomerProfileView extends StatelessWidget {
           // 2. Quick Access Services (Warranty & Support)
           Row(
             children: [
-              Expanded(
-                child: _buildQuickServiceCard(
-                  key: const ValueKey('profile_warranty_card'),
-                  icon: LucideIcons.shieldCheck,
-                  iconBg: const Color(0xFFEFF6FF),
-                  iconColor: AppColors.brandBlue,
-                  title: 'Sổ bảo hành',
-                  subtitle: '$warrantyOrderCount thiết bị',
-                  isDark: isDark,
-                  surface: surface,
-                  border: border,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                  onTap: onOpenWarranty,
+              if (!isGuest) ...[
+                Expanded(
+                  child: _buildQuickServiceCard(
+                    key: const ValueKey('profile_warranty_card'),
+                    icon: LucideIcons.shieldCheck,
+                    iconBg: const Color(0xFFEFF6FF),
+                    iconColor: AppColors.brandBlue,
+                    title: 'Sổ bảo hành',
+                    subtitle: '$warrantyOrderCount thiết bị',
+                    isDark: isDark,
+                    surface: surface,
+                    border: border,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    onTap: onOpenWarranty,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 child: _buildQuickServiceCard(
                   key: const ValueKey('profile_support_card'),
@@ -681,25 +816,27 @@ class CustomerProfileView extends StatelessWidget {
                       );
                     },
                   ),
-                  _buildDivider(border),
-                  _buildActionRow(
-                    icon: LucideIcons.bell,
-                    iconBg: const Color(0xFFEFF6FF),
-                    iconColor: const Color(0xFF2563EB),
-                    title: 'Thông báo đơn hàng',
-                    subtitle: unreadNotificationsCount > 0
-                        ? '$unreadNotificationsCount thông báo chưa đọc'
-                        : 'Xem tất cả thông báo cập nhật',
-                    isDark: isDark,
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
-                    trailingBadge: unreadNotificationsCount > 0
-                        ? (unreadNotificationsCount > 9
-                              ? '9+'
-                              : '$unreadNotificationsCount')
-                        : null,
-                    onTap: onOpenNotifications,
-                  ),
+                  if (!isGuest) ...[
+                    _buildDivider(border),
+                    _buildActionRow(
+                      icon: LucideIcons.bell,
+                      iconBg: const Color(0xFFEFF6FF),
+                      iconColor: const Color(0xFF2563EB),
+                      title: 'Thông báo đơn hàng',
+                      subtitle: unreadNotificationsCount > 0
+                          ? '$unreadNotificationsCount thông báo chưa đọc'
+                          : 'Xem tất cả thông báo cập nhật',
+                      isDark: isDark,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      trailingBadge: unreadNotificationsCount > 0
+                          ? (unreadNotificationsCount > 9
+                                ? '9+'
+                                : '$unreadNotificationsCount')
+                          : null,
+                      onTap: onOpenNotifications,
+                    ),
+                  ],
                   _buildDivider(border),
                   _buildActionRow(
                     icon: LucideIcons.refreshCw,
@@ -745,33 +882,35 @@ class CustomerProfileView extends StatelessWidget {
                       );
                     },
                   ),
-                  _buildDivider(border),
-                  _buildActionRow(
-                    key: const ValueKey('profile_change_password_row'),
-                    icon: LucideIcons.keyRound,
-                    iconBg: const Color(0xFFEEF2FF),
-                    iconColor: const Color(0xFF4F46E5),
-                    title: 'Đổi mật khẩu',
-                    subtitle: 'Cập nhật mật khẩu bảo vệ tài khoản',
-                    isDark: isDark,
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
-                    onTap: onChangePassword,
-                  ),
-                  _buildDivider(border),
-                  _buildActionRow(
-                    key: const ValueKey('profile_logout_row'),
-                    icon: LucideIcons.logOut,
-                    iconBg: const Color(0xFFFEF2F2),
-                    iconColor: const Color(0xFFDC2626),
-                    title: 'Đăng xuất',
-                    subtitle: 'Thoát khỏi phiên đăng nhập hiện tại',
-                    titleColor: const Color(0xFFDC2626),
-                    isDark: isDark,
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
-                    onTap: onLogout,
-                  ),
+                  if (!isGuest) ...[
+                    _buildDivider(border),
+                    _buildActionRow(
+                      key: const ValueKey('profile_change_password_row'),
+                      icon: LucideIcons.keyRound,
+                      iconBg: const Color(0xFFEEF2FF),
+                      iconColor: const Color(0xFF4F46E5),
+                      title: 'Đổi mật khẩu',
+                      subtitle: 'Cập nhật mật khẩu bảo vệ tài khoản',
+                      isDark: isDark,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      onTap: onChangePassword,
+                    ),
+                    _buildDivider(border),
+                    _buildActionRow(
+                      key: const ValueKey('profile_logout_row'),
+                      icon: LucideIcons.logOut,
+                      iconBg: const Color(0xFFFEF2F2),
+                      iconColor: const Color(0xFFDC2626),
+                      title: 'Đăng xuất',
+                      subtitle: 'Thoát khỏi phiên đăng nhập hiện tại',
+                      titleColor: const Color(0xFFDC2626),
+                      isDark: isDark,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      onTap: onLogout,
+                    ),
+                  ],
                 ],
               ),
             ),

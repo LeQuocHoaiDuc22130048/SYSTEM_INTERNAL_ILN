@@ -6,6 +6,7 @@ import com.suachuabientan.system_internal.modules.customer.dto.*;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
 import com.suachuabientan.system_internal.modules.customer.entity.RepairOrderConfirmation;
+import com.suachuabientan.system_internal.modules.customer.enums.CustomerType;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.RepairOrderConfirmationRepository;
@@ -70,6 +71,14 @@ public class CustomerPortalService {
     private final AuthService authService;
     private final UserRepository userRepository;
     private final RepairMediaStorageService repairMediaStorageService;
+
+    private com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMediaLifecycleService(
+            com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService) {
+        this.mediaLifecycleService = mediaLifecycleService;
+    }
 
     private NotificationService notificationService;
     private RepairOrderConfirmationRepository confirmationRepository;
@@ -154,6 +163,34 @@ public class CustomerPortalService {
         account.setPhone(phone);
         account.setEmail(email);
         customerAccountRepository.save(account);
+
+        if (request.companyName() != null || request.companyAddress() != null) {
+            Customer customer = customerRepository.findByIdAndIsDeletedFalse(account.getCustomerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ khách hàng: " + account.getCustomerId()));
+            boolean customerChanged = false;
+
+            if (request.companyName() != null) {
+                String trimmedCompany = request.companyName().strip();
+                if (!trimmedCompany.isEmpty()) {
+                    customer.setCustomerName(trimmedCompany);
+                    customer.setType(CustomerType.COMPANY);
+                } else if (!contactName.isEmpty()) {
+                    customer.setCustomerName(contactName);
+                    customer.setType(CustomerType.INDIVIDUAL);
+                }
+                customerChanged = true;
+            }
+
+            if (request.companyAddress() != null) {
+                String trimmedAddress = request.companyAddress().strip();
+                customer.setAddress(trimmedAddress.isEmpty() ? null : trimmedAddress);
+                customerChanged = true;
+            }
+
+            if (customerChanged) {
+                customerRepository.save(customer);
+            }
+        }
 
         return getAccountProfile(userId);
     }
@@ -434,6 +471,15 @@ public class CustomerPortalService {
             return List.of();
         }
 
+        java.util.Set<String> softDeletedUrls = (mediaLifecycleService != null && !orderImages.isEmpty())
+                ? mediaLifecycleService.findSoftDeletedUrls(orderImages.stream().map(RepairImage::getImageUrl).toList())
+                : java.util.Set.of();
+        if (!softDeletedUrls.isEmpty()) {
+            orderImages = orderImages.stream()
+                    .filter(img -> img.getImageUrl() == null || !softDeletedUrls.contains(img.getImageUrl().trim()))
+                    .toList();
+        }
+
         Map<UUID, RepairImage> imageMap = orderImages.stream()
                 .collect(Collectors.toMap(RepairImage::getId, Function.identity(), (a, b) -> a));
 
@@ -487,9 +533,13 @@ public class CustomerPortalService {
         if (statusImages == null || statusImages.isEmpty()) {
             return Map.of();
         }
+        java.util.Set<String> softDeletedUrls = mediaLifecycleService != null
+                ? mediaLifecycleService.findSoftDeletedUrls(statusImages.stream().map(RepairImage::getImageUrl).toList())
+                : java.util.Set.of();
         Map<UUID, List<CustomerMediaResponse>> result = new java.util.HashMap<>();
         for (RepairImage img : statusImages) {
             if (img.getTimelineId() == null) continue;
+            if (img.getImageUrl() != null && softDeletedUrls.contains(img.getImageUrl().trim())) continue;
             result.computeIfAbsent(img.getTimelineId(), k -> new java.util.ArrayList<>())
                     .add(new CustomerMediaResponse(
                             img.getId(),

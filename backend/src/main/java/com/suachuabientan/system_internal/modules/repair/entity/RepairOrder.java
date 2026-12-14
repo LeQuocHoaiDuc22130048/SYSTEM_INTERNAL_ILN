@@ -114,6 +114,18 @@ public class RepairOrder extends BaseEntity {
     @Column(name = "delivered_at")
     private Instant deliveredAt;
 
+    // ── Chính sách dọn dẹp Media ─────────────────────────────
+
+    @Column(name = "media_cleanup_exempt", nullable = false)
+    @Builder.Default
+    private Boolean mediaCleanupExempt = false;
+
+    @Column(name = "media_scheduled_delete_at")
+    private Instant mediaScheduledDeleteAt;
+
+    @Column(name = "media_cleaned_at")
+    private Instant mediaCleanedAt;
+
     // ── Helper methods ────────────────────────────────────────
 
     public boolean isActive() {

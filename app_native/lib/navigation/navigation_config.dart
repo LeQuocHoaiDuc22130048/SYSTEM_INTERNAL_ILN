@@ -47,11 +47,7 @@ List<NavigationItem> buildMainNavigationItems(AuthProvider auth) {
         activeIcon: Icons.chat_bubble,
         tabIndex: MainTabs.messages,
       ),
-    if (auth.canAny({
-      AppPermission.viewEmployees,
-
-      AppPermission.approveAccounts,
-    }))
+    if (auth.can(AppPermission.viewEmployees))
       const NavigationItem(
         icon: Icons.people_outline,
         label: 'Qu\u1EA3n l\u00FD NV',
@@ -98,12 +94,9 @@ bool canAccessMainTab(AuthProvider auth, int tabIndex) {
     case MainTabs.notifications:
       return auth.can(AppPermission.viewNotifications);
     case MainTabs.employeeManagement:
+      return auth.can(AppPermission.viewEmployees);
     case MainTabs.accountApproval:
-      return auth.canAny({
-        AppPermission.viewEmployees,
-
-        AppPermission.approveAccounts,
-      });
+      return false;
     case MainTabs.profile:
       return auth.can(AppPermission.viewProfile);
     default:

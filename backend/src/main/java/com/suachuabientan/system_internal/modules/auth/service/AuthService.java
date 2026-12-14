@@ -28,10 +28,16 @@ import com.suachuabientan.system_internal.modules.auth.repository.RefreshTokenRe
 import com.suachuabientan.system_internal.modules.auth.repository.PasswordResetOtpRepository;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRegistrationRequestRepository;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
+import com.suachuabientan.system_internal.modules.customer.entity.Customer;
+import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
+import com.suachuabientan.system_internal.modules.customer.enums.CustomerType;
+import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
+import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
 import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
 import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -66,37 +72,73 @@ public class AuthService {
     private final PasswordResetOtpService passwordResetOtpService;
     private final RbacService rbacService;
 
-    /**
-     * Đăng ký tài khoản mới — trạng thái PENDING_APPROVAL, chưa được login (SEC-03).
-     */
+    private CustomerRepository customerRepository;
+    private CustomerAccountRepository customerAccountRepository;
 
+    @Autowired(required = false)
+    public void setCustomerRepository(CustomerRepository customerRepository) {
+        this.customerRepository = customerRepository;
+    }
+
+    @Autowired(required = false)
+    public void setCustomerAccountRepository(CustomerAccountRepository customerAccountRepository) {
+        this.customerAccountRepository = customerAccountRepository;
+    }
+
+    /**
+     * Khách hàng tự đăng ký tài khoản — kích hoạt ngay (ACTIVE, role CUSTOMER), không cần duyệt.
+     * Nhân viên nội bộ do quản trị viên cấp tài khoản trực tiếp.
+     */
     @Transactional
     public UserResponse register(RegisterRequest request) {
-        if (userRepository.existsByUsernameAndIsDeletedFalse(request.username())) {
-            throw new BusinessException("Tên đăng nhập " + request.username() + "' đã tồn tại", 409);
+        String username = request.username().trim();
+        if (userRepository.existsByUsernameAndIsDeletedFalse(username)) {
+            throw new BusinessException("Tên đăng nhập '" + username + "' đã tồn tại", 409);
         }
 
-
-        String employeeCode = employeeCodeGenerator.generate(request.department());
+        String fullName = request.fullName().trim();
+        String companyName = StringUtils.hasText(request.companyName())
+                ? request.companyName().trim()
+                : null;
+        String phone = request.phone().trim();
+        String address = request.address().trim();
 
         UserEntity user = UserEntity.builder()
-                .username(request.username())
+                .username(username)
                 .passwordHash(passwordEncoder.encode(request.password()))
-                .fullName(request.fullName())
-                .employeeCode(employeeCode)
-                .department(request.department())
-                .phone(request.phone())
-                .role(UserRole.EMPLOYEE)
-                .status(UserStatus.PENDING_APPROVAL)
+                .fullName(fullName)
+                .phone(phone)
+                .role(UserRole.CUSTOMER)
+                .status(UserStatus.ACTIVE)
                 .faceEnrolled(false)
                 .build();
 
-
         UserEntity saved = userRepository.saveAndFlush(user);
-        rbacService.ensurePrimaryRoleAssigned(saved.getId(), saved.getRole());
-        notifyAccountPending(saved);
-        log.info("Tài khoản mới đăng ký: username={}", saved.getUsername());
+        rbacService.ensurePrimaryRoleAssigned(saved.getId(), UserRole.CUSTOMER);
 
+        if (customerRepository != null && customerAccountRepository != null) {
+            Customer customer = new Customer();
+            customer.setCustomerCode("KH-" + UUID.randomUUID().toString().replace("-", ""));
+            customer.setCustomerName(companyName != null ? companyName : fullName);
+            customer.setType(companyName != null ? CustomerType.COMPANY : CustomerType.INDIVIDUAL);
+            customer.setPhone(phone);
+            customer.setAddress(address);
+            customer.setActive(true);
+            Customer savedCustomer = customerRepository.save(customer);
+
+            CustomerAccount account = CustomerAccount.builder()
+                    .userId(saved.getId())
+                    .customerId(savedCustomer.getId())
+                    .contactName(fullName)
+                    .phone(phone)
+                    .isPrimary(true)
+                    .mustChangePassword(false)
+                    .active(true)
+                    .build();
+            customerAccountRepository.save(account);
+        }
+
+        log.info("Khách hàng tự đăng ký tài khoản thành công: username={}, fullName={}", saved.getUsername(), fullName);
         return userMapper.toResponse(saved);
     }
 

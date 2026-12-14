@@ -3,6 +3,7 @@ import {
   User, 
   Lock, 
   Phone, 
+  MapPin,
   ShieldCheck, 
   Eye, 
   EyeOff, 
@@ -27,9 +28,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
   const [error, setError] = useState<string>('');
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
 
-  // Register Form State
+  // Register Form State (Customer Self-Registration)
   const [fullName, setFullName] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
+  const [address, setAddress] = useState<string>('');
   const [registerUsername, setRegisterUsername] = useState<string>('');
   const [registerPassword, setRegisterPassword] = useState<string>('');
   const [registerShowPassword, setRegisterShowPassword] = useState<boolean>(false);
@@ -96,13 +98,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
     }
   };
 
-  // Register handler
+  // Register handler (Customer Self-Registration - immediate active account)
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     
-    if (!fullName.trim() || !phone.trim() || !registerUsername.trim() || !registerPassword) {
-      setError('Vui lòng điền đầy đủ thông tin.');
+    if (!fullName.trim() || !phone.trim() || !address.trim() || !registerUsername.trim() || !registerPassword) {
+      setError('Vui lòng điền đầy đủ họ và tên, số điện thoại, địa chỉ, tên đăng nhập và mật khẩu.');
       return;
     }
 
@@ -115,17 +117,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
 
     setRegisterLoading(true);
     try {
+      const trimmedUsername = registerUsername.trim();
       const response = await fetch('/api/v1/auth/register', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          username: registerUsername.trim(),
+          username: trimmedUsername,
           password: registerPassword,
           fullName: fullName.trim(),
           phone: phone.trim(),
-          department: 'Nhân viên',
+          address: address.trim(),
         }),
       });
 
@@ -134,13 +137,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
         throw new Error(errResult.message || 'Đăng ký thất bại. Tên đăng nhập có thể đã tồn tại.');
       }
 
-      showToast('Đăng ký thành công! Vui lòng chờ duyệt trước khi đăng nhập.');
+      // Auto-login immediately after successful customer registration
+      const loginRes = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: trimmedUsername, password: registerPassword }),
+      });
+
+      if (loginRes.ok) {
+        const loginParsed = await loginRes.json();
+        if (loginParsed?.data) {
+          const { accessToken, refreshToken, userInfo } = loginParsed.data;
+          localStorage.setItem('accessToken', accessToken);
+          localStorage.setItem('refreshToken', refreshToken);
+          localStorage.setItem('currentUser', JSON.stringify(userInfo));
+          onLoginSuccess(userInfo);
+          showToast(`Đăng ký thành công! Chào mừng ${userInfo.fullName || userInfo.username}`);
+          return;
+        }
+      }
+
+      showToast('Đăng ký thành công! Bạn có thể đăng nhập ngay.');
       
       // Reset registration form fields and toggle back to login mode
       setFullName('');
       setPhone('');
+      setAddress('');
       setRegisterUsername('');
       setRegisterPassword('');
+      setUsername(trimmedUsername);
       setIsRegisterMode(false);
     } catch (err: any) {
       setError(err.message || 'Không thể đăng ký. Vui lòng thử lại.');
@@ -316,8 +341,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
               ) : (
                 // Register Form Layout
                 <>
-                  <h2 className="login-card-title">Đăng ký Tài khoản</h2>
-                  <p className="login-card-subtitle">Vui lòng điền thông tin cá nhân của bạn</p>
+                  <h2 className="login-card-title">Đăng ký Khách hàng</h2>
+                  <p className="login-card-subtitle">Tạo tài khoản khách hàng để sử dụng ngay</p>
 
                   {error && (
                     <div className="login-error-card">
@@ -334,7 +359,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                         <input 
                           type="text" 
                           className="login-input-field" 
-                          placeholder="Nhập họ và tên..."
+                          placeholder="Nhập họ và tên của bạn..."
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
                           required
@@ -353,6 +378,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                           placeholder="Nhập số điện thoại..."
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
+                          required
+                          disabled={registerLoading}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="login-form-group">
+                      <label className="login-input-label">Địa chỉ</label>
+                      <div className="login-input-wrapper">
+                        <MapPin className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
+                        <input 
+                          type="text" 
+                          className="login-input-field" 
+                          placeholder="Nhập địa chỉ liên hệ..."
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
                           required
                           disabled={registerLoading}
                         />

@@ -468,5 +468,54 @@ class CustomerPortalServiceTest {
         assertEquals(1, detail.updates().get(0).media().size());
         assertEquals("/api/v1/repair-media/step-photo.jpg", detail.updates().get(0).media().get(0).fileUrl());
     }
+
+    @Test
+    void updateAccountProfile_updatesCompanyNameAndAddress() {
+        CustomerAccount account = CustomerAccount.builder()
+                .userId(userId)
+                .customerId(customerId)
+                .contactName("Nguyễn Văn A")
+                .phone("0912345678")
+                .active(true)
+                .build();
+
+        var user = com.suachuabientan.system_internal.modules.auth.entity.UserEntity.builder()
+                .username("khach_a")
+                .fullName("Nguyễn Văn A")
+                .phone("0912345678")
+                .build();
+        user.setId(userId);
+
+        Customer customer = new Customer();
+        customer.setId(customerId);
+        customer.setCustomerCode("KH-TEST01");
+        customer.setCustomerName("Nguyễn Văn A");
+        customer.setType(com.suachuabientan.system_internal.modules.customer.enums.CustomerType.INDIVIDUAL);
+        customer.setAddress("123 Đường Cũ");
+
+        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId))
+                .thenReturn(Optional.of(account));
+        when(userRepository.findByIdAndIsDeletedFalse(userId))
+                .thenReturn(Optional.of(user));
+        when(customerRepository.findByIdAndIsDeletedFalse(customerId))
+                .thenReturn(Optional.of(customer));
+
+        var req = new com.suachuabientan.system_internal.modules.customer.dto.UpdateCustomerAccountProfileRequest(
+                "Nguyễn Văn A",
+                "0912345678",
+                "contact@abc.vn",
+                "Công ty TNHH Tự Động Hóa ABC",
+                "456 KCN Tân Bình, TP.HCM"
+        );
+
+        var res = service.updateAccountProfile(userId, req);
+
+        assertEquals("Công ty TNHH Tự Động Hóa ABC", customer.getCustomerName());
+        assertEquals(com.suachuabientan.system_internal.modules.customer.enums.CustomerType.COMPANY, customer.getType());
+        assertEquals("456 KCN Tân Bình, TP.HCM", customer.getAddress());
+        assertEquals("Công ty TNHH Tự Động Hóa ABC", res.customerName());
+        assertEquals("456 KCN Tân Bình, TP.HCM", res.companyAddress());
+        verify(customerRepository).save(customer);
+    }
 }
 

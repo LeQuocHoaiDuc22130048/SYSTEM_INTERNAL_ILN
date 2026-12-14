@@ -241,5 +241,23 @@ public class MediaLifecycleService {
                 .map(asset -> asset.getStatus() == MediaAssetStatus.SOFT_DELETED)
                 .orElse(false);
     }
+
+    @Transactional(readOnly = true)
+    public java.util.Set<String> findSoftDeletedUrls(java.util.Collection<String> storageUrls) {
+        if (storageUrls == null || storageUrls.isEmpty()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> normalized = storageUrls.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .collect(java.util.stream.Collectors.toSet());
+        if (normalized.isEmpty()) {
+            return java.util.Set.of();
+        }
+        return mediaAssetRepository.findByStorageUrlIn(normalized).stream()
+                .filter(asset -> asset.getStatus() == MediaAssetStatus.SOFT_DELETED && StringUtils.hasText(asset.getStorageUrl()))
+                .map(asset -> asset.getStorageUrl().trim())
+                .collect(java.util.stream.Collectors.toSet());
+    }
 }
 

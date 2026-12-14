@@ -2,12 +2,14 @@ package com.suachuabientan.system_internal.modules.mediacleanup.scheduler;
 
 import com.suachuabientan.system_internal.modules.mediacleanup.config.MediaCleanupProperties;
 import com.suachuabientan.system_internal.modules.mediacleanup.enums.CleanupTriggerType;
+import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaBackfillService;
 import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaCleanupEngineService;
 import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaCleanupRecoveryService;
 import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaCleanupScheduleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -22,6 +24,13 @@ public class MediaCleanupScheduler {
     private final MediaCleanupEngineService cleanupEngineService;
     private final MediaCleanupRecoveryService recoveryService;
     private final MediaCleanupScheduleService scheduleService;
+
+    private MediaBackfillService mediaBackfillService;
+
+    @Autowired(required = false)
+    public void setMediaBackfillService(MediaBackfillService mediaBackfillService) {
+        this.mediaBackfillService = mediaBackfillService;
+    }
 
     /**
      * Kiểm tra mốc thời gian hẹn chạy Media Cleanup do Admin cấu hình trên giao diện.
@@ -56,6 +65,13 @@ public class MediaCleanupScheduler {
             return;
         }
         try {
+            if (mediaBackfillService != null) {
+                MediaBackfillService.BackfillSummary backfill = mediaBackfillService.syncLegacyMedia();
+                if (backfill.getCreatedAssets() > 0 || backfill.getUnreferencedObjectsDiscovered() > 0) {
+                    log.info("Startup Legacy Media Sync: createdAssets={}, updatedSizes={}, untrackedMinio={}",
+                            backfill.getCreatedAssets(), backfill.getUpdatedSizes(), backfill.getUnreferencedObjectsDiscovered());
+                }
+            }
             MediaCleanupRecoveryService.RecoverySummary summary = recoveryService.recoverStuckState();
             if (summary.getRecoveredJobs() > 0 || summary.getRecoveredMediaAssets() > 0) {
                 log.info("Startup Recovery phát hiện {} job và {} media bị gián đoạn; kích hoạt chạy phục hồi...",

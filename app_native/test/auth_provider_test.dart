@@ -128,9 +128,9 @@ void main() {
       await authProvider.register(
         username: 'newuser',
         password: 'Password123!',
-        fullName: 'New User',
+        fullName: 'Nguyễn Văn Test',
         phone: '0123456789',
-        department: 'IT',
+        address: '123 Đường Test, TP.HCM',
       );
 
       expect(true, isTrue);
@@ -148,8 +148,9 @@ void main() {
         () async => await authProvider.register(
           username: 'existinguser',
           password: 'Password123!',
-          fullName: 'Existing User',
+          fullName: 'Nguyễn Văn Tồn Tại',
           phone: '0123456789',
+          address: '456 Đường Test, TP.HCM',
         ),
         throwsA(isA<ApiException>()),
       );

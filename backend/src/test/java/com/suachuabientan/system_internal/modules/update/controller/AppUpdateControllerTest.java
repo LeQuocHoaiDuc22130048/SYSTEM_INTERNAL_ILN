@@ -1,5 +1,6 @@
 package com.suachuabientan.system_internal.modules.update.controller;
 
+import com.suachuabientan.system_internal.common.exception.BusinessException;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
 import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
 import com.suachuabientan.system_internal.modules.update.entity.AppUpdate;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
@@ -166,5 +168,73 @@ class AppUpdateControllerTest {
         assertEquals(originalSha, updatedMeta.getSha256());
         assertEquals(originalSize, updatedMeta.getFileSize());
         assertEquals("1.1.5", updatedMeta.getMinSupportedVersion());
+    }
+
+    @Test
+    void testCreateAndReleaseUpdate_RejectsMissingLocalReleaseFile() {
+        BusinessException createEx = assertThrows(BusinessException.class, () -> service.createUpdate(
+                null,
+                "ANDROID",
+                "1.1.31",
+                "Missing file test",
+                "/api/v1/app-updates/download/system_internal_v1.1.31.apk",
+                false,
+                "DRAFT"
+        ));
+        assertTrue(createEx.getMessage().contains("system_internal_v1.1.31.apk"));
+
+        UUID updateId = UUID.randomUUID();
+        AppUpdate draftWithMissingFile = AppUpdate.builder()
+                .version("1.1.31")
+                .platform("ANDROID")
+                .channel("PRODUCTION")
+                .status("DRAFT")
+                .downloadUrl("/api/v1/app-updates/download/system_internal_v1.1.31.apk")
+                .build();
+        draftWithMissingFile.setId(updateId);
+        when(repository.findById(updateId)).thenReturn(Optional.of(draftWithMissingFile));
+
+        BusinessException releaseEx = assertThrows(BusinessException.class, () -> service.releaseUpdate(updateId));
+        assertTrue(releaseEx.getMessage().contains("system_internal_v1.1.31.apk"));
+    }
+
+    @Test
+    void testChunkedUpload_AssemblesFileComputesSha256AndCleansUpTempDir() throws Exception {
+        when(repository.save(any(AppUpdate.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.findFirstByVersionAndPlatformIgnoreCaseAndChannelIgnoreCaseAndIsDeletedFalseOrderByCreatedAtDesc(
+                anyString(), anyString(), anyString())).thenReturn(Optional.empty());
+
+        String uploadId = "upload_test_123456";
+        byte[] part1 = "APK-PART-ONE-".repeat(100).getBytes();
+        byte[] part2 = "APK-PART-TWO-".repeat(120).getBytes();
+
+        var r1 = service.saveUploadChunk(uploadId, 0, 2, new MockMultipartFile("chunk", "part0", "application/octet-stream", part1));
+        var r2 = service.saveUploadChunk(uploadId, 1, 2, new MockMultipartFile("chunk", "part1", "application/octet-stream", part2));
+
+        assertEquals(part1.length, r1.receivedBytes());
+        assertEquals(part2.length, r2.receivedBytes());
+
+        AppUpdate created = service.completeChunkedUpload(
+                uploadId,
+                2,
+                "app-arm64-v8a-release.apk",
+                "ANDROID",
+                "1.1.31",
+                "Chunked release",
+                false,
+                "DRAFT",
+                null,
+                "PRODUCTION"
+        );
+
+        assertEquals("/api/v1/app-updates/download/system_internal_v1.1.31.apk", created.getDownloadUrl());
+        assertEquals((long) part1.length + part2.length, created.getFileSize());
+        assertNotNull(created.getSha256());
+        assertEquals(64, created.getSha256().length());
+
+        Path assembled = tempReleaseDir.resolve("system_internal_v1.1.31.apk");
+        assertTrue(Files.exists(assembled));
+        assertEquals((long) part1.length + part2.length, Files.size(assembled));
+        assertFalse(Files.exists(tempReleaseDir.resolve(".chunks").resolve(uploadId)));
     }
 }

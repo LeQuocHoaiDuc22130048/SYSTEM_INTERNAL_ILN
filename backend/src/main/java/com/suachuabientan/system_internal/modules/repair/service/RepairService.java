@@ -643,9 +643,13 @@ public class RepairService {
         if (statusImages == null || statusImages.isEmpty()) {
             return java.util.Collections.emptyMap();
         }
+        java.util.Set<String> softDeletedUrls = mediaLifecycleService != null
+                ? mediaLifecycleService.findSoftDeletedUrls(statusImages.stream().map(RepairImage::getImageUrl).toList())
+                : java.util.Set.of();
         java.util.Map<UUID, List<RepairOrderResponse.ImageInfo>> map = new java.util.HashMap<>();
         for (RepairImage img : statusImages) {
             if (img.getTimelineId() == null) continue;
+            if (img.getImageUrl() != null && softDeletedUrls.contains(img.getImageUrl().trim())) continue;
             map.computeIfAbsent(img.getTimelineId(), k -> new ArrayList<>()).add(toImageInfo(img));
         }
         return map;
@@ -718,9 +722,13 @@ public class RepairService {
     }
 
     private RepairOrderResponse toResponse(RepairOrder order) {
-        List<RepairOrderResponse.ImageInfo> images = repairImageRepository
-                .findByOrderIdAndIsDeletedFalseOrderByUploadedAtAsc(order.getId())
-                .stream()
+        List<RepairImage> rawImages = repairImageRepository
+                .findByOrderIdAndIsDeletedFalseOrderByUploadedAtAsc(order.getId());
+        java.util.Set<String> softDeletedUrls = (mediaLifecycleService != null && !rawImages.isEmpty())
+                ? mediaLifecycleService.findSoftDeletedUrls(rawImages.stream().map(RepairImage::getImageUrl).toList())
+                : java.util.Set.of();
+        List<RepairOrderResponse.ImageInfo> images = rawImages.stream()
+                .filter(img -> img.getImageUrl() == null || !softDeletedUrls.contains(img.getImageUrl().trim()))
                 .map(this::toImageInfo)
                 .toList();
 
@@ -807,7 +815,8 @@ public class RepairService {
                 step != null ? step.getStepKey() : null,
                 step != null ? step.getName() : (order.getStatus() != null ? order.getStatus().getLabel() : null),
                 step != null ? step.getColor() : null,
-                step != null && step.getStepType() != null ? step.getStepType().name() : null
+                step != null && step.getStepType() != null ? step.getStepType().name() : null,
+                order.getMediaCleanedAt()
         );
     }
 

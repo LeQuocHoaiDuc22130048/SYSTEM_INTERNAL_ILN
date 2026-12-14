@@ -28,6 +28,7 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, UUID> {
             SELECT m.*
             FROM media_assets m
             WHERE m.status = 'ACTIVE'
+              AND m.cleanup_exempt = FALSE
               AND m.expires_at IS NOT NULL
               AND m.expires_at <= :now
               AND (m.next_retry_at IS NULL OR m.next_retry_at <= :now)
@@ -51,6 +52,7 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, UUID> {
             SELECT COUNT(m)
             FROM MediaAsset m
             WHERE m.status = com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaAssetStatus.ACTIVE
+              AND m.cleanupExempt = false
               AND m.expiresAt IS NOT NULL
               AND m.expiresAt <= :now
               AND (m.nextRetryAt IS NULL OR m.nextRetryAt <= :now)
@@ -68,6 +70,8 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, UUID> {
 
     Optional<MediaAsset> findByStorageUrl(String storageUrl);
 
+    List<MediaAsset> findByStorageUrlIn(java.util.Collection<String> storageUrls);
+
     Optional<MediaAsset> findByBucketNameAndObjectKey(String bucketName, String objectKey);
 
     long countByStatus(MediaAssetStatus status);
@@ -80,5 +84,54 @@ public interface MediaAssetRepository extends JpaRepository<MediaAsset, UUID> {
     long sumTotalFreedBytes();
 
     Page<MediaAsset> findByStatusOrderByUpdatedAtDesc(MediaAssetStatus status, Pageable pageable);
+
+    @Query(value = """
+            SELECT m.*
+            FROM media_assets m
+            WHERE (CAST(:status AS TEXT) IS NULL OR m.status = CAST(:status AS TEXT))
+              AND (CAST(:bucketName AS TEXT) IS NULL OR m.bucket_name = CAST(:bucketName AS TEXT))
+              AND (CAST(:moduleSource AS TEXT) IS NULL OR m.module_source = CAST(:moduleSource AS TEXT))
+              AND (:exemptOnly = FALSE OR m.cleanup_exempt = TRUE)
+              AND (:scheduledOnly = FALSE OR (m.expires_at IS NOT NULL AND m.status = 'ACTIVE' AND m.cleanup_exempt = FALSE))
+              AND (:minSizeBytes IS NULL OR m.file_size >= :minSizeBytes)
+              AND (
+                  CAST(:search AS TEXT) IS NULL
+                  OR LOWER(COALESCE(m.original_filename, '')) LIKE LOWER(CONCAT('%', CAST(:search AS TEXT), '%'))
+                  OR LOWER(m.object_key) LIKE LOWER(CONCAT('%', CAST(:search AS TEXT), '%'))
+                  OR LOWER(COALESCE(m.storage_url, '')) LIKE LOWER(CONCAT('%', CAST(:search AS TEXT), '%'))
+              )
+            ORDER BY
+              CASE WHEN :sortBy = 'fileSize' THEN m.file_size END DESC,
+              CASE WHEN :sortBy = 'expiresAt' THEN m.expires_at END ASC NULLS LAST,
+              m.updated_at DESC
+            """,
+            countQuery = """
+            SELECT COUNT(*)
+            FROM media_assets m
+            WHERE (CAST(:status AS TEXT) IS NULL OR m.status = CAST(:status AS TEXT))
+              AND (CAST(:bucketName AS TEXT) IS NULL OR m.bucket_name = CAST(:bucketName AS TEXT))
+              AND (CAST(:moduleSource AS TEXT) IS NULL OR m.module_source = CAST(:moduleSource AS TEXT))
+              AND (:exemptOnly = FALSE OR m.cleanup_exempt = TRUE)
+              AND (:scheduledOnly = FALSE OR (m.expires_at IS NOT NULL AND m.status = 'ACTIVE' AND m.cleanup_exempt = FALSE))
+              AND (:minSizeBytes IS NULL OR m.file_size >= :minSizeBytes)
+              AND (
+                  CAST(:search AS TEXT) IS NULL
+                  OR LOWER(COALESCE(m.original_filename, '')) LIKE LOWER(CONCAT('%', CAST(:search AS TEXT), '%'))
+                  OR LOWER(m.object_key) LIKE LOWER(CONCAT('%', CAST(:search AS TEXT), '%'))
+                  OR LOWER(COALESCE(m.storage_url, '')) LIKE LOWER(CONCAT('%', CAST(:search AS TEXT), '%'))
+              )
+            """,
+            nativeQuery = true)
+    Page<MediaAsset> searchAssets(
+            @Param("status") String status,
+            @Param("bucketName") String bucketName,
+            @Param("moduleSource") String moduleSource,
+            @Param("exemptOnly") boolean exemptOnly,
+            @Param("scheduledOnly") boolean scheduledOnly,
+            @Param("minSizeBytes") Long minSizeBytes,
+            @Param("search") String search,
+            @Param("sortBy") String sortBy,
+            Pageable pageable
+    );
 }
 

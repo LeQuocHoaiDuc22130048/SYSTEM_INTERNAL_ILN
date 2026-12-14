@@ -23,16 +23,19 @@ import '../widgets/customer/customer_support_chat_page.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
 import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
+import 'login_page.dart';
 
 class CustomerPortalMobilePage extends StatefulWidget {
   const CustomerPortalMobilePage({
     super.key,
     required this.onLogout,
     this.imagePicker,
+    this.isGuest = false,
   });
 
   final Future<void> Function() onLogout;
   final ImagePicker? imagePicker;
+  final bool isGuest;
 
   @override
   State<CustomerPortalMobilePage> createState() => _CustomerPortalMobilePageState();
@@ -99,13 +102,144 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   void initState() {
     super.initState();
     _fetchWorkflowSteps();
-    _fetchOrders();
-    _fetchQuotations();
     _fetchBanners();
-    _fetchSupportConfig();
-    _fetchAccountProfile();
-    _fetchMyFeedbacks();
-    _fetchPortalNotifications();
+    if (widget.isGuest) {
+      _isLoading = false;
+    } else {
+      _fetchSupportConfig();
+      _fetchOrders();
+      _fetchQuotations();
+      _fetchAccountProfile();
+      _fetchMyFeedbacks();
+      _fetchPortalNotifications();
+    }
+  }
+
+  void _openAuthPage({required bool isRegister}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LoginPage(
+          initialAuthMode: isRegister ? 'register' : 'login',
+          allowBackToExplore: true,
+        ),
+      ),
+    );
+  }
+
+  bool _requireLogin(String featureName) {
+    if (!widget.isGuest) return true;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Container(
+          key: const ValueKey('guest_login_required_sheet'),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: AppColors.brandBlue.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  LucideIcons.lock,
+                  color: AppColors.brandBlue,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Yêu cầu đăng nhập',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: isDark
+                      ? AppColors.textPrimaryDark
+                      : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Vui lòng đăng nhập hoặc đăng ký tài khoản khách hàng để sử dụng chức năng $featureName.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : const Color(0xFF64748B),
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('guest_sheet_register_btn'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _openAuthPage(isRegister: true);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Đăng ký',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      key: const ValueKey('guest_sheet_login_btn'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _openAuthPage(isRegister: false);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.brandNavy,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Đăng nhập',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return false;
   }
 
   Future<void> _fetchWorkflowSteps() async {
@@ -142,6 +276,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _fetchOrders() async {
+    if (widget.isGuest) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -179,6 +314,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _fetchQuotations() async {
+    if (widget.isGuest) return;
     final api = context.read<AuthProvider>().api;
     try {
       final res = await api.get(
@@ -519,6 +655,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _fetchAccountProfile() async {
+    if (widget.isGuest) return;
     final api = context.read<AuthProvider>().api;
     try {
       final res = await api.get('/api/v1/customer/account-profile');
@@ -1134,6 +1271,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openSupportChatPage() async {
+    if (!_requireLogin('chat hỗ trợ kỹ thuật')) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => CustomerSupportChatPage(
@@ -1148,6 +1286,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   // New repair request sheet with 2 choices: Form entry & Hotline call
   void _showNewRequestDialog() {
+    if (!_requireLogin('tạo yêu cầu sửa chữa')) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1653,6 +1792,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   // Profile Modal / Dialog - Redesigned per Stitch Screen 3
   Future<void> _showProfileDialog() async {
+    if (!_requireLogin('xem và chỉnh sửa hồ sơ cá nhân')) return;
     final auth = context.read<AuthProvider>();
     final api = auth.api;
 
@@ -1680,7 +1820,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final emailController = TextEditingController(text: backendEmail);
 
     String? currentAvatarUrl = _accountProfile?['avatarUrl']?.toString() ?? user?.avatar;
-    final customerName = _accountProfile?['customerName']?.toString() ?? user?.name ?? 'Khách hàng';
+    final rawCustomerName = (_accountProfile?['customerName']?.toString() ?? '').trim();
+    final customerName = rawCustomerName.isNotEmpty
+        ? rawCustomerName
+        : (user?.name ?? 'Khách hàng');
+    final initialCompanyName =
+        (rawCustomerName.isNotEmpty && rawCustomerName != contactName)
+            ? rawCustomerName
+            : '';
+    final companyNameController = TextEditingController(text: initialCompanyName);
     final customerCode = _accountProfile?['customerCode']?.toString() ?? '';
     final companyTaxCode = _accountProfile?['companyTaxCode']?.toString() ?? '';
     final companyAddress = _accountProfile?['companyAddress']?.toString() ?? '';
@@ -2124,14 +2272,35 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Contact info section (only email is editable; name & phone are managed by Admin)
+                      // Editable profile fields (Tên doanh nghiệp & Email)
                       const Text(
-                        'THÔNG TIN LIÊN HỆ TRỰC TIẾP',
+                        'THÔNG TIN CÓ THỂ CẬP NHẬT',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF64748B), letterSpacing: 0.5),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 10),
+
+                      // Field: Tên doanh nghiệp
+                      TextField(
+                        key: const ValueKey('profile_company_name_input'),
+                        controller: companyNameController,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText: 'Tên doanh nghiệp',
+                          hintText: 'Nhập tên công ty / doanh nghiệp (nếu có)',
+                          hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                          labelStyle: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
+                          prefixIcon: const Icon(LucideIcons.building2, size: 18, color: Color(0xFF64748B)),
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
 
                       // Field: Email
                       TextField(
@@ -2285,7 +2454,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                               _buildProfileInfoRow('Địa chỉ:', companyAddress),
                             const SizedBox(height: 6),
                             Text(
-                              '* Thông tin khách hàng, số điện thoại và doanh nghiệp do Quản trị viên quản lý. Để thay đổi vui lòng liên hệ số điện thoại $_hotlineNumber.',
+                              '* Bạn có thể cập nhật Tên doanh nghiệp và Email trực tiếp tại đây. Để thay đổi họ tên hoặc số điện thoại liên hệ, vui lòng gọi $_hotlineNumber.',
                               style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8), fontStyle: FontStyle.italic),
                             ),
                           ],
@@ -2372,6 +2541,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                               ? null
                               : () async {
                                   final email = emailController.text.trim();
+                                  final companyNameInput = companyNameController.text.trim();
+
+                                  if (companyNameInput.length > 100) {
+                                    setDialogState(() => dialogError = 'Tên doanh nghiệp tối đa 100 ký tự.');
+                                    return;
+                                  }
 
                                   if (email.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
                                     setDialogState(() => dialogError = 'Email không hợp lệ.');
@@ -2401,6 +2576,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                                         'contactName': safeContactName,
                                         'phone': safePhone,
                                         'email': email,
+                                        'companyName': companyNameInput,
                                       },
                                     );
 
@@ -2488,6 +2664,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _showChangePasswordDialog(BuildContext context) async {
+    if (!_requireLogin('đổi mật khẩu')) return;
     final currentPwdController = TextEditingController();
     final newPwdController = TextEditingController();
     final confirmPwdController = TextEditingController();
@@ -2715,6 +2892,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openOrderDetail(String orderId) async {
+    if (!_requireLogin('xem chi tiết đơn hàng')) return;
     final matchedQuotation = _findQuotationForOrder(orderId);
     final matchedOrder = _orders.firstWhere(
       (o) => o['id']?.toString() == orderId,
@@ -2784,6 +2962,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _refreshPortalNotifications() async {
+    if (widget.isGuest) return;
     if (mounted) {
       setState(() => _loadingNotifications = true);
     }
@@ -2920,6 +3099,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openFeedbackPage() async {
+    if (!_requireLogin('gửi phản hồi dịch vụ')) return;
     _isFeedbackPageOpen = true;
     try {
       await Navigator.of(context).push<void>(
@@ -2955,6 +3135,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openWarrantyPage() async {
+    if (!_requireLogin('tra cứu sổ bảo hành điện tử')) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (pageCtx) {
@@ -3146,6 +3327,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   void _showAvatarSourcePicker() {
+    if (!_requireLogin('cập nhật ảnh đại diện')) return;
     if (_isUploadingProfileAvatar) return;
     showModalBottomSheet<void>(
       context: context,
@@ -3380,8 +3562,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthProvider>();
     final user = auth.currentUser;
-    final companyName =
-        _accountProfile?['customerName']?.toString() ?? user?.name ?? 'Khách hàng';
+    final companyName = widget.isGuest
+        ? 'Quý khách'
+        : (_accountProfile?['customerName']?.toString() ??
+            user?.name ??
+            'Khách hàng');
     final contactName = _accountProfile?['contactName']?.toString() ?? '';
     final avatarUrl = _accountProfile?['avatarUrl']?.toString() ?? user?.avatar;
     final resolvedAvatarUrl = (avatarUrl != null && avatarUrl.isNotEmpty)
@@ -5098,9 +5283,25 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     String? resolvedAvatarUrl,
   }) {
     if (_currentNavIndex == 1) {
+      if (widget.isGuest) {
+        return _buildGuestFeatureGateBody(
+          icon: LucideIcons.clipboardList,
+          title: 'Theo dõi đơn hàng sửa chữa',
+          subtitle:
+              'Đăng nhập hoặc đăng ký tài khoản doanh nghiệp để xem tiến độ sửa chữa 5 bước, duyệt báo giá và lịch sử thiết bị.',
+        );
+      }
       return _buildOrdersListBody();
     }
     if (_currentNavIndex == 2) {
+      if (widget.isGuest) {
+        return _buildGuestFeatureGateBody(
+          icon: LucideIcons.bell,
+          title: 'Thông báo tiến độ & báo giá',
+          subtitle:
+              'Đăng nhập để nhận thông báo tức thì khi thiết bị được đo kiểm, có báo giá mới hoặc hoàn thành bàn giao.',
+        );
+      }
       return CustomerNotificationsView(
         notifications: _portalNotifications,
         unreadCount: _portalUnreadCount,
@@ -5142,6 +5343,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       }).length;
 
       return CustomerProfileView(
+        isGuest: widget.isGuest,
+        onLogin: () => _openAuthPage(isRegister: false),
+        onRegister: () => _openAuthPage(isRegister: true),
         companyName: companyName,
         contactName: contactName,
         formattedPhone: formattedPhone,
@@ -5158,6 +5362,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         isUploadingAvatar: _isUploadingProfileAvatar,
         settingsSectionKey: _profileSettingsSectionKey,
         onRefresh: () async {
+          if (widget.isGuest) {
+            await _fetchBanners();
+            return;
+          }
           await Future.wait([
             _fetchAccountProfile(),
             _fetchSupportConfig(),
@@ -5184,6 +5392,105 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     return _buildHomeBody(companyName: companyName);
   }
 
+  Widget _buildGuestFeatureGateBody({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: AppColors.brandBlue.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 28, color: AppColors.brandBlue),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: isDark
+                      ? AppColors.textPrimaryDark
+                      : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : const Color(0xFF64748B),
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _openAuthPage(isRegister: true),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Đăng ký',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => _openAuthPage(isRegister: false),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.brandNavy,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Đăng nhập',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // 1. Home Body (Left-aligned Greeting -> 4 Minimalist Icon Actions -> Banner Carousel)
   Widget _buildHomeBody({
     required String companyName,
@@ -5206,6 +5513,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     return RefreshIndicator(
       onRefresh: () async {
+        if (widget.isGuest) {
+          await Future.wait([
+            _fetchBanners(),
+            _fetchSupportConfig(),
+          ]);
+          return;
+        }
         await Future.wait([
           _fetchOrders(),
           _fetchQuotations(),
@@ -5292,19 +5606,21 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. Overview KPI Mini-Card (3 live status counters)
-                _buildHomeOverviewKpiCard(
-                  isDark: isDark,
-                  pendingConfirmCount: pendingConfirmCount,
-                ),
-                const SizedBox(height: 16),
+                if (!widget.isGuest) ...[
+                  // 1. Overview KPI Mini-Card (3 live status counters)
+                  _buildHomeOverviewKpiCard(
+                    isDark: isDark,
+                    pendingConfirmCount: pendingConfirmCount,
+                  ),
+                  const SizedBox(height: 16),
 
-                // 2. Action Required (shown when pending quotations or unconfirmed orders exist)
-                _buildHomeActionRequiredSection(isDark: isDark),
+                  // 2. Action Required (shown when pending quotations or unconfirmed orders exist)
+                  _buildHomeActionRequiredSection(isDark: isDark),
 
-                // 3. Active Order Spotlight (1 latest order progress card)
-                _buildHomeActiveOrderSpotlight(isDark: isDark),
-                const SizedBox(height: 16),
+                  // 3. Active Order Spotlight (1 latest order progress card)
+                  _buildHomeActiveOrderSpotlight(isDark: isDark),
+                  const SizedBox(height: 16),
+                ],
 
                 // 4. Workshop Address & Quick Directions Card
                 _buildHomeWorkshopQuickCard(isDark: isDark),
@@ -6493,6 +6809,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           hotlineLabel: _hotlineLabel,
           onCallHotline: () => _makePhoneCall(_hotlineNumber),
           onOpenChat: _openSupportChatPage,
+          onRequireLogin: widget.isGuest ? _requireLogin : null,
         ),
       ),
     );

@@ -397,13 +397,6 @@ List<_DashboardStat> _buildDashboardStats(BuildContext context) {
       color: AppColors.error,
       background: AppColors.errorLight,
     ),
-    _DashboardStat(
-      label: 'Tài khoản chờ duyệt',
-      value: '${backend.pendingUsers.length}',
-      icon: LucideIcons.userRoundPlus,
-      color: AppColors.purple,
-      background: AppColors.purpleLight,
-    ),
   ];
 }
 

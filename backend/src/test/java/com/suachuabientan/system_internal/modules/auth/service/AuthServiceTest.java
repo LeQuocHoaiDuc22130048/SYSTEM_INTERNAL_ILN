@@ -398,4 +398,62 @@ class AuthServiceTest {
         verify(rbacService, never()).updateRole(any(), any());
         verify(userRepository, never()).save(any());
     }
+
+    @Test
+    void customerSelfRegisterActivatesImmediatelyAndCreatesCustomerProfile() {
+        var customerRepo = org.mockito.Mockito.mock(
+                com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository.class);
+        var customerAccountRepo = org.mockito.Mockito.mock(
+                com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository.class);
+        authService.setCustomerRepository(customerRepo);
+        authService.setCustomerAccountRepository(customerAccountRepo);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.RegisterRequest(
+                "khach_nguyenvana",
+                "Secret123",
+                "0912345678",
+                "123 Quốc Lộ 1A, TP.HCM",
+                "Nguyễn Văn A",
+                null,
+                null
+        );
+        when(userRepository.existsByUsernameAndIsDeletedFalse("khach_nguyenvana")).thenReturn(false);
+        when(passwordEncoder.encode("Secret123")).thenReturn("hashed-secret");
+        UUID createdUserId = UUID.randomUUID();
+        when(userRepository.saveAndFlush(any(UserEntity.class))).thenAnswer(inv -> {
+            UserEntity u = inv.getArgument(0);
+            u.setId(createdUserId);
+            return u;
+        });
+        UUID createdCustomerId = UUID.randomUUID();
+        var customerCaptor = org.mockito.ArgumentCaptor.forClass(
+                com.suachuabientan.system_internal.modules.customer.entity.Customer.class);
+        when(customerRepo.save(any())).thenAnswer(inv -> {
+            com.suachuabientan.system_internal.modules.customer.entity.Customer c = inv.getArgument(0);
+            c.setId(createdCustomerId);
+            return c;
+        });
+        when(userMapper.toResponse(any(UserEntity.class))).thenAnswer(inv -> {
+            UserEntity u = inv.getArgument(0);
+            return new com.suachuabientan.system_internal.modules.auth.dto.response.UserResponse(
+                    u.getId(), u.getUsername(), u.getFullName(), u.getEmployeeCode(),
+                    u.getDepartment(), u.getPhone(), u.getRole().name(), u.getStatus().name(),
+                    u.getAvatarUrl(), u.getFaceEnrolled(), u.getApprovedAt(), u.getCreatedAt()
+            );
+        });
+
+        var response = authService.register(req);
+
+        assertEquals(UserRole.CUSTOMER.name(), response.role());
+        assertEquals(UserStatus.ACTIVE.name(), response.status());
+        assertEquals("Nguyễn Văn A", response.fullName());
+        verify(rbacService).ensurePrimaryRoleAssigned(createdUserId, UserRole.CUSTOMER);
+        verify(customerRepo).save(customerCaptor.capture());
+        assertEquals("Nguyễn Văn A", customerCaptor.getValue().getCustomerName());
+        assertEquals(
+                com.suachuabientan.system_internal.modules.customer.enums.CustomerType.INDIVIDUAL,
+                customerCaptor.getValue().getType()
+        );
+        verify(customerAccountRepo).save(any());
+    }
 }

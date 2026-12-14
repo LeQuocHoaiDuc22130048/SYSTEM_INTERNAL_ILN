@@ -13,7 +13,17 @@ import '../utils/network_provider.dart';
 import 'privacy_policy_page.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({
+    super.key,
+    this.initialAuthMode,
+    this.allowBackToExplore = false,
+  });
+
+  /// 'login' hoặc 'register' khi mở từ trang Cá nhân / màn hình Khám phá
+  final String? initialAuthMode;
+
+  /// Cho phép đóng modal để quay lại chế độ Khám phá
+  final bool allowBackToExplore;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -24,6 +34,7 @@ class _LoginPageState extends State<LoginPage> {
   final _passwordController = TextEditingController();
   final _fullNameController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _addressController = TextEditingController();
   bool _showPassword = false;
   bool _isLogin = true;
   String _error = '';
@@ -31,24 +42,30 @@ class _LoginPageState extends State<LoginPage> {
   bool _checkingAutoLogin = true;
   bool _showAuthModal = false;
 
-  void _openAuthModal({required bool isLogin}) {
-    setState(() {
-      _isLogin = isLogin;
-      _showAuthModal = true;
-      _error = '';
-    });
-  }
-
   void _closeAuthModal() {
+    if (widget.allowBackToExplore && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() {
       _showAuthModal = false;
       _error = '';
     });
   }
 
+  void _enterExploreMode() {
+    Navigator.of(context).pushReplacementNamed(AppRoutes.explore);
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.initialAuthMode != null) {
+      _checkingAutoLogin = false;
+      _showAuthModal = true;
+      _isLogin = widget.initialAuthMode != 'register';
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAutoLogin();
     });
@@ -67,7 +84,10 @@ class _LoginPageState extends State<LoginPage> {
       }
       final targetRoute =
           auth.isAttendanceAccount ? AppRoutes.dashboard : AppRoutes.home;
-      Navigator.of(context).pushReplacementNamed(targetRoute);
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        targetRoute,
+        (route) => false,
+      );
     } else {
       setState(() {
         _checkingAutoLogin = false;
@@ -81,6 +101,7 @@ class _LoginPageState extends State<LoginPage> {
     _passwordController.dispose();
     _fullNameController.dispose();
     _phoneController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
@@ -90,19 +111,33 @@ class _LoginPageState extends State<LoginPage> {
       _error = '';
     });
 
-    if (_usernameController.text.isEmpty ||
-        _passwordController.text.isEmpty ||
-        _fullNameController.text.isEmpty ||
-        _phoneController.text.isEmpty) {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    final fullName = _fullNameController.text.trim();
+    final phone = _phoneController.text.trim();
+    final address = _addressController.text.trim();
+
+    if (username.isEmpty ||
+        password.isEmpty ||
+        fullName.isEmpty ||
+        phone.isEmpty ||
+        address.isEmpty) {
       setState(() {
-        _error = 'Vui lòng điền đầy đủ thông tin.';
+        _error = 'Vui lòng điền đầy đủ Họ và tên, Tên đăng nhập, Số điện thoại, Địa chỉ và Mật khẩu.';
+      });
+      return;
+    }
+
+    if (!RegExp(r'^[0-9]{10,11}$').hasMatch(phone)) {
+      setState(() {
+        _error = 'Số điện thoại phải gồm 10–11 chữ số.';
       });
       return;
     }
 
     final strongPassword = RegExp(
       r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$',
-    ).hasMatch(_passwordController.text);
+    ).hasMatch(password);
     if (!strongPassword) {
       setState(() {
         _error =
@@ -128,26 +163,32 @@ class _LoginPageState extends State<LoginPage> {
 
     try {
       await auth.register(
-        username: _usernameController.text.trim(),
-        password: _passwordController.text,
-        fullName: _fullNameController.text.trim(),
-        phone: _phoneController.text.trim(),
-        department: 'Nhân viên',
+        username: username,
+        password: password,
+        fullName: fullName,
+        phone: phone,
+        address: address,
       );
+
+      // Tự động đăng nhập ngay sau khi đăng ký (tài khoản khách hàng kích hoạt ngay)
+      await auth.login(username: username, password: password);
 
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _isLogin = true;
         _error = '';
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Đăng ký thành công! Vui lòng chờ duyệt trước khi đăng nhập.',
+            'Đăng ký tài khoản thành công! Chào mừng Quý khách đến với Inverter LikeNew.',
           ),
         ),
+      );
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.home,
+        (route) => false,
       );
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -210,7 +251,10 @@ class _LoginPageState extends State<LoginPage> {
       }
       final targetRoute =
           auth.isAttendanceAccount ? AppRoutes.dashboard : AppRoutes.home;
-      Navigator.of(context).pushReplacementNamed(targetRoute);
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        targetRoute,
+        (route) => false,
+      );
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -778,8 +822,8 @@ class _LoginPageState extends State<LoginPage> {
     required double brandingScale,
     required bool isShort,
   }) {
-    final modalHeightRatio = isShort ? 0.74 : 0.70;
-    const welcomeActionsHeight = 175.0;
+    final modalHeightRatio = isShort ? 0.80 : 0.78;
+    const welcomeActionsHeight = 120.0;
 
     return Stack(
       children: [
@@ -860,18 +904,18 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  // Welcome Action Section matching Stitch Start / Welcome Screen
+  // Welcome Action Section: Prominent "Khám phá" button only (Login/Register live in Profile & feature gates)
   Widget _buildWelcomeActions({required bool isMobile}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Primary Button: Login (White pill with blue text, Stitch style)
+        // Primary Button: Khám phá (Enter app in Guest/Explore mode)
         SizedBox(
           width: double.infinity,
           height: 52,
           child: ElevatedButton(
-            key: const Key('btn-welcome-login'),
-            onPressed: () => _openAuthModal(isLogin: true),
+            key: const Key('btn-welcome-explore'),
+            onPressed: _enterExploreMode,
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.white,
               foregroundColor: const Color(0xFF2563EB),
@@ -886,52 +930,18 @@ class _LoginPageState extends State<LoginPage> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  Icon(LucideIcons.compass, size: 19),
+                  SizedBox(width: 8),
                   Text(
-                    'Đăng nhập',
+                    'Khám phá',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.2,
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Secondary Button: Sign Up (Outlined translucent pill, Stitch style)
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: OutlinedButton(
-            key: const Key('btn-welcome-register'),
-            onPressed: () => _openAuthModal(isLogin: false),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.12),
-              foregroundColor: Colors.white,
-              side: BorderSide(
-                color: Colors.white.withValues(alpha: 0.85),
-                width: 1.8,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            child: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Đăng ký',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
+                  SizedBox(width: 6),
+                  Icon(LucideIcons.arrowRight, size: 18),
                 ],
               ),
             ),
@@ -1034,7 +1044,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Hệ thống quản lý dịch vụ & kho linh kiện System Inverter LikeNew. Vui lòng đăng nhập hoặc đăng ký tài khoản để tiếp tục.',
+            'Hệ thống quản lý dịch vụ sửa chữa & bảo hành System Inverter LikeNew. Bấm Khám phá để trải nghiệm ngay.',
             style: TextStyle(
               fontSize: 14,
               color: Color(0xFF64748B),
@@ -1042,12 +1052,13 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ),
           const SizedBox(height: 32),
-          // Primary Login Button
+          // Primary Explore Button
           SizedBox(
             width: double.infinity,
             height: 52,
             child: ElevatedButton(
-              onPressed: () => _openAuthModal(isLogin: true),
+              key: const Key('btn-desktop-explore'),
+              onPressed: _enterExploreMode,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF2563EB),
                 foregroundColor: Colors.white,
@@ -1060,8 +1071,10 @@ class _LoginPageState extends State<LoginPage> {
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  Icon(LucideIcons.compass, size: 18),
+                  SizedBox(width: 8),
                   Text(
-                    'Đăng nhập ngay',
+                    'Khám phá',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -1070,37 +1083,6 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   SizedBox(width: 8),
                   Icon(LucideIcons.arrowRight, size: 18),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          // Secondary Sign up Button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton(
-              onPressed: () => _openAuthModal(isLogin: false),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFFF8FAFC),
-                foregroundColor: const Color(0xFF1E293B),
-                side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Đăng ký tài khoản mới',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  Icon(LucideIcons.userPlus, size: 18),
                 ],
               ),
             ),
@@ -1211,7 +1193,7 @@ class _LoginPageState extends State<LoginPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _isLogin ? 'Đăng nhập' : 'Đăng ký tài khoản',
+                    _isLogin ? 'Đăng nhập' : 'Đăng ký khách hàng',
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
@@ -1223,7 +1205,7 @@ class _LoginPageState extends State<LoginPage> {
                   Text(
                     _isLogin
                         ? 'Nhập thông tin tài khoản để tiếp tục'
-                        : 'Điền thông tin để đăng ký tài khoản mới',
+                        : 'Tạo tài khoản doanh nghiệp để theo dõi sửa chữa & bảo hành',
                     style: const TextStyle(
                       fontSize: 13,
                       color: Color(0xFF64748B),
@@ -1264,58 +1246,35 @@ class _LoginPageState extends State<LoginPage> {
               if (!_isLogin) ...[
                 _buildInputField(
                   label: 'Họ và tên',
-                  hint: 'Nhập họ và tên...',
+                  hint: 'Nhập họ và tên của bạn...',
                   controller: _fullNameController,
-                  icon: LucideIcons.user,
-                ).animate(
-                  effects: AppMotion.isReduced(context)
-                      ? const []
-                      : [
-                          FadeEffect(
-                            duration: AppMotion.fast,
-                            curve: AppMotion.easeEnter,
-                          ),
-                          SlideEffect(
-                            begin: const Offset(0, -0.04),
-                            end: Offset.zero,
-                            duration: AppMotion.fast,
-                            curve: AppMotion.easeEnter,
-                          ),
-                        ],
+                  icon: LucideIcons.userCheck,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 _buildInputField(
                   label: 'Số điện thoại',
-                  hint: 'Nhập số điện thoại...',
+                  hint: 'Nhập số điện thoại (10–11 số)...',
                   controller: _phoneController,
                   icon: LucideIcons.phone,
                   keyboardType: TextInputType.phone,
-                ).animate(
-                  effects: AppMotion.isReduced(context)
-                      ? const []
-                      : [
-                          FadeEffect(
-                            duration: AppMotion.fast,
-                            curve: AppMotion.easeEnter,
-                          ),
-                          SlideEffect(
-                            begin: const Offset(0, -0.04),
-                            end: Offset.zero,
-                            duration: AppMotion.fast,
-                            curve: AppMotion.easeEnter,
-                          ),
-                        ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
+                _buildInputField(
+                  label: 'Địa chỉ',
+                  hint: 'Nhập địa chỉ liên hệ...',
+                  controller: _addressController,
+                  icon: LucideIcons.mapPin,
+                ),
+                const SizedBox(height: 14),
               ],
 
               _buildInputField(
                 label: 'Tên đăng nhập',
-                hint: 'Nhập username...',
+                hint: 'Nhập tên đăng nhập...',
                 controller: _usernameController,
                 icon: LucideIcons.user,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
               _buildInputField(
                 label: 'Mật khẩu',

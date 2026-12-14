@@ -95,7 +95,12 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [previewUpdate, setPreviewUpdate] = useState<AppUpdate | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadStatusText, setUploadStatusText] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
+  const activeUploadIdRef = useRef<string | null>(null);
+  const uploadCancelledRef = useRef<boolean>(false);
 
   // Fetch all updates
   const fetchUpdates = useCallback(async (isRefresh = false) => {
@@ -181,6 +186,10 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
         return 'https://apps.apple.com/us/app/inverter-like-new-system/id6809314317';
       }
     } else {
+      if (type === 'url') {
+        // Không tự điền link nội bộ giả khi chưa tải file APK lên server
+        return '';
+      }
       return clean ? `/api/v1/app-updates/download/system_internal_v${clean}.apk` : '';
     }
   };
@@ -263,6 +272,102 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
     }
   };
 
+  const CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB mỗi phân đoạn (an toàn qua Cloudflare & Nginx)
+
+  const extractResponseError = async (response: Response, fallback: string): Promise<string> => {
+    try {
+      const contentType = response.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
+        const errResult = await response.json();
+        if (errResult?.message) return errResult.message;
+      }
+    } catch {
+      // ignore JSON parse errors
+    }
+    if (response.status === 413) {
+      return 'Dung lượng phân đoạn vượt quá giới hạn máy chủ.';
+    }
+    if (response.status === 403) {
+      return 'Bạn không có quyền tạo bản cập nhật (yêu cầu quyền Admin).';
+    }
+    if (response.status === 401) {
+      return 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.';
+    }
+    return `${fallback} (HTTP ${response.status}).`;
+  };
+
+  const uploadSingleChunk = (
+    formData: FormData,
+    onChunkProgress: (loadedBytes: number) => void
+  ): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      activeXhrRef.current = xhr;
+      xhr.open('POST', '/api/v1/app-updates/upload-chunk', true);
+
+      const authHeaders = getAuthHeaders();
+      Object.entries(authHeaders).forEach(([key, value]) => {
+        if (value) xhr.setRequestHeader(key, value);
+      });
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          onChunkProgress(ev.loaded);
+        }
+      };
+
+      xhr.onload = () => {
+        activeXhrRef.current = null;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+          return;
+        }
+        let msg = `Tải lên phân đoạn thất bại (HTTP ${xhr.status})`;
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed?.message) msg = parsed.message;
+        } catch {
+          // ignore
+        }
+        reject(new Error(msg));
+      };
+
+      xhr.onerror = () => {
+        activeXhrRef.current = null;
+        reject(new Error('Lỗi kết nối mạng khi tải phân đoạn lên máy chủ.'));
+      };
+
+      xhr.onabort = () => {
+        activeXhrRef.current = null;
+        reject(new Error('UPLOAD_CANCELLED'));
+      };
+
+      xhr.timeout = 120000;
+      xhr.ontimeout = () => {
+        activeXhrRef.current = null;
+        reject(new Error('Hết thời gian chờ khi tải phân đoạn lên máy chủ.'));
+      };
+
+      xhr.send(formData);
+    });
+  };
+
+  const handleCancelUpload = () => {
+    uploadCancelledRef.current = true;
+    if (activeXhrRef.current) {
+      activeXhrRef.current.abort();
+      activeXhrRef.current = null;
+    }
+    const pendingUploadId = activeUploadIdRef.current;
+    if (pendingUploadId) {
+      activeUploadIdRef.current = null;
+      fetch(`/api/v1/app-updates/upload-chunk/${encodeURIComponent(pendingUploadId)}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      }).catch(() => {});
+    }
+  };
+
   // Submit new update
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -296,70 +401,174 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
       }
     }
 
-    const formData = new FormData();
-    if (selectedFile) {
-      formData.append('file', selectedFile);
-    }
-    formData.append('platform', platform);
-    formData.append('channel', channel);
-    formData.append('version', version.trim());
-    if (minSupportedVersion.trim()) {
-      formData.append('minSupportedVersion', minSupportedVersion.trim());
-    }
-    formData.append('changelog', changelog.trim());
-    formData.append('downloadUrl', downloadUrl.trim());
-    formData.append('mandatory', String(mandatory));
-    formData.append('status', status);
-
     setSubmitting(true);
-    try {
-      const response = await fetch('/api/v1/app-updates', {
-        method: 'POST',
-        headers: {
-          ...getAuthHeaders(),
-        },
-        body: formData,
-      });
+    setUploadProgress(0);
+    setUploadStatusText('');
+    uploadCancelledRef.current = false;
 
-      if (response.ok) {
-        const platformLabel = platform === 'IOS' ? 'iOS' : 'Android';
-        const channelLabel = channel === 'PRODUCTION' ? 'Chính thức' : channel === 'BETA' ? 'Beta' : 'Nội bộ';
+    const platformLabel = platform === 'IOS' ? 'iOS' : 'Android';
+    const channelLabel = channel === 'PRODUCTION' ? 'Chính thức' : channel === 'BETA' ? 'Beta' : 'Nội bộ';
+
+    try {
+      if (uploadType === 'file' && selectedFile) {
+        // Tải lên theo phân đoạn 4 MB để không bị chặn dung lượng (Cloudflare/Nginx) và luôn có thanh tiến trình
+        const totalSize = selectedFile.size;
+        const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE_BYTES));
+        const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        activeUploadIdRef.current = uploadId;
+        const totalMb = (totalSize / (1024 * 1024)).toFixed(1);
+
+        for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+          if (uploadCancelledRef.current) {
+            throw new Error('UPLOAD_CANCELLED');
+          }
+
+          const start = chunkIndex * CHUNK_SIZE_BYTES;
+          const end = Math.min(start + CHUNK_SIZE_BYTES, totalSize);
+          const chunkBlob = selectedFile.slice(start, end);
+
+          let attempt = 0;
+          let uploaded = false;
+          let lastError: Error | null = null;
+
+          while (attempt < 3 && !uploaded) {
+            attempt += 1;
+            if (uploadCancelledRef.current) {
+              throw new Error('UPLOAD_CANCELLED');
+            }
+
+            const chunkForm = new FormData();
+            chunkForm.append('uploadId', uploadId);
+            chunkForm.append('chunkIndex', String(chunkIndex));
+            chunkForm.append('totalChunks', String(totalChunks));
+            chunkForm.append('chunk', chunkBlob, `${selectedFile.name}.part${chunkIndex}`);
+
+            try {
+              await uploadSingleChunk(chunkForm, (loadedInChunk) => {
+                const uploadedBytes = Math.min(start + loadedInChunk, totalSize);
+                const pct = Math.min(95, Math.round((uploadedBytes / totalSize) * 95));
+                const uploadedMb = (uploadedBytes / (1024 * 1024)).toFixed(1);
+                setUploadProgress(pct);
+                setUploadStatusText(
+                  `Đang tải phân đoạn ${chunkIndex + 1}/${totalChunks} (${uploadedMb} / ${totalMb} MB) — ${pct}%`
+                );
+              });
+              uploaded = true;
+            } catch (err) {
+              if (err instanceof Error && err.message === 'UPLOAD_CANCELLED') {
+                throw err;
+              }
+              lastError = err instanceof Error ? err : new Error('Lỗi tải phân đoạn');
+              if (attempt < 3) {
+                setUploadStatusText(
+                  `Mạng chậm, thử lại phân đoạn ${chunkIndex + 1}/${totalChunks} (lần ${attempt + 1}/3)...`
+                );
+                await new Promise((r) => setTimeout(r, 1200 * attempt));
+              }
+            }
+          }
+
+          if (!uploaded) {
+            throw lastError || new Error(`Không thể tải lên phân đoạn ${chunkIndex + 1}/${totalChunks}`);
+          }
+        }
+
+        if (uploadCancelledRef.current) {
+          throw new Error('UPLOAD_CANCELLED');
+        }
+
+        setUploadProgress(97);
+        setUploadStatusText('Đang ghép tệp & xác thực SHA-256 trên máy chủ...');
+
+        const completeParams = new URLSearchParams();
+        completeParams.append('uploadId', uploadId);
+        completeParams.append('totalChunks', String(totalChunks));
+        completeParams.append('fileName', selectedFile.name);
+        completeParams.append('platform', platform);
+        completeParams.append('channel', channel);
+        completeParams.append('version', version.trim());
+        if (minSupportedVersion.trim()) {
+          completeParams.append('minSupportedVersion', minSupportedVersion.trim());
+        }
+        completeParams.append('changelog', changelog.trim());
+        completeParams.append('mandatory', String(mandatory));
+        completeParams.append('status', status);
+
+        const completeResponse = await fetch('/api/v1/app-updates/complete-chunked', {
+          method: 'POST',
+          headers: {
+            ...getAuthHeaders(),
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
+          body: completeParams.toString(),
+        });
+
+        activeUploadIdRef.current = null;
+
+        if (!completeResponse.ok) {
+          const msg = await extractResponseError(completeResponse, 'Lỗi khi ghép tệp bản cập nhật');
+          showToast(msg);
+          return;
+        }
+
+        setUploadProgress(100);
+        setUploadStatusText('Hoàn tất!');
         showToast(
           status === 'RELEASED'
-            ? `Đã tạo và phát hành bản cập nhật ${platformLabel} [${channelLabel}] v${version.trim()} thành công!`
-            : `Đã lưu bản nháp cập nhật ${platformLabel} [${channelLabel}] v${version.trim()} thành công!`
+            ? `Đã tải lên & phát hành bản cập nhật ${platformLabel} [${channelLabel}] v${version.trim()} thành công!`
+            : `Đã tải lên & lưu bản nháp ${platformLabel} [${channelLabel}] v${version.trim()} thành công!`
         );
         setShowModal(false);
         resetForm();
         fetchUpdates();
       } else {
-        let errorMessage = 'Lỗi khi tạo bản cập nhật.';
-        try {
-          const contentType = response.headers.get('content-type');
-          if (contentType && contentType.includes('application/json')) {
-            const errResult = await response.json();
-            errorMessage = errResult?.message || errorMessage;
-          } else {
-            if (response.status === 413) {
-              errorMessage = 'Dung lượng file tải lên vượt quá giới hạn cho phép (tối đa 500MB).';
-            } else if (response.status === 403) {
-              errorMessage = 'Bạn không có quyền tạo bản cập nhật (yêu cầu quyền Admin).';
-            } else if (response.status === 401) {
-              errorMessage = 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.';
-            } else {
-              errorMessage = `Lỗi từ máy chủ (HTTP ${response.status}).`;
-            }
-          }
-        } catch (e) {
-          console.warn('Lỗi khi đọc phản hồi từ máy chủ:', e);
+        const formData = new FormData();
+        formData.append('platform', platform);
+        formData.append('channel', channel);
+        formData.append('version', version.trim());
+        if (minSupportedVersion.trim()) {
+          formData.append('minSupportedVersion', minSupportedVersion.trim());
         }
-        showToast(errorMessage);
+        formData.append('changelog', changelog.trim());
+        formData.append('downloadUrl', downloadUrl.trim());
+        formData.append('mandatory', String(mandatory));
+        formData.append('status', status);
+
+        const response = await fetch('/api/v1/app-updates', {
+          method: 'POST',
+          headers: {
+            ...getAuthHeaders(),
+          },
+          body: formData,
+        });
+
+        if (response.ok) {
+          showToast(
+            status === 'RELEASED'
+              ? `Đã tạo và phát hành bản cập nhật ${platformLabel} [${channelLabel}] v${version.trim()} thành công!`
+              : `Đã lưu bản nháp cập nhật ${platformLabel} [${channelLabel}] v${version.trim()} thành công!`
+          );
+          setShowModal(false);
+          resetForm();
+          fetchUpdates();
+        } else {
+          const msg = await extractResponseError(response, 'Lỗi khi tạo bản cập nhật');
+          showToast(msg);
+        }
       }
     } catch (error) {
-      console.error('Error creating update:', error);
-      showToast('Lỗi kết nối khi gửi yêu cầu.');
+      if (error instanceof Error && error.message === 'UPLOAD_CANCELLED') {
+        showToast('Đã hủy tải lên tệp cập nhật.');
+      } else {
+        console.error('Error creating update:', error);
+        showToast(error instanceof Error ? error.message : 'Lỗi kết nối khi gửi yêu cầu.');
+      }
     } finally {
+      activeXhrRef.current = null;
+      activeUploadIdRef.current = null;
       setSubmitting(false);
+      setUploadProgress(0);
+      setUploadStatusText('');
     }
   };
 
@@ -1464,7 +1673,7 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
                                 <span>hoặc bấm để chọn tệp từ máy tính của bạn</span>
                               </div>
                               <div className="dropzone-meta-pill">
-                                <span>Tự động tính mã băm SHA-256 toàn vẹn & dung lượng tệp</span>
+                                <span>Tự động chia nhỏ phân đoạn 4MB (hỗ trợ tệp &gt; 50MB/100MB qua Cloudflare) &amp; tính mã SHA-256</span>
                               </div>
                             </div>
                           )}
@@ -1477,12 +1686,17 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
                           <input
                             id="input-url"
                             type="text"
-                            placeholder={platform === 'IOS' ? 'https://apps.apple.com/us/app/inverter-like-new-system/id6809314317' : 'Nhập đường dẫn URL tải file APK'}
+                            placeholder={platform === 'IOS' ? 'https://apps.apple.com/us/app/inverter-like-new-system/id6809314317' : 'https://... (chỉ dùng cho link tải ngoài máy chủ)'}
                             value={downloadUrl}
                             onChange={(e) => setDownloadUrl(e.target.value)}
                             disabled={submitting}
                             required={uploadType === 'url'}
                           />
+                          {platform === 'ANDROID' && (
+                            <span className="input-helper-text">
+                              Nếu muốn lưu file APK trên máy chủ này, hãy chuyển sang mục <strong>Tải lên tệp APK (.apk)</strong> để tránh lỗi 404.
+                            </span>
+                          )}
                         </div>
                       )}
 
@@ -1563,50 +1777,79 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
                 </div>
 
                 {/* Drawer Footer (Sticky Action Bar cố định ở đáy) */}
-                <div className="update-drawer-footer">
-                  <div className="drawer-footer-status">
-                    {status === 'RELEASED' ? (
-                      <span className="footer-status-tag tag-release">
-                        <Rocket size={13} /> Sẵn sàng phát hành ngay
-                      </span>
-                    ) : (
-                      <span className="footer-status-tag tag-draft">
-                        <FileText size={13} /> Sẽ lưu thành bản nháp
-                      </span>
-                    )}
-                  </div>
+                <div className="update-drawer-footer-wrap">
+                  {submitting && uploadType === 'file' && (
+                    <div className="upload-progress-panel">
+                      <div className="upload-progress-header">
+                        <span className="upload-progress-text">
+                          {uploadStatusText || 'Đang chuẩn bị tải lên tệp cài đặt...'}
+                        </span>
+                        <strong className="upload-progress-pct">{uploadProgress}%</strong>
+                      </div>
+                      <div className="upload-progress-track">
+                        <div
+                          className="upload-progress-fill"
+                          style={{ width: `${Math.max(2, uploadProgress)}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
 
-                  <div className="drawer-footer-actions">
-                    <button
-                      type="button"
-                      className="btn-drawer-cancel"
-                      onClick={() => setShowModal(false)}
-                      disabled={submitting}
-                    >
-                      Hủy bỏ
-                    </button>
-                    <button
-                      type="submit"
-                      className="btn-drawer-submit"
-                      disabled={submitting}
-                    >
-                      {submitting ? (
-                        <>
-                          <Loader2 size={16} className="spin" />
-                          <span>Đang xử lý...</span>
-                        </>
-                      ) : status === 'RELEASED' ? (
-                        <>
-                          <Rocket size={16} />
-                          <span>Xác nhận & Phát hành</span>
-                        </>
+                  <div className="update-drawer-footer">
+                    <div className="drawer-footer-status">
+                      {status === 'RELEASED' ? (
+                        <span className="footer-status-tag tag-release">
+                          <Rocket size={13} /> Sẵn sàng phát hành ngay
+                        </span>
                       ) : (
-                        <>
-                          <CheckCircle2 size={16} />
-                          <span>Lưu Bản nháp</span>
-                        </>
+                        <span className="footer-status-tag tag-draft">
+                          <FileText size={13} /> Sẽ lưu thành bản nháp
+                        </span>
                       )}
-                    </button>
+                    </div>
+
+                    <div className="drawer-footer-actions">
+                      {submitting && uploadType === 'file' ? (
+                        <button
+                          type="button"
+                          className="btn-drawer-cancel"
+                          onClick={handleCancelUpload}
+                        >
+                          Hủy tải lên
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-drawer-cancel"
+                          onClick={() => setShowModal(false)}
+                          disabled={submitting}
+                        >
+                          Hủy bỏ
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="btn-drawer-submit"
+                        disabled={submitting}
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 size={16} className="spin" />
+                            <span>{uploadProgress > 0 ? `Đang tải (${uploadProgress}%)...` : 'Đang xử lý...'}</span>
+                          </>
+                        ) : status === 'RELEASED' ? (
+                          <>
+                            <Rocket size={16} />
+                            <span>Xác nhận & Phát hành</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={16} />
+                            <span>Lưu Bản nháp</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </form>

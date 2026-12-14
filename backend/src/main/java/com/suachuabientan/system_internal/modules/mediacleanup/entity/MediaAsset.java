@@ -57,6 +57,13 @@ public class MediaAsset {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(name = "cleanup_exempt", nullable = false)
+    @Builder.Default
+    private boolean cleanupExempt = false;
+
+    @Column(name = "scheduled_delete_by", length = 100)
+    private String scheduledDeleteBy;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 

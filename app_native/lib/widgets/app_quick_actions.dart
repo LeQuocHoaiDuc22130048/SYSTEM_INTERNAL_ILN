@@ -31,10 +31,7 @@ bool canUseQuickAction(AuthProvider auth, QuickAction action) {
     QuickAction.warehouse => auth.can(AppPermission.viewWarehouse),
     QuickAction.customers => auth.can(AppPermission.viewCustomers),
     QuickAction.messages => auth.can(AppPermission.useMessages),
-    QuickAction.employees => auth.canAny({
-      AppPermission.viewEmployees,
-      AppPermission.approveAccounts,
-    }),
+    QuickAction.employees => auth.can(AppPermission.viewEmployees),
     QuickAction.notifications => auth.can(AppPermission.viewNotifications),
     QuickAction.profile => auth.can(AppPermission.viewProfile),
   };

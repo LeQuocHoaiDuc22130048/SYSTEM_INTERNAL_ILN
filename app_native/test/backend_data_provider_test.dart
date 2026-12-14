@@ -30,16 +30,6 @@ void main() {
           status: UserStatus.active,
         ),
       ];
-      provider.pendingUsers = [
-        User(
-          id: '2',
-          name: 'Pending User',
-          email: 'pending@test.com',
-          employeeId: 'EMP02',
-          role: UserRole.employee,
-          status: UserStatus.pending,
-        ),
-      ];
       provider.boards = [
         Board(
           id: 'b1',
@@ -103,7 +93,6 @@ void main() {
 
       expect(notified, isTrue);
       expect(provider.employees, isEmpty);
-      expect(provider.pendingUsers, isEmpty);
       expect(provider.boards, isEmpty);
       expect(provider.parts, isEmpty);
       expect(provider.locations, isEmpty);

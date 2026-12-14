@@ -1,13 +1,23 @@
 package com.suachuabientan.system_internal.modules.mediacleanup.service;
 
+import io.minio.BucketExistsArgs;
+import io.minio.ListObjectsArgs;
 import io.minio.MinioClient;
 import io.minio.RemoveObjectArgs;
+import io.minio.Result;
+import io.minio.StatObjectArgs;
+import io.minio.StatObjectResponse;
 import io.minio.errors.ErrorResponseException;
+import io.minio.messages.Item;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 @Slf4j
 @Component
@@ -24,6 +34,74 @@ public class ObjectStorageCleanupClient {
         private final long durationMs;
         private final String errorCode;
         private final String errorMessage;
+    }
+
+    @Getter
+    @Builder
+    public static class StorageObjectMetadata {
+        private final String bucketName;
+        private final String objectKey;
+        private final long size;
+        private final String contentType;
+    }
+
+    public Optional<StorageObjectMetadata> statObject(String bucketName, String objectKey) {
+        try {
+            StatObjectResponse stat = minioClient.statObject(
+                    StatObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectKey)
+                            .build()
+            );
+            return Optional.of(StorageObjectMetadata.builder()
+                    .bucketName(bucketName)
+                    .objectKey(objectKey)
+                    .size(stat.size())
+                    .contentType(stat.contentType())
+                    .build());
+        } catch (ErrorResponseException ex) {
+            String code = ex.errorResponse() != null ? ex.errorResponse().code() : "";
+            if ("NoSuchKey".equalsIgnoreCase(code)
+                    || "NoSuchObject".equalsIgnoreCase(code)
+                    || "NoSuchBucket".equalsIgnoreCase(code)) {
+                return Optional.empty();
+            }
+            log.warn("S3 statObject error (bucket={}, key={}, code={}): {}", bucketName, objectKey, code, ex.getMessage());
+            return Optional.empty();
+        } catch (Exception ex) {
+            log.warn("S3 statObject failed (bucket={}, key={}): {}", bucketName, objectKey, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public List<StorageObjectMetadata> listObjects(String bucketName) {
+        List<StorageObjectMetadata> results = new ArrayList<>();
+        try {
+            boolean exists = minioClient.bucketExists(BucketExistsArgs.builder().bucket(bucketName).build());
+            if (!exists) {
+                return results;
+            }
+            Iterable<Result<Item>> objects = minioClient.listObjects(
+                    ListObjectsArgs.builder()
+                            .bucket(bucketName)
+                            .recursive(true)
+                            .build()
+            );
+            for (Result<Item> r : objects) {
+                Item item = r.get();
+                if (item != null && !item.isDir()) {
+                    results.add(StorageObjectMetadata.builder()
+                            .bucketName(bucketName)
+                            .objectKey(item.objectName())
+                            .size(item.size())
+                            .contentType(null)
+                            .build());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to list objects in bucket {}: {}", bucketName, ex.getMessage());
+        }
+        return results;
     }
 
     /**

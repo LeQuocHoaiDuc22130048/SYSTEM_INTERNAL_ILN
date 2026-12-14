@@ -2506,3 +2506,58 @@
 .btn-preview-close:hover {
   background: #cbd5e1;
 }
+
+/* Chunked Upload Progress Bar in Drawer Footer */
+.update-drawer-footer-wrap {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-border);
+  background: #ffffff;
+}
+
+.update-drawer-footer-wrap .update-drawer-footer {
+  border-top: none;
+}
+
+.upload-progress-panel {
+  padding: 12px 24px 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upload-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8rem;
+}
+
+.upload-progress-text {
+  color: var(--color-text-dark);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upload-progress-pct {
+  color: var(--color-primary);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.upload-progress-track {
+  width: 100%;
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.upload-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #3b82f6);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}

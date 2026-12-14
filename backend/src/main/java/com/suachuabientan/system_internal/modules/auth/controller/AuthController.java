@@ -3,7 +3,6 @@ package com.suachuabientan.system_internal.modules.auth.controller;
 
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.request.AdminResetPasswordRequest;
-import com.suachuabientan.system_internal.modules.auth.dto.request.ApproveUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ForgotPasswordRequest;
@@ -51,7 +50,7 @@ public class AuthController {
 
     // ── Public endpoints ──────────────────────────────────────────────────
 
-    @Operation(summary = "Đăng ký tài khoản mới — status: PENDING_APPROVAL")
+    @Operation(summary = "Đăng ký tài khoản khách hàng mới — kích hoạt ngay (ACTIVE)")
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<UserResponse>> register(
             @Valid @RequestBody RegisterRequest request) {
@@ -134,27 +133,6 @@ public class AuthController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         authService.deleteMyAccount(userDetails.getUserId(), request);
         return ResponseEntity.ok(ApiResponse.success(null, "Tài khoản của bạn đã được xóa và vô hiệu hóa thành công"));
-    }
-
-    // ── Duyệt tài khoản — chỉ MANAGER+ ──────────────────────
-
-    @Operation(summary = "Danh sách tài khoản chờ duyệt")
-    @GetMapping("/pending")
-    @PreAuthorize("hasAuthority('ACCOUNT_APPROVE') or hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<Page<UserResponse>>> getPendingUsers(
-            @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(authService.getPendingUsers(pageable)));
-    }
-
-    @Operation(summary = "Duyệt hoặc từ chối tài khoản")
-    @PutMapping("/pending/{userId}")
-    @PreAuthorize("hasAuthority('ACCOUNT_APPROVE') or hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<UserResponse>> processApproval(
-            @PathVariable UUID userId,
-            @Valid @RequestBody ApproveUserRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(ApiResponse.success(
-                authService.processUserApproval(userId, request, userDetails.getUserId())));
     }
 
     @Operation(summary = "Xoá tài khoản nhân viên — soft delete")

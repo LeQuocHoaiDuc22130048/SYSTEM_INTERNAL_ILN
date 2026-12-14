@@ -21,7 +21,6 @@ class BackendDataProvider extends ChangeNotifier {
   BackendDataProvider({required this.api});
 
   List<User> employees = [];
-  List<User> pendingUsers = [];
   List<RepairOrder> repairOrders = [];
   List<RepairWorkflowStep> repairWorkflowSteps = List<RepairWorkflowStep>.from(
     RepairWorkflowStep.defaults,
@@ -50,7 +49,6 @@ class BackendDataProvider extends ChangeNotifier {
   void clear() {
     employees = [];
     repairAssignees = [];
-    pendingUsers = [];
     repairOrders = [];
     _repairOrdersGeneration++;
     _repairOrdersPageSize = 200;
@@ -89,7 +87,6 @@ class BackendDataProvider extends ChangeNotifier {
       if (isManagerOrAbove) {
         futures.addAll([
           loadEmployees(notify: false),
-          loadPendingUsers(notify: false),
           loadAttendance(notify: false),
         ]);
       } else {
@@ -120,15 +117,6 @@ class BackendDataProvider extends ChangeNotifier {
     final data = await api.get('/api/v1/employees/repair-assignees');
     repairAssignees = _content(data).map(User.fromJson).toList();
     notifyListeners();
-  }
-
-  Future<void> loadPendingUsers({bool notify = true}) async {
-    final data = await api.get(
-      '/api/v1/auth/pending',
-      queryParameters: {'size': 200},
-    );
-    pendingUsers = _content(data).map(User.fromJson).toList();
-    if (notify) notifyListeners();
   }
 
   Future<void> loadRepairOrders({
@@ -519,22 +507,6 @@ class BackendDataProvider extends ChangeNotifier {
     );
     fieldWorkRevision++;
     notifyListeners();
-  }
-
-  Future<void> approveUser(User user) async {
-    await api.put(
-      '/api/v1/auth/pending/${user.id}',
-      body: {'action': 'APPROVE', 'note': null},
-    );
-    await loadPendingUsers();
-  }
-
-  Future<void> rejectUser(User user) async {
-    await api.put(
-      '/api/v1/auth/pending/${user.id}',
-      body: {'action': 'REJECT', 'note': 'Từ chối từ ứng dụng'},
-    );
-    await loadPendingUsers();
   }
 
   Future<void> updateEmployee(String id, Map<String, dynamic> data) async {

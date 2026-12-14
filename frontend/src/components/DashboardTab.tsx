@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Wrench, Activity, CheckCircle2, Cpu, Users, UserPlus,
-  AlertTriangle, ArrowRight, UserCheck,
+  AlertTriangle, ArrowRight,
   CalendarCheck, Clock, LogIn, LogOut, Briefcase,
   Calendar, BarChart3, PieChart, Inbox
 } from '@/components/icons';
@@ -131,7 +131,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const [boards, setBoards] = useState<BoardRecord[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<AttendanceReportRecord[]>([]);
-  const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [myToday, setMyToday] = useState<MyTodayAttendance | null>(null);
   const [personalDays, setPersonalDays] = useState<PersonalHistoryDay[]>([]);
   const [personalSummary, setPersonalSummary] = useState<PersonalSummary | null>(null);
@@ -207,7 +206,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       let fetchedEmployees: any[] = [];
       let fetchedAttendance: AttendanceReportRecord[] = [];
-      let fetchedPending: any[] = [];
       let fetchedMyToday: MyTodayAttendance | null = null;
       let fetchedPersonalDays: PersonalHistoryDay[] = [];
       let fetchedPersonalSummary: PersonalSummary | null = null;
@@ -225,13 +223,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         if (attendanceRes.ok) {
           const attData = await attendanceRes.json();
           fetchedAttendance = attData?.data || [];
-        }
-
-        // 5. Fetch Pending Users (Admin)
-        const pendingRes = await fetch('/api/v1/auth/pending?size=1000', { headers });
-        if (pendingRes.ok) {
-          const pendData = await pendingRes.json();
-          fetchedPending = pendData?.data?.content || pendData?.data || [];
         }
       } else {
         // Tài khoản có vai trò khác quản trị viên: Lấy ngày chấm công cá nhân
@@ -267,7 +258,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       setBoards(fetchedBoards);
       setEmployees(fetchedEmployees);
       setAttendance(fetchedAttendance);
-      setPendingUsers(fetchedPending);
       setMyToday(fetchedMyToday);
       setPersonalDays(fetchedPersonalDays);
       setPersonalSummary(fetchedPersonalSummary);
@@ -436,9 +426,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       ['MAINTENANCE', 'IN_REPAIR'].includes(b.status.toUpperCase())
     ).length;
 
-    // 8. Pending approval users
-    const pendingCount = pendingUsers.length;
-
     return {
       totalOrders,
       inProgressOrders,
@@ -448,10 +435,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       checkedInEmployees,
       totalEmployees,
       unassignedOrders,
-      maintenanceBoards,
-      pendingCount
+      maintenanceBoards
     };
-  }, [filteredOrders, boards, employees, attendance, pendingUsers]);
+  }, [filteredOrders, boards, employees, attendance]);
 
   // ── Combo Chart (Bar & Line) Calculation ──────────────────────────────────
   const comboChartData = useMemo(() => {
@@ -1007,19 +993,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
         </div>
 
-        {/* Card 8: Tài khoản chờ duyệt (Admin) HOẶC Đi muộn / Tăng ca (Non-admin) */}
-        {canViewTeamAttendance ? (
-          <div className={`stat-card border-amber ${stats.pendingCount > 0 ? 'stat-card--attention' : ''}`}>
-            <div className="stat-info">
-              <span className="stat-label">Tài khoản chờ duyệt</span>
-              <span className="stat-value"><AnimatedNumber value={stats.pendingCount} /></span>
-              <span className="stat-sub">Chờ xét duyệt</span>
-            </div>
-            <div className="stat-icon-wrapper bg-amber">
-              <UserCheck size={20} className="icon-amber" />
-            </div>
-          </div>
-        ) : (
+        {/* Card 8: Đi muộn / Tăng ca (Non-admin) */}
+        {!canViewTeamAttendance && (
           <div className={`stat-card border-amber ${(filteredPersonalSummary?.lateCount ?? 0) > 0 ? 'stat-card--attention' : ''}`}>
             <div className="stat-info">
               <span className="stat-label">Đi muộn / Về sớm</span>

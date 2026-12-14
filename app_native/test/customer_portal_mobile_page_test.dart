@@ -2642,6 +2642,201 @@ void main() {
     );
     expect(find.text('5/5 sao'), findsOneWidget);
   });
+
+  testWidgets('Guest Explore mode skips auth endpoints, gates features, and shows Login/Register on Profile', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final requestedPaths = <String>[];
+    final mockClient = MockClient((request) async {
+      requestedPaths.add(request.url.path);
+      if (request.url.path == '/api/v1/banners') {
+        return http.Response(
+          jsonEncode([]),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/portal/repair-workflow/steps') {
+        return http.Response(
+          jsonEncode([]),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/portal/support-config') {
+        return http.Response(
+          jsonEncode({'hotline': '0911688799'}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response(jsonEncode({'message': 'Unauthorized'}), 401);
+    });
+
+    final apiClient = ApiClient(client: mockClient, baseUrl: 'https://test.api');
+    final auth = AuthProvider(apiClient: apiClient);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+          ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
+        ],
+        child: MaterialApp(
+          home: CustomerPortalMobilePage(
+            isGuest: true,
+            onLogout: () async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Must not call any authenticated /api/v1/customer/* endpoints in guest mode
+    expect(
+      requestedPaths.where((p) => p.startsWith('/api/v1/customer/')),
+      isEmpty,
+    );
+    expect(find.text('Chào Quý khách,'), findsOneWidget);
+
+    // Tapping "Tạo yêu cầu" quick action prompts login sheet
+    await tester.tap(find.byKey(const ValueKey('home_tile_create_order')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guest_login_required_sheet')), findsOneWidget);
+    expect(find.text('Yêu cầu đăng nhập'), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const ValueKey('guest_login_required_sheet')))).pop();
+    await tester.pumpAndSettle();
+
+    // Tapping Orders tab shows guest login gate
+    await tester.tap(find.byKey(const ValueKey('customer_nav_orders')));
+    await tester.pumpAndSettle();
+    expect(find.text('Theo dõi đơn hàng sửa chữa'), findsOneWidget);
+
+    // Tapping Notifications tab shows guest login gate
+    await tester.tap(find.byKey(const ValueKey('customer_nav_notifications')));
+    await tester.pumpAndSettle();
+    expect(find.text('Thông báo tiến độ & báo giá'), findsOneWidget);
+
+    // Tapping Profile tab shows Login and Register buttons
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('profile_guest_hero_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_login_button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_register_button')), findsOneWidget);
+  });
+
+  testWidgets('Customer can update companyName from Profile edit dialog', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    Map<String, dynamic>? lastSubmittedProfile;
+    String currentCompanyName = 'Nguyễn Văn A';
+
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/login') {
+        return http.Response(
+          jsonEncode({
+            'accessToken': 'test-token',
+            'refreshToken': 'test-refresh-token',
+            'userInfo': {
+              'id': '20',
+              'username': 'khach_a',
+              'fullName': 'Nguyễn Văn A',
+              'role': 'CUSTOMER',
+              'status': 'ACTIVE',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/account-profile' &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'customerName': currentCompanyName,
+              'customerCode': 'KH-INDIV-01',
+              'contactName': 'Nguyễn Văn A',
+              'phone': '0912345678',
+              'email': '',
+              'username': 'khach_a',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/account-profile' &&
+          request.method == 'PUT') {
+        lastSubmittedProfile = jsonDecode(request.body) as Map<String, dynamic>;
+        currentCompanyName =
+            (lastSubmittedProfile!['companyName']?.toString().trim().isNotEmpty == true)
+                ? lastSubmittedProfile!['companyName'].toString().trim()
+                : 'Nguyễn Văn A';
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'customerName': currentCompanyName,
+              'customerCode': 'KH-INDIV-01',
+              'contactName': 'Nguyễn Văn A',
+              'phone': '0912345678',
+              'email': lastSubmittedProfile!['email'] ?? '',
+              'username': 'khach_a',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/v1/customer/orders') {
+        return http.Response(
+          jsonEncode({'content': [], 'totalElements': 0}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response(jsonEncode([]), 200);
+    });
+
+    final apiClient = ApiClient(client: mockClient, baseUrl: 'https://test.api');
+    final auth = AuthProvider(apiClient: apiClient);
+    await auth.login(username: 'khach_a', password: 'Password123');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+          ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
+        ],
+        child: MaterialApp(
+          home: CustomerPortalMobilePage(onLogout: () async {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('profile_edit_button')));
+    await tester.pumpAndSettle();
+
+    final companyField = find.byKey(const ValueKey('profile_company_name_input'));
+    expect(companyField, findsOneWidget);
+    await tester.enterText(companyField, 'Công ty TNHH Tự Động Hóa Mới');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Lưu thay đổi'));
+    await tester.pumpAndSettle();
+
+    expect(lastSubmittedProfile?['companyName'], 'Công ty TNHH Tự Động Hóa Mới');
+    expect(find.text('Công ty TNHH Tự Động Hóa Mới'), findsWidgets);
+  });
 }
 
 class _MemoryXFile extends XFile {

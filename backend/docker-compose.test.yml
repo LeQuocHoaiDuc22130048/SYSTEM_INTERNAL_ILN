@@ -11,7 +11,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: test
       SERVER_ADDRESS: 0.0.0.0
-      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-system_internal_test_db}
+      DB_URL: jdbc:postgresql://postgres:5432/${TEST_DB_NAME:-system_internal_test_db}
       DB_USERNAME: ${DB_USERNAME:-admin}
       DB_PASSWORD: ${DB_PASSWORD:-admin}
       REDIS_HOST: redis
@@ -40,7 +40,7 @@ services:
     image: pgvector/pgvector:pg15
     container_name: SI_test_postgres
     environment:
-      POSTGRES_DB: ${DB_NAME:-system_internal_test_db}
+      POSTGRES_DB: ${TEST_DB_NAME:-system_internal_test_db}
       POSTGRES_USER: ${DB_USERNAME:-admin}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-admin}
     ports:
@@ -48,7 +48,7 @@ services:
     volumes:
       - test_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-admin} -d ${DB_NAME:-system_internal_test_db}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-admin} -d ${TEST_DB_NAME:-system_internal_test_db}"]
       interval: 3s
       timeout: 3s
       retries: 10

@@ -39,6 +39,7 @@ class CustomerServiceBookingPage extends StatefulWidget {
     required this.hotlineLabel,
     required this.onCallHotline,
     required this.onOpenChat,
+    this.onRequireLogin,
   });
 
   final String defaultAddress;
@@ -46,6 +47,7 @@ class CustomerServiceBookingPage extends StatefulWidget {
   final String hotlineLabel;
   final VoidCallback onCallHotline;
   final VoidCallback onOpenChat;
+  final bool Function(String featureName)? onRequireLogin;
 
   static const List<CustomerServiceOption> services = [
     CustomerServiceOption(
@@ -122,6 +124,10 @@ class CustomerServiceBookingPage extends StatefulWidget {
 class _CustomerServiceBookingPageState
     extends State<CustomerServiceBookingPage> {
   Future<void> _openBookingSheet(CustomerServiceOption service) async {
+    if (widget.onRequireLogin != null &&
+        !widget.onRequireLogin!('đặt lịch ${service.title}')) {
+      return;
+    }
     final resultCode = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,

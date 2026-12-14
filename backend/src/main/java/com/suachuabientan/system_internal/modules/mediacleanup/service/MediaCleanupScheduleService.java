@@ -40,6 +40,11 @@ public class MediaCleanupScheduleService {
         private Long unreferencedUploadTtlHours;
         private Long deletedMessageMediaTtlDays;
         private Long closedRepairMediaTtlDays;
+        private Boolean cleanExpiredWarrantyOrders;
+        private Integer defaultWarrantyMonths;
+        private Integer warrantyGraceDays;
+        private Boolean cleanCancelledOrders;
+        private Integer cancelledOrderTtlDays;
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +85,21 @@ public class MediaCleanupScheduleService {
         if (request.getClosedRepairMediaTtlDays() != null && request.getClosedRepairMediaTtlDays() >= 1) {
             config.setClosedRepairMediaTtlDays(request.getClosedRepairMediaTtlDays());
             properties.setClosedRepairMediaTtlDays(request.getClosedRepairMediaTtlDays());
+        }
+        if (request.getCleanExpiredWarrantyOrders() != null) {
+            config.setCleanExpiredWarrantyOrders(request.getCleanExpiredWarrantyOrders());
+        }
+        if (request.getDefaultWarrantyMonths() != null && request.getDefaultWarrantyMonths() >= 1) {
+            config.setDefaultWarrantyMonths(Math.min(60, request.getDefaultWarrantyMonths()));
+        }
+        if (request.getWarrantyGraceDays() != null && request.getWarrantyGraceDays() >= 0) {
+            config.setWarrantyGraceDays(Math.min(3650, request.getWarrantyGraceDays()));
+        }
+        if (request.getCleanCancelledOrders() != null) {
+            config.setCleanCancelledOrders(request.getCleanCancelledOrders());
+        }
+        if (request.getCancelledOrderTtlDays() != null && request.getCancelledOrderTtlDays() >= 0) {
+            config.setCancelledOrderTtlDays(Math.min(3650, request.getCancelledOrderTtlDays()));
         }
 
         if (config.getScheduleMode() == CleanupScheduleMode.SPECIFIC_DATETIME) {
@@ -205,6 +225,11 @@ public class MediaCleanupScheduleService {
                 .unreferencedUploadTtlHours(properties.getUnreferencedUploadTtlHours())
                 .deletedMessageMediaTtlDays(properties.getDeletedMessageMediaTtlDays())
                 .closedRepairMediaTtlDays(properties.getClosedRepairMediaTtlDays())
+                .cleanExpiredWarrantyOrders(false)
+                .defaultWarrantyMonths(6)
+                .warrantyGraceDays(30)
+                .cleanCancelledOrders(false)
+                .cancelledOrderTtlDays(30)
                 .build();
     }
 }

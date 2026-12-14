@@ -97,21 +97,27 @@ class AuthProvider extends ChangeNotifier {
     required String password,
     required String fullName,
     required String phone,
+    required String address,
+    String? companyName,
     String? department,
   }) async {
     await _run(() async {
-      _log('Register started for username=$username');
+      _log('Register customer started for username=$username');
       await api.post(
         '/api/v1/auth/register',
         body: {
           'username': username,
           'password': password,
-          'fullName': fullName,
+          'fullName': fullName.trim(),
           'phone': phone,
-          'department': department,
+          'address': address,
+          if (companyName != null && companyName.trim().isNotEmpty)
+            'companyName': companyName.trim(),
+          if (department != null && department.trim().isNotEmpty)
+            'department': department.trim(),
         },
       );
-      _log('Register success for username=$username');
+      _log('Register customer success for username=$username');
     });
   }
 

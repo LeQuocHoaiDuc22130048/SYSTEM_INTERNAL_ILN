@@ -460,7 +460,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         'warehouse': MainTabs.warehouse,
         'attendance': MainTabs.attendance,
         'notifications': MainTabs.notifications,
-        'account_approval': MainTabs.accountApproval,
         'messages': MainTabs.messages,
         'employee_management': MainTabs.employeeManagement,
         'customers': MainTabs.customers,

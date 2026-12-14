@@ -14,9 +14,11 @@ import com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaAssetS
 import com.suachuabientan.system_internal.modules.mediacleanup.repository.MediaAssetRepository;
 import com.suachuabientan.system_internal.modules.mediacleanup.repository.MediaCleanupJobRepository;
 import com.suachuabientan.system_internal.modules.mediacleanup.repository.MediaCleanupLogRepository;
+import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaBackfillService;
 import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaCleanupEngineService;
 import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaCleanupRecoveryService;
 import com.suachuabientan.system_internal.modules.mediacleanup.service.MediaCleanupScheduleService;
+import com.suachuabientan.system_internal.modules.mediacleanup.service.WarrantyOrderCleanupService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,12 @@ class MediaCleanupAdminControllerTest {
     @Mock
     private MediaAssetRepository mediaAssetRepository;
 
+    @Mock
+    private MediaBackfillService mediaBackfillService;
+
+    @Mock
+    private WarrantyOrderCleanupService warrantyOrderCleanupService;
+
     private MediaCleanupAdminController controller;
 
     @BeforeEach
@@ -70,7 +78,9 @@ class MediaCleanupAdminControllerTest {
                 scheduleService,
                 jobRepository,
                 logRepository,
-                mediaAssetRepository
+                mediaAssetRepository,
+                mediaBackfillService,
+                warrantyOrderCleanupService
         );
     }
 
@@ -210,5 +220,41 @@ class MediaCleanupAdminControllerTest {
         ResponseEntity<ApiResponse<MediaAsset>> retryRes = controller.retryMediaAsset(mediaId);
         assertThat(retryRes.getBody().getData().getStatus()).isEqualTo(MediaAssetStatus.ACTIVE);
         assertThat(retryRes.getBody().getData().getRetryCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("POST /sync-legacy và các endpoint đơn hàng hết hạn bảo hành hoạt động chính xác")
+    void expiredWarrantyAndBackfillEndpointsShouldWork() {
+        MediaBackfillService.BackfillSummary backfill = MediaBackfillService.BackfillSummary.builder()
+                .scannedRepairImages(503)
+                .createdAssets(420)
+                .createdReferences(420)
+                .totalTrackedBytes(1_300_000_000L)
+                .build();
+        when(mediaBackfillService.syncLegacyMedia()).thenReturn(backfill);
+
+        var syncRes = controller.syncLegacyMedia();
+        assertThat(syncRes.getStatusCode().value()).isEqualTo(200);
+        assertThat(syncRes.getBody().getData().getCreatedAssets()).isEqualTo(420);
+
+        UUID orderId = UUID.randomUUID();
+        WarrantyOrderCleanupService.OrderCleanupExecutionResult deleteResult =
+                WarrantyOrderCleanupService.OrderCleanupExecutionResult.builder()
+                        .jobCode("MCJ-ORD-TEST")
+                        .requestedOrders(1)
+                        .processedOrders(1)
+                        .deletedFiles(4)
+                        .freedBytes(8_000_000L)
+                        .skippedOrderReasons(List.of())
+                        .build();
+        when(warrantyOrderCleanupService.deleteMediaForSelectedOrders(List.of(orderId), false, "ADMIN", "Hết bảo hành"))
+                .thenReturn(deleteResult);
+
+        var delRes = controller.deleteSelectedOrdersMedia(
+                new MediaCleanupAdminController.OrderDeleteRequest(List.of(orderId), false, "Hết bảo hành"),
+                null
+        );
+        assertThat(delRes.getBody().getData().getDeletedFiles()).isEqualTo(4);
+        assertThat(delRes.getBody().getData().getFreedBytes()).isEqualTo(8_000_000L);
     }
 }

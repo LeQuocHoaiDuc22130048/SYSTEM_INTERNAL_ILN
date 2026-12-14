@@ -153,16 +153,9 @@ class SideNavigation extends StatelessWidget {
                     badge: notificationBadge,
                   ),
                 const SizedBox(height: 16),
-                if (isExpanded &&
-                    auth.canAny({
-                      AppPermission.viewEmployees,
-                      AppPermission.approveAccounts,
-                    }))
+                if (isExpanded && auth.can(AppPermission.viewEmployees))
                   const _CategoryLabel('QU\u1EA2N L\u00DD'),
-                if (auth.canAny({
-                  AppPermission.viewEmployees,
-                  AppPermission.approveAccounts,
-                }))
+                if (auth.can(AppPermission.viewEmployees))
                   _SideNavItem(
                     icon: LucideIcons.users,
                     label: 'Qu\u1EA3n l\u00FD nh\u00E2n vi\u00EAn',

@@ -56,6 +56,26 @@ public class MediaCleanupScheduleConfig {
     @Builder.Default
     private long closedRepairMediaTtlDays = 180;
 
+    @Column(name = "clean_expired_warranty_orders", nullable = false)
+    @Builder.Default
+    private boolean cleanExpiredWarrantyOrders = false;
+
+    @Column(name = "default_warranty_months", nullable = false)
+    @Builder.Default
+    private int defaultWarrantyMonths = 6;
+
+    @Column(name = "warranty_grace_days", nullable = false)
+    @Builder.Default
+    private int warrantyGraceDays = 30;
+
+    @Column(name = "clean_cancelled_orders", nullable = false)
+    @Builder.Default
+    private boolean cleanCancelledOrders = false;
+
+    @Column(name = "cancelled_order_ttl_days", nullable = false)
+    @Builder.Default
+    private int cancelledOrderTtlDays = 30;
+
     @Column(name = "last_triggered_at")
     private Instant lastTriggeredAt;
 

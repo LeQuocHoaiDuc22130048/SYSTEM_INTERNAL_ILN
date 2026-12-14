@@ -497,7 +497,6 @@ void main() {
   for (final route in {
     'attendance': MainTabs.attendance,
     'notifications': MainTabs.notifications,
-    'account_approval': MainTabs.accountApproval,
   }.entries) {
     testWidgets('Banner opens configured screen ${route.key}', (tester) async {
       final auth = _HomeAuth(_homeUser(UserRole.superAdmin));
@@ -704,7 +703,7 @@ void main() {
       auth.updateUser(
         _homeUser(
           UserRole.employee,
-          permissions: {AppPermission.approveAccounts},
+          permissions: {AppPermission.viewEmployees},
         ),
       );
       await tester.pump();

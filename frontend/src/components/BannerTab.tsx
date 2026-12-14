@@ -149,7 +149,7 @@ const GRADIENT_PRESETS = [
 const APP_SCREEN_OPTIONS = [
   ['dashboard', 'Dashboard'], ['repair_orders', 'Đơn sửa chữa'], ['warehouse', 'Kho linh kiện'],
   ['attendance', 'Chấm công (Android)'], ['messages', 'Nhắn tin'], ['notifications', 'Thông báo'],
-  ['employee_management', 'Quản lý nhân viên'], ['account_approval', 'Duyệt tài khoản'], ['profile', 'Cá nhân'],
+  ['employee_management', 'Quản lý nhân viên'], ['profile', 'Cá nhân'],
 ];
 
 function BannerActionFields({ actionType, actionValue, onTypeChange, onValueChange }: {

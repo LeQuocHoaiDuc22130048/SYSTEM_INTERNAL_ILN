@@ -35,9 +35,10 @@ server:
   shutdown: graceful
   forward-headers-strategy: framework
   tomcat:
-    connection-timeout: 20s
-    keep-alive-timeout: 30s
+    connection-timeout: 60s
+    keep-alive-timeout: 60s
     max-keep-alive-requests: 100
+    max-swallow-size: -1
     threads:
       max: 200
       min-spare: 20
