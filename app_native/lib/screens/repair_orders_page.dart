@@ -16,6 +16,7 @@ import '../models/repair_workflow_step.dart';
 import '../models/user.dart';
 import '../models/app_permission.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../utils/auth_provider.dart';
 import '../utils/backend_data_provider.dart';
 import 'customer_picker_sheet.dart';
@@ -24,6 +25,8 @@ import '../widgets/status_badge.dart';
 import '../widgets/video_player_dialog.dart';
 import '../widgets/image_preview_dialog.dart';
 import '../widgets/modal_top_bar.dart';
+import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_manager_widgets.dart';
 import '../widgets/staff_quotation_sheet.dart';
 
 Future<void> showRepairOrderDetails(
@@ -103,7 +106,9 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
   final ValueNotifier<String> _searchQuery = ValueNotifier('');
   final ValueNotifier<DateTimeRange?> _dateFilter = ValueNotifier(null);
   final ValueNotifier<bool?> _warrantyFilter = ValueNotifier(null);
+  final ValueNotifier<String?> _technicianFilter = ValueNotifier(null);
   final ValueNotifier<int> _visibleCount = ValueNotifier(20);
+  final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _fillingPage = false;
   int _fillGeneration = 0;
@@ -111,6 +116,9 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
 
   void _resetPage() {
     _visibleCount.value = 20;
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
     _fillVisibleOrders();
   }
 
@@ -175,6 +183,7 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
     _searchQuery.addListener(_resetPage);
     _dateFilter.addListener(_resetPage);
     _warrantyFilter.addListener(_resetPage);
+    _technicianFilter.addListener(_resetPage);
 
     _scrollController.addListener(_onScroll);
 
@@ -223,15 +232,18 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _searchController.dispose();
     _filter.removeListener(_resetPage);
     _searchQuery.removeListener(_resetPage);
     _dateFilter.removeListener(_resetPage);
     _warrantyFilter.removeListener(_resetPage);
+    _technicianFilter.removeListener(_resetPage);
 
     _searchQuery.dispose();
     _filter.dispose();
     _dateFilter.dispose();
     _warrantyFilter.dispose();
+    _technicianFilter.dispose();
     _visibleCount.dispose();
     super.dispose();
   }
@@ -271,6 +283,7 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
           Navigator.pop(sheetContext);
         }
 
+        final isDark = Theme.of(sheetContext).brightness == Brightness.dark;
         return SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -282,17 +295,25 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Lọc theo ngày nhận đơn',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? AppColors.textPrimaryDark
+                                : OrderManagerPalette.onSurfaceLight,
                           ),
                         ),
                       ),
                       TextButton(
                         onPressed: () => select(null),
+                        style: TextButton.styleFrom(
+                          foregroundColor: isDark
+                              ? const Color(0xFF60A5FA)
+                              : OrderManagerPalette.primaryDark,
+                        ),
                         child: const Text('Tất cả'),
                       ),
                     ],
@@ -304,7 +325,31 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
                     children: [
                       for (final preset in presets)
                         ActionChip(
-                          label: Text(preset.$1),
+                          label: Text(
+                            preset.$1,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : OrderManagerPalette.primaryDark,
+                            ),
+                          ),
+                          backgroundColor: isDark
+                              ? OrderManagerPalette.primary.withValues(
+                                  alpha: 0.14,
+                                )
+                              : OrderManagerPalette.primaryLight,
+                          side: BorderSide(
+                            color: isDark
+                                ? OrderManagerPalette.primary.withValues(
+                                    alpha: 0.35,
+                                  )
+                                : const Color(0xFFBFDBFE),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                           onPressed: () => select(preset.$2),
                         ),
                     ],
@@ -348,6 +393,7 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
     final currentFilter = _filter.value;
     final selectedDate = _dateFilter.value;
     final warrantyVal = _warrantyFilter.value;
+    final techVal = _technicianFilter.value;
     final query = _searchQuery.value.trim().toLowerCase();
 
     return backend.repairOrders.where((order) {
@@ -373,8 +419,198 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
       final matchesWarranty =
           warrantyVal == null || order.underWarranty == warrantyVal;
 
-      return matchesFilter && matchesSearch && matchesDate && matchesWarranty;
+      final bool matchesTechnician;
+      if (techVal == null) {
+        matchesTechnician = true;
+      } else if (techVal == '__UNASSIGNED__') {
+        matchesTechnician =
+            order.assigneeNames.isEmpty &&
+            (order.assignedToName == null ||
+                order.assignedToName!.trim().isEmpty);
+      } else {
+        matchesTechnician =
+            order.assigneeNames.contains(techVal) ||
+            order.assignedToName == techVal;
+      }
+
+      return matchesFilter &&
+          matchesSearch &&
+          matchesDate &&
+          matchesWarranty &&
+          matchesTechnician;
     }).toList();
+  }
+
+  void _resetAllFilters() {
+    _searchController.clear();
+    _searchQuery.value = '';
+    _filter.value = null;
+    _dateFilter.value = null;
+    _warrantyFilter.value = null;
+    _technicianFilter.value = null;
+  }
+
+  bool get _hasActiveFilters =>
+      _filter.value != null ||
+      _searchQuery.value.trim().isNotEmpty ||
+      _dateFilter.value != null ||
+      _warrantyFilter.value != null ||
+      _technicianFilter.value != null;
+
+  OrderSummaryBucket? _resolveActiveSummaryBucket(RepairOrderStatus? status) {
+    if (status == null) return OrderSummaryBucket.total;
+    if (status == RepairOrderStatus.pending ||
+        status == RepairOrderStatus.waitingForCheck) {
+      return OrderSummaryBucket.pending;
+    }
+    if (status == RepairOrderStatus.checking ||
+        status == RepairOrderStatus.checked ||
+        status == RepairOrderStatus.inProgress) {
+      return OrderSummaryBucket.inProgress;
+    }
+    if (status == RepairOrderStatus.completed ||
+        status == RepairOrderStatus.delivered) {
+      return OrderSummaryBucket.completed;
+    }
+    return null;
+  }
+
+  void _handleSummaryBucketTap(OrderSummaryBucket bucket) {
+    switch (bucket) {
+      case OrderSummaryBucket.total:
+        _filter.value = null;
+        _warrantyFilter.value = null;
+        break;
+      case OrderSummaryBucket.pending:
+        _filter.value = _filter.value == RepairOrderStatus.pending
+            ? null
+            : RepairOrderStatus.pending;
+        break;
+      case OrderSummaryBucket.inProgress:
+        _filter.value = _filter.value == RepairOrderStatus.inProgress
+            ? null
+            : RepairOrderStatus.inProgress;
+        break;
+      case OrderSummaryBucket.completed:
+        _filter.value = _filter.value == RepairOrderStatus.completed
+            ? null
+            : RepairOrderStatus.completed;
+        break;
+    }
+  }
+
+  void _showTechnicianFilterSheet(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final orders = context.read<BackendDataProvider>().repairOrders;
+    final techNames = <String>{};
+    for (final order in orders) {
+      for (final name in order.assigneeNames) {
+        if (name.trim().isNotEmpty) techNames.add(name.trim());
+      }
+      if (order.assignedToName != null &&
+          order.assignedToName!.trim().isNotEmpty) {
+        techNames.add(order.assignedToName!.trim());
+      }
+    }
+    final sortedNames = techNames.toList()..sort();
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        final selected = _technicianFilter.value;
+        Widget buildOption(String label, String? value, IconData icon) {
+          final isSelected = selected == value;
+          return ListTile(
+            dense: true,
+            leading: Icon(
+              icon,
+              size: 18,
+              color: isSelected
+                  ? OrderManagerPalette.primaryDark
+                  : (isDark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight),
+            ),
+            title: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: isSelected
+                    ? (isDark
+                          ? const Color(0xFF93C5FD)
+                          : OrderManagerPalette.primaryDark)
+                    : (isDark
+                          ? AppColors.textPrimaryDark
+                          : OrderManagerPalette.onSurfaceLight),
+              ),
+            ),
+            trailing: isSelected
+                ? Icon(
+                    LucideIcons.check,
+                    size: 18,
+                    color: isDark
+                        ? const Color(0xFF93C5FD)
+                        : OrderManagerPalette.primaryDark,
+                  )
+                : null,
+            onTap: () {
+              _technicianFilter.value = value;
+              Navigator.of(sheetCtx).pop();
+            },
+          );
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Lọc theo nhân viên',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.x, size: 18),
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      buildOption('Tất cả nhân viên', null, LucideIcons.users),
+                      buildOption(
+                        'Chưa phân công',
+                        '__UNASSIGNED__',
+                        LucideIcons.userX,
+                      ),
+                      for (final name in sortedNames)
+                        buildOption(name, name, LucideIcons.userCheck),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -393,353 +629,598 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
 
     final screenSize = MediaQuery.sizeOf(context);
     final wide = screenSize.width >= 760;
+    final horizontalPadding = wide ? 20.0 : 16.0;
+
+    final orders = backend.repairOrders;
+    final pendingCount = orders
+        .where(
+          (o) =>
+              o.status == RepairOrderStatus.pending ||
+              o.status == RepairOrderStatus.waitingForCheck,
+        )
+        .length;
+    final inProgressCount = orders
+        .where(
+          (o) =>
+              o.status == RepairOrderStatus.checking ||
+              o.status == RepairOrderStatus.checked ||
+              o.status == RepairOrderStatus.inProgress,
+        )
+        .length;
+    final completedCount = orders
+        .where(
+          (o) =>
+              o.status == RepairOrderStatus.completed ||
+              o.status == RepairOrderStatus.delivered,
+        )
+        .length;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                wide ? 20 : 22,
-                wide ? 22 : 16,
-                wide ? 20 : 22,
-                12,
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 980),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+      backgroundColor: isDark
+          ? AppColors.backgroundDark
+          : OrderManagerPalette.surfaceLight,
+      body: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SoftNavyHeaderAmbientTransition(isDark: isDark),
+          ),
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    wide ? 14 : 8,
+                    horizontalPadding,
+                    6,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 980),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Đơn sửa chữa',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark
-                                        ? AppColors.textPrimaryDark
-                                        : AppColors.textPrimaryLight,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${backend.repairOrdersTotal} đơn tổng cộng',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: isDark
-                                        ? AppColors.textSecondaryDark
-                                        : AppColors.textSecondaryLight,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (screenSize.width > 900)
-                            PermissionGate(
-                              permission: AppPermission.createRepairOrders,
-                              child: ElevatedButton.icon(
-                                onPressed: () => _showCreateOrderSheet(context),
-                                icon: const Icon(Icons.add, size: 18),
-                                label: const Text('Tạo đơn'),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              onChanged: (value) => _searchQuery.value = value,
-                              decoration: InputDecoration(
-                                hintText:
-                                    'Tìm mã đơn, số seri, thiết bị, khách...',
-                                prefixIcon: const Icon(Icons.search, size: 20),
-                                filled: true,
-                                fillColor: isDark
-                                    ? AppColors.surfaceDark
-                                    : Colors.white,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ValueListenableBuilder<DateTimeRange?>(
-                            valueListenable: _dateFilter,
-                            builder: (context, selectedDate, _) {
-                              final hasDate = selectedDate != null;
-                              return Material(
-                                color: hasDate
-                                    ? AppColors.primary.withValues(alpha: 0.12)
-                                    : (isDark
-                                          ? AppColors.surfaceDark
-                                          : Colors.white),
-                                borderRadius: BorderRadius.circular(12),
-                                child: InkWell(
-                                  key: const ValueKey(
-                                    'repair-order-date-filter-button',
-                                  ),
-                                  borderRadius: BorderRadius.circular(12),
-                                  onTap: () => _showDatePickerDialog(context),
-                                  child: Container(
-                                    height: 46,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: hasDate ? 10 : 12,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: hasDate
-                                            ? AppColors.primary
-                                            : (isDark
-                                                  ? AppColors.borderDark
-                                                  : AppColors.borderLight),
+                          // ── A. Heading + Subtitle + Sync / Create Action ──
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Đơn hàng',
+                                      style: TextStyle(
+                                        fontSize: 23,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.3,
+                                        color: isDark
+                                            ? AppColors.textPrimaryDark
+                                            : OrderManagerPalette
+                                                  .onSurfaceLight,
                                       ),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          hasDate
-                                              ? Icons.event_available_outlined
-                                              : Icons.calendar_today_outlined,
-                                          size: 18,
-                                          color: hasDate
-                                              ? AppColors.primary
-                                              : (isDark
-                                                    ? AppColors
-                                                          .textSecondaryDark
-                                                    : AppColors
-                                                          .textSecondaryLight),
-                                        ),
-                                        if (hasDate) ...[
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            selectedDate.start ==
-                                                    selectedDate.end
-                                                ? DateFormat(
-                                                    'dd/MM/yyyy',
-                                                  ).format(selectedDate.start)
-                                                : '${DateFormat('dd/MM').format(selectedDate.start)}–${DateFormat('dd/MM').format(selectedDate.end)}',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: isDark
-                                                  ? Colors.white
-                                                  : AppColors.primary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          GestureDetector(
-                                            key: const ValueKey(
-                                              'repair-order-date-clear-button',
-                                            ),
-                                            onTap: () {
-                                              setState(() {
-                                                _dateFilter.value = null;
-                                              });
-                                            },
-                                            child: const Icon(
-                                              Icons.cancel,
-                                              size: 16,
-                                              color: AppColors.primary,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${backend.repairOrdersTotal} đơn tổng cộng',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: isDark
+                                            ? AppColors.textSecondaryDark
+                                            : AppColors.textSecondaryLight,
+                                      ),
                                     ),
+                                  ],
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _refreshOrders,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: isDark
+                                      ? AppColors.textSecondaryDark
+                                      : AppColors.textSecondaryLight,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
                                   ),
+                                  minimumSize: const Size(0, 36),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: const Icon(
+                                  LucideIcons.refreshCw,
+                                  size: 14,
+                                ),
+                                label: const Text(
+                                  'Đồng bộ',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              if (screenSize.width > 900) ...[
+                                const SizedBox(width: 8),
+                                PermissionGate(
+                                  permission: AppPermission.createRepairOrders,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () =>
+                                        _showCreateOrderSheet(context),
+                                    icon: const Icon(LucideIcons.plus, size: 18),
+                                    label: const Text('Tạo đơn'),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+
+                          // ── Search Bar + Date/Filter Button ──
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ValueListenableBuilder<String>(
+                                  valueListenable: _searchQuery,
+                                  builder: (context, queryValue, _) {
+                                    return TextField(
+                                      controller: _searchController,
+                                      onChanged: (value) =>
+                                          _searchQuery.value = value,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: isDark
+                                            ? AppColors.textPrimaryDark
+                                            : OrderManagerPalette
+                                                  .onSurfaceLight,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            'Tìm mã đơn, tên khách hàng, số seri...',
+                                        hintStyle: TextStyle(
+                                          fontSize: 13.5,
+                                          color: isDark
+                                              ? AppColors.textSecondaryDark
+                                              : AppColors.textSecondaryLight,
+                                        ),
+                                        prefixIcon: Icon(
+                                          LucideIcons.search,
+                                          size: 18,
+                                          color: isDark
+                                              ? AppColors.textSecondaryDark
+                                              : AppColors.textSecondaryLight,
+                                        ),
+                                        suffixIcon: queryValue.isNotEmpty
+                                            ? IconButton(
+                                                tooltip: 'Xóa tìm kiếm',
+                                                icon: const Icon(
+                                                  LucideIcons.x,
+                                                  size: 16,
+                                                ),
+                                                onPressed: () {
+                                                  _searchController.clear();
+                                                  _searchQuery.value = '';
+                                                },
+                                              )
+                                            : null,
+                                        filled: true,
+                                        fillColor: isDark
+                                            ? AppColors.surfaceDark
+                                            : OrderManagerPalette
+                                                  .surfaceSecondaryLight,
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: isDark
+                                                ? AppColors.borderDark
+                                                : AppColors.borderLight,
+                                          ),
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          borderSide: BorderSide(
+                                            color: isDark
+                                                ? AppColors.borderDark
+                                                : AppColors.borderLight,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: OrderManagerPalette.primary,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 11,
+                                            ),
+                                        isDense: true,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ValueListenableBuilder<DateTimeRange?>(
+                                valueListenable: _dateFilter,
+                                builder: (context, selectedDate, _) {
+                                  final hasDate = selectedDate != null;
+                                  return Material(
+                                    color: hasDate
+                                        ? (isDark
+                                              ? OrderManagerPalette.primary
+                                                    .withValues(alpha: 0.24)
+                                              : OrderManagerPalette
+                                                    .primaryLight)
+                                        : (isDark
+                                              ? AppColors.surfaceDark
+                                              : OrderManagerPalette.primaryLight
+                                                    .withValues(alpha: 0.65)),
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: InkWell(
+                                      key: const ValueKey(
+                                        'repair-order-date-filter-button',
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      onTap: () =>
+                                          _showDatePickerDialog(context),
+                                      child: Container(
+                                        height: 40,
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: hasDate ? 10 : 12,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          border: Border.all(
+                                            color: hasDate
+                                                ? OrderManagerPalette.primary
+                                                : (isDark
+                                                      ? AppColors.borderDark
+                                                      : AppColors.borderLight),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              hasDate
+                                                  ? LucideIcons.calendarCheck2
+                                                  : LucideIcons
+                                                        .slidersHorizontal,
+                                              size: 18,
+                                              color: isDark
+                                                  ? const Color(0xFF93C5FD)
+                                                  : OrderManagerPalette
+                                                        .primaryDark,
+                                            ),
+                                            if (hasDate) ...[
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                selectedDate.start ==
+                                                        selectedDate.end
+                                                    ? DateFormat(
+                                                        'dd/MM/yyyy',
+                                                      ).format(
+                                                        selectedDate.start,
+                                                      )
+                                                    : '${DateFormat('dd/MM').format(selectedDate.start)}–${DateFormat('dd/MM').format(selectedDate.end)}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isDark
+                                                      ? Colors.white
+                                                      : OrderManagerPalette
+                                                            .primaryDark,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              GestureDetector(
+                                                key: const ValueKey(
+                                                  'repair-order-date-clear-button',
+                                                ),
+                                                onTap: () {
+                                                  setState(() {
+                                                    _dateFilter.value = null;
+                                                  });
+                                                },
+                                                child: const Icon(
+                                                  LucideIcons.circleX,
+                                                  size: 16,
+                                                  color: OrderManagerPalette
+                                                      .primaryDark,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+
+                          // ── B. 4-Column KPI Summary Cards ──
+                          ValueListenableBuilder<RepairOrderStatus?>(
+                            valueListenable: _filter,
+                            builder: (context, currentStatus, _) {
+                              return IntrinsicHeight(
+                                child: OrderSummarySection(
+                                  isDark: isDark,
+                                  totalCount: backend.repairOrdersTotal,
+                                  pendingCount: pendingCount,
+                                  inProgressCount: inProgressCount,
+                                  completedCount: completedCount,
+                                  hasMoreOrders: backend.hasMoreRepairOrders,
+                                  activeBucket: _resolveActiveSummaryBucket(
+                                    currentStatus,
+                                  ),
+                                  onSelectBucket: _handleSummaryBucketTap,
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 8),
+
+                          // ── C. Horizontal Status Pill Tabs ──
+                          SingleChildScrollView(
+                            key: const ValueKey('repair-orders-filter-scroll'),
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            child: Row(
+                              children:
+                                  [
+                                    _buildFilterChip('Tất cả', null),
+                                    _buildFilterChip(
+                                      'Chưa kiểm tra',
+                                      RepairOrderStatus.pending,
+                                    ),
+                                    _buildFilterChip(
+                                      'Chờ kiểm tra',
+                                      RepairOrderStatus.waitingForCheck,
+                                    ),
+                                    _buildFilterChip(
+                                      'Đang kiểm tra',
+                                      RepairOrderStatus.checking,
+                                    ),
+                                    _buildFilterChip(
+                                      'Đã kiểm tra',
+                                      RepairOrderStatus.checked,
+                                    ),
+                                    _buildFilterChip(
+                                      'Đang sửa',
+                                      RepairOrderStatus.inProgress,
+                                    ),
+                                    _buildFilterChip(
+                                      'Hoàn thành',
+                                      RepairOrderStatus.completed,
+                                    ),
+                                    _buildFilterChip(
+                                      'Có thể hoàn thành',
+                                      RepairOrderStatus.delivered,
+                                    ),
+                                    _buildFilterChip(
+                                      'Đã hủy',
+                                      RepairOrderStatus.cancelled,
+                                    ),
+                                    _buildFilterChip(
+                                      'Đã trả hàng',
+                                      RepairOrderStatus.returned,
+                                    ),
+                                  ].map((child) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: child,
+                                    );
+                                  }).toList(),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+
+                          // ── D. Quick Secondary Filter Chips (Time, Warranty, Staff) ──
+                          AnimatedBuilder(
+                            animation: Listenable.merge([
+                              _dateFilter,
+                              _warrantyFilter,
+                              _technicianFilter,
+                              _filter,
+                              _searchQuery,
+                            ]),
+                            builder: (context, _) {
+                              final dateRange = _dateFilter.value;
+                              final dateLabel = dateRange == null
+                                  ? 'Thời gian'
+                                  : dateRange.start == dateRange.end
+                                  ? DateFormat('dd/MM').format(dateRange.start)
+                                  : '${DateFormat('dd/MM').format(dateRange.start)}–${DateFormat('dd/MM').format(dateRange.end)}';
+                              final tech = _technicianFilter.value;
+                              final techLabel = tech == null
+                                  ? 'Nhân viên'
+                                  : tech == '__UNASSIGNED__'
+                                  ? 'Chưa phân công'
+                                  : tech;
+
+                              return SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: const BouncingScrollPhysics(),
+                                child: Row(
+                                  children: [
+                                    OrderQuickFilterChip(
+                                      label: dateLabel,
+                                      icon: LucideIcons.calendarDays,
+                                      isDark: isDark,
+                                      active: dateRange != null,
+                                      onTap: () =>
+                                          _showDatePickerDialog(context),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _buildWarrantyFilterChip('Bảo hành', true),
+                                    const SizedBox(width: 8),
+                                    _buildWarrantyFilterChip('Không BH', false),
+                                    const SizedBox(width: 8),
+                                    OrderQuickFilterChip(
+                                      label: techLabel,
+                                      icon: Icons.person_rounded,
+                                      isDark: isDark,
+                                      active: tech != null,
+                                      onTap: () =>
+                                          _showTechnicianFilterSheet(context),
+                                    ),
+                                    if (_hasActiveFilters) ...[
+                                      const SizedBox(width: 8),
+                                      OrderQuickFilterChip(
+                                        label: 'Xóa lọc',
+                                        icon: LucideIcons.rotateCcw,
+                                        isDark: isDark,
+                                        active: true,
+                                        showChevron: false,
+                                        destructive: true,
+                                        onTap: _resetAllFilters,
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               );
                             },
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      SingleChildScrollView(
-                        key: const ValueKey('repair-orders-filter-scroll'),
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8.0),
-                              child: _buildFilterChip('Tất cả', null),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8.0),
-                              child: _buildWarrantyFilterChip('Bảo hành', true),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8.0),
-                              child: _buildWarrantyFilterChip(
-                                'Không BH',
-                                false,
-                              ),
-                            ),
-                            Container(
-                              width: 1,
-                              height: 20,
-                              margin: const EdgeInsets.only(right: 8),
-                              color: isDark
-                                  ? AppColors.borderDark
-                                  : AppColors.borderLight,
-                            ),
-                            ...[
-                              _buildFilterChip(
-                                'Chưa kiểm tra',
-                                RepairOrderStatus.pending,
-                              ),
-                              _buildFilterChip(
-                                'Chờ kiểm tra',
-                                RepairOrderStatus.waitingForCheck,
-                              ),
-                              _buildFilterChip(
-                                'Đang kiểm tra',
-                                RepairOrderStatus.checking,
-                              ),
-                              _buildFilterChip(
-                                'Đã kiểm tra',
-                                RepairOrderStatus.checked,
-                              ),
-                              _buildFilterChip(
-                                'Đang sửa',
-                                RepairOrderStatus.inProgress,
-                              ),
-                              _buildFilterChip(
-                                'Hoàn thành',
-                                RepairOrderStatus.completed,
-                              ),
-                              _buildFilterChip(
-                                'Có thể hoàn thành',
-                                RepairOrderStatus.delivered,
-                              ),
-                              _buildFilterChip(
-                                'Đã hủy',
-                                RepairOrderStatus.cancelled,
-                              ),
-                              _buildFilterChip(
-                                'Đã trả hàng',
-                                RepairOrderStatus.returned,
-                              ),
-                            ].map(
-                              (child) => Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: child,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: backend.isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : backend.error != null
-                  ? _ErrorState(
-                      message: backend.error!,
-                      onRetry: _refreshOrders,
-                      isDark: isDark,
-                    )
-                  : AnimatedBuilder(
-                      animation: Listenable.merge([
-                        _searchQuery,
-                        _filter,
-                        _dateFilter,
-                        _warrantyFilter,
-                        _visibleCount,
-                      ]),
-                      builder: (context, _) {
-                        final filtered = _filteredOrders;
-                        final totalItems = filtered.length;
-                        final currentVisible = _visibleCount.value.clamp(
-                          0,
-                          totalItems,
-                        );
 
-                        final pageItems = filtered.sublist(
-                          0,
-                          currentVisible > totalItems
-                              ? totalItems
-                              : currentVisible,
-                        );
+                // ── E. Order List Section ──
+                Expanded(
+                  child: backend.isLoading
+                      ? OrderListLoadingSkeleton(
+                          isDark: isDark,
+                          horizontalPadding: horizontalPadding,
+                        )
+                      : backend.error != null
+                      ? _ErrorState(
+                          message: backend.error!,
+                          onRetry: _refreshOrders,
+                          isDark: isDark,
+                        )
+                      : AnimatedBuilder(
+                          animation: Listenable.merge([
+                            _searchQuery,
+                            _filter,
+                            _dateFilter,
+                            _warrantyFilter,
+                            _technicianFilter,
+                            _visibleCount,
+                          ]),
+                          builder: (context, _) {
+                            final filtered = _filteredOrders;
+                            final totalItems = filtered.length;
+                            final currentVisible = _visibleCount.value.clamp(
+                              0,
+                              totalItems,
+                            );
 
-                        if (filtered.isEmpty) {
-                          return RefreshIndicator(
-                            onRefresh: _refreshOrders,
-                            child: ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              children: [
-                                SizedBox(
-                                  height: (screenSize.height - 200).clamp(
-                                    150.0,
-                                    600.0,
-                                  ),
-                                  child: _EmptyOrders(isDark: isDark),
-                                ),
-                                _buildInfiniteScrollFooter(0, 0, isDark, wide),
-                              ],
-                            ),
-                          );
-                        }
-                        return RefreshIndicator(
-                          onRefresh: _refreshOrders,
-                          child: ListView.builder(
-                            controller: _scrollController,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: EdgeInsets.fromLTRB(
-                              wide ? 20 : 22,
-                              4,
-                              wide ? 20 : 22,
-                              24,
-                            ),
-                            itemCount: pageItems.length + 1,
-                            itemBuilder: (context, index) {
-                              if (index == pageItems.length) {
-                                return _buildInfiniteScrollFooter(
-                                  pageItems.length,
-                                  totalItems,
-                                  isDark,
-                                  wide,
-                                );
-                              }
-                              return Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 980,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: _OrderCard(
-                                      order: pageItems[index],
-                                      isDark: isDark,
+                            final pageItems = filtered.sublist(
+                              0,
+                              currentVisible > totalItems
+                                  ? totalItems
+                                  : currentVisible,
+                            );
+
+                            if (filtered.isEmpty) {
+                              return RefreshIndicator(
+                                onRefresh: _refreshOrders,
+                                child: ListView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  children: [
+                                    SizedBox(
+                                      height: (screenSize.height - 260).clamp(
+                                        180.0,
+                                        520.0,
+                                      ),
+                                      child: _EmptyOrders(
+                                        isDark: isDark,
+                                        hasActiveFilters: _hasActiveFilters,
+                                        onResetFilters: _resetAllFilters,
+                                      ),
                                     ),
-                                  ),
+                                    _buildInfiniteScrollFooter(
+                                      0,
+                                      0,
+                                      isDark,
+                                      wide,
+                                    ),
+                                  ],
                                 ),
                               );
-                            },
-                          ),
-                        );
-                      },
-                    ),
+                            }
+
+                            return RefreshIndicator(
+                              onRefresh: _refreshOrders,
+                              child: ListView.builder(
+                                controller: _scrollController,
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: EdgeInsets.fromLTRB(
+                                  horizontalPadding,
+                                  4,
+                                  horizontalPadding,
+                                  24,
+                                ),
+                                itemCount: pageItems.length + 1,
+                                itemBuilder: (context, index) {
+                                  if (index == pageItems.length) {
+                                    return _buildInfiniteScrollFooter(
+                                      pageItems.length,
+                                      totalItems,
+                                      isDark,
+                                      wide,
+                                    );
+                                  }
+                                  return Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 980,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 10,
+                                        ),
+                                        child: _OrderCard(
+                                          order: pageItems[index],
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -773,36 +1254,17 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
           valueListenable: _warrantyFilter,
           builder: (context, currentFilter, _) {
             final isSelected = currentFilter == value;
-            return FilterChip(
-              label: Text(
-                '$label  $count${backend.hasMoreRepairOrders ? '+' : ''}',
-              ),
-              selected: isSelected,
-              onSelected: (selected) {
-                _warrantyFilter.value = selected ? value : null;
+            return OrderQuickFilterChip(
+              label: '$label ($count${backend.hasMoreRepairOrders ? '+' : ''})',
+              icon: value == true
+                  ? Icons.grid_view_rounded
+                  : LucideIcons.layers,
+              isDark: isDark,
+              active: isSelected,
+              showChevron: false,
+              onTap: () {
+                _warrantyFilter.value = isSelected ? null : value;
               },
-              backgroundColor: isDark
-                  ? AppColors.surfaceDark
-                  : const Color(0xFFF1F5F9),
-              selectedColor: AppColors.primary,
-              labelStyle: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isSelected
-                    ? Colors.white
-                    : (isDark
-                          ? AppColors.textSecondaryDark
-                          : AppColors.textSecondaryLight),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(
-                  color: isSelected
-                      ? AppColors.primary
-                      : (isDark ? AppColors.borderDark : AppColors.borderLight),
-                ),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             );
           },
         );
@@ -842,37 +1304,17 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
             final countLabel = status == null && currentWarrantyFilter == null
                 ? '${backend.repairOrdersTotal}'
                 : '$count${backend.hasMoreRepairOrders ? '+' : ''}';
-            return FilterChip(
-              label: Text('$label  $countLabel'),
+            return OrderStatusPillTab(
+              label: label,
+              countText: countLabel,
               selected: isSelected,
-              onSelected: (selected) {
-                _filter.value = selected ? status : null;
+              isDark: isDark,
+              onTap: () {
+                _filter.value = isSelected && status != null ? null : status;
                 if (status == null) {
                   _warrantyFilter.value = null;
                 }
               },
-              backgroundColor: isDark
-                  ? AppColors.surfaceDark
-                  : const Color(0xFFF1F5F9),
-              selectedColor: AppColors.primary,
-              labelStyle: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isSelected
-                    ? Colors.white
-                    : (isDark
-                          ? AppColors.textSecondaryDark
-                          : AppColors.textSecondaryLight),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(
-                  color: isSelected
-                      ? AppColors.primary
-                      : (isDark ? AppColors.borderDark : AppColors.borderLight),
-                ),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             );
           },
         );
@@ -888,23 +1330,19 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
   ) {
     final backend = context.watch<BackendDataProvider>();
     final hasMore = loadedCount < totalCount || backend.hasMoreRepairOrders;
-    final filtering =
-        _filter.value != null ||
-        _searchQuery.value.trim().isNotEmpty ||
-        _dateFilter.value != null ||
-        _warrantyFilter.value != null;
+    final filtering = _hasActiveFilters;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 980),
         child: Container(
-          margin: const EdgeInsets.only(top: 8, bottom: 24),
+          margin: const EdgeInsets.only(top: 4, bottom: 24),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: (isDark ? AppColors.surfaceDark : Colors.white).withValues(
-              alpha: 0.7,
+              alpha: 0.85,
             ),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isDark ? AppColors.borderDark : AppColors.borderLight,
             ),
@@ -916,6 +1354,12 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
                     ? 'Đã hiển thị $loadedCount kết quả • Đã tải ${backend.repairOrders.length}/${backend.repairOrdersTotal} đơn'
                     : 'Đã hiển thị $loadedCount/${backend.repairOrdersTotal} đơn hàng',
                 textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight,
+                ),
               ),
               if (backend.isLoadingMoreRepairOrders)
                 const Padding(
@@ -1027,353 +1471,16 @@ class _OrderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasPhone =
         order.customerPhone != null && order.customerPhone!.trim().isNotEmpty;
-    final assigneeText = order.assigneeNames.isNotEmpty
-        ? order.assigneeNames.join(', ')
-        : (order.assignedToName ?? 'Chưa phân công');
-    final secondaryColor = isDark
-        ? AppColors.textSecondaryDark
-        : AppColors.textSecondaryLight;
-    final primaryColor = isDark
-        ? AppColors.textPrimaryDark
-        : AppColors.textPrimaryLight;
 
-    return InkWell(
-      onTap: () => _showOrderDetail(context),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Header: Device Name + Order Code + Top-Right Badges ──
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: AppColors.infoLight,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    LucideIcons.wrench,
-                    size: 17,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        order.deviceName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: primaryColor,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        order.orderNumber,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 180),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _buildWarrantyBadge(),
-                      StatusBadge(
-                        status: order.status,
-                        size: 'sm',
-                        labelOverride: order.workflowStepName,
-                        hexColor: order.workflowStepColor,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF0F172A).withValues(alpha: 0.45)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isDark
-                      ? AppColors.borderDark.withValues(alpha: 0.6)
-                      : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // ── Cột trái: Tên khách + SĐT (bấm gọi nhanh) ──
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.person_outline,
-                                size: 14,
-                                color: secondaryColor,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  order.customerName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: primaryColor,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          InkWell(
-                            key: ValueKey('call-customer-${order.id}'),
-                            onTap: hasPhone
-                                ? () => _callCustomerPhone(
-                                    context,
-                                    order.customerPhone,
-                                  )
-                                : null,
-                            borderRadius: BorderRadius.circular(6),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  hasPhone
-                                      ? Icons.phone_in_talk_outlined
-                                      : Icons.phone_outlined,
-                                  size: 13.5,
-                                  color: hasPhone
-                                      ? AppColors.primary
-                                      : secondaryColor,
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    hasPhone
-                                        ? order.customerPhone!
-                                        : 'Chưa có SĐT',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: hasPhone
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: hasPhone
-                                          ? AppColors.primary
-                                          : secondaryColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    VerticalDivider(
-                      width: 16,
-                      thickness: 1,
-                      color: isDark
-                          ? AppColors.borderDark
-                          : const Color(0xFFE2E8F0),
-                    ),
-                    // ── Cột phải: Ngày nhận + Số seri ──
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.schedule,
-                                size: 13.5,
-                                color: secondaryColor,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  DateFormat(
-                                    'dd/MM/yyyy HH:mm',
-                                  ).format(order.createdAt.toLocal()),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: primaryColor,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.tag,
-                                size: 13.5,
-                                color: secondaryColor,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  _resolveSerial(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: secondaryColor,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            // ── Dòng phụ: Kỹ thuật viên phụ trách, Mô tả lỗi ngắn & Cảnh báo xác nhận ──
-            Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.engineering_outlined,
-                        size: 14,
-                        color: secondaryColor,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          assigneeText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: primaryColor,
-                          ),
-                        ),
-                      ),
-                      if (order.description != null &&
-                          order.description!.trim().isNotEmpty) ...[
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Text(
-                            '•',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: secondaryColor,
-                            ),
-                          ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            order.description!.trim(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: secondaryColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (order.isAwaitingCustomerConfirmation) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.warningLight,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: AppColors.warning.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 12,
-                          color: AppColors.warning,
-                        ),
-                        SizedBox(width: 3),
-                        Text(
-                          'Chờ xác nhận',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFB45309),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
+    return OrderManagerCard(
+      order: order,
+      isDark: isDark,
+      warrantyBadge: _buildWarrantyBadge(),
+      resolvedSerial: _resolveSerial(),
+      onTapCard: () => _showOrderDetail(context),
+      onCallCustomer: hasPhone
+          ? () => _callCustomerPhone(context, order.customerPhone)
+          : null,
     );
   }
 
@@ -1570,28 +1677,43 @@ class _OrderDetailSheet extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(14),
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isDark ? AppColors.borderDark : AppColors.borderLight,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(
+              0xFF172033,
+            ).withValues(alpha: isDark ? 0.16 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: AppColors.primary),
-              const SizedBox(width: 6),
+              Icon(
+                icon,
+                size: 16,
+                color: isDark
+                    ? const Color(0xFF60A5FA)
+                    : OrderManagerPalette.primaryDark,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: isDark
                         ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
+                        : OrderManagerPalette.onSurfaceLight,
                   ),
                 ),
               ),
@@ -1625,7 +1747,9 @@ class _OrderDetailSheet extends StatelessWidget {
         maxHeight: MediaQuery.sizeOf(context).height * 0.9,
       ),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
+        color: isDark
+            ? AppColors.backgroundDark
+            : OrderManagerPalette.surfaceLight,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SafeArea(
@@ -1646,71 +1770,92 @@ class _OrderDetailSheet extends StatelessWidget {
                         padding: EdgeInsets.zero,
                       ),
                       icon: const Icon(
-                        Icons.delete_outline,
+                        LucideIcons.trash2,
                         color: AppColors.error,
-                        size: 20,
+                        size: 18,
                       ),
                     )
                   : null,
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ── Tóm tắt thiết bị & trạng thái ──
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: AppColors.infoLight,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            LucideIcons.wrench,
-                            size: 22,
-                            color: AppColors.primary,
-                          ),
+                    // ── Tóm tắt thiết bị & trạng thái (Stitch Order Detail header) ──
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.surfaceDark : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.borderDark
+                              : AppColors.borderLight,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                order.deviceName,
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? AppColors.textPrimaryDark
-                                      : AppColors.textPrimaryLight,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? OrderManagerPalette.primary.withValues(
+                                      alpha: 0.16,
+                                    )
+                                  : OrderManagerPalette.primaryLight,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              LucideIcons.wrench,
+                              size: 20,
+                              color: isDark
+                                  ? const Color(0xFF60A5FA)
+                                  : OrderManagerPalette.primaryDark,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  order.deviceName,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? AppColors.textPrimaryDark
+                                        : OrderManagerPalette.onSurfaceLight,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                order.orderNumber,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w700,
+                                const SizedBox(height: 2),
+                                Text(
+                                  order.orderNumber,
+                                  style: AppTypography.metric(
+                                    fontSize: 12.5,
+                                    color: isDark
+                                        ? const Color(0xFF60A5FA)
+                                        : OrderManagerPalette.primaryDark,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        StatusBadge(
-                          status: order.status,
-                          labelOverride: order.workflowStepName,
-                          hexColor: order.workflowStepColor,
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          StatusBadge(
+                            status: order.status,
+                            labelOverride: order.workflowStepName,
+                            hexColor: order.workflowStepColor,
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     if (order.isAwaitingCustomerConfirmation) ...[
                       Container(
                         width: double.infinity,
@@ -2170,6 +2315,20 @@ class _OrderDetailSheet extends StatelessWidget {
                         AppPermission.cancelRepairOrders,
                       ],
                       child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          foregroundColor: isDark
+                              ? const Color(0xFF60A5FA)
+                              : OrderManagerPalette.primaryDark,
+                          side: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF60A5FA)
+                                : OrderManagerPalette.primary,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
                         onPressed:
                             context.watch<AuthProvider>().canAny(const [
                               AppPermission.updateRepairOrderStatus,
@@ -2203,7 +2362,7 @@ class _OrderDetailSheet extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.sync, size: 17),
+                            Icon(LucideIcons.refreshCw, size: 15),
                             SizedBox(width: 6),
                             Flexible(
                               child: Text(
@@ -2216,7 +2375,7 @@ class _OrderDetailSheet extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: PermissionGate.any(
                       permissions: const [
@@ -2226,6 +2385,15 @@ class _OrderDetailSheet extends StatelessWidget {
                         AppPermission.deleteRepairMedia,
                       ],
                       child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          backgroundColor: OrderManagerPalette.primaryDark,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
                         onPressed:
                             context.watch<AuthProvider>().canAny(const [
                               AppPermission.updateRepairOrders,
@@ -2257,7 +2425,7 @@ class _OrderDetailSheet extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.edit_outlined, size: 17),
+                            Icon(LucideIcons.pencil, size: 15),
                             SizedBox(width: 6),
                             Flexible(
                               child: Text(
@@ -3156,44 +3324,100 @@ class _DeviceDetailCard extends StatelessWidget {
 
 class _EmptyOrders extends StatelessWidget {
   final bool isDark;
+  final bool hasActiveFilters;
+  final VoidCallback? onResetFilters;
 
-  const _EmptyOrders({required this.isDark});
+  const _EmptyOrders({
+    required this.isDark,
+    this.hasActiveFilters = false,
+    this.onResetFilters,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            LucideIcons.searchX,
-            size: 44,
-            color: isDark
-                ? AppColors.textSecondaryDark
-                : AppColors.textSecondaryLight,
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'Không tìm thấy đơn',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: isDark
-                  ? AppColors.textPrimaryDark
-                  : AppColors.textPrimaryLight,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : AppColors.borderLight,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Thử thay đổi từ khóa hoặc bộ lọc',
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark
-                  ? AppColors.textSecondaryDark
-                  : AppColors.textSecondaryLight,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? OrderManagerPalette.primary.withValues(alpha: 0.2)
+                      : OrderManagerPalette.primaryLight,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  LucideIcons.inbox,
+                  size: 24,
+                  color: isDark
+                      ? const Color(0xFF93C5FD)
+                      : OrderManagerPalette.primaryDark,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Không tìm thấy đơn hàng',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDark
+                      ? AppColors.textPrimaryDark
+                      : OrderManagerPalette.onSurfaceLight,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Không có đơn hàng nào khớp với từ khóa hoặc bộ lọc hiện tại.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight,
+                ),
+              ),
+              if (hasActiveFilters && onResetFilters != null) ...[
+                const SizedBox(height: 16),
+                TextButton(
+                  onPressed: onResetFilters,
+                  style: TextButton.styleFrom(
+                    backgroundColor: isDark
+                        ? OrderManagerPalette.primary.withValues(alpha: 0.22)
+                        : OrderManagerPalette.primaryLight,
+                    foregroundColor: isDark
+                        ? const Color(0xFF93C5FD)
+                        : OrderManagerPalette.primaryDark,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Đặt lại bộ lọc',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -3214,28 +3438,80 @@ class _ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.cloud_off, size: 42, color: AppColors.error),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isDark
-                    ? AppColors.textPrimaryDark
-                    : AppColors.textPrimaryLight,
+        padding: const EdgeInsets.all(20),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.error.withValues(alpha: 0.2)
+                      : OrderManagerPalette.cancelledBgLight,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  LucideIcons.wifiOff,
+                  size: 24,
+                  color: isDark
+                      ? const Color(0xFFFCA5A5)
+                      : OrderManagerPalette.cancelledFgLight,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Thử lại'),
-            ),
-          ],
+              const SizedBox(height: 14),
+              Text(
+                'Không thể tải dữ liệu',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDark
+                      ? AppColors.textPrimaryDark
+                      : OrderManagerPalette.onSurfaceLight,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: isDark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: onRetry,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isDark
+                      ? AppColors.brandBlue
+                      : OrderManagerPalette.primaryDark,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(LucideIcons.rotateCw, size: 16),
+                label: const Text('Thử lại'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3569,15 +3845,22 @@ class _EditOrderSheetState extends State<_EditOrderSheet> {
       filled: true,
       fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(
           color: isDark ? AppColors.borderDark : AppColors.borderLight,
         ),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(
           color: isDark ? AppColors.borderDark : AppColors.borderLight,
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(
+          color: OrderManagerPalette.primary,
+          width: 1.5,
         ),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -3953,13 +4236,20 @@ class _FormSectionCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF0F172A).withValues(alpha: 0.5)
-            : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(14),
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isDark ? AppColors.borderDark : AppColors.borderLight,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(
+              0xFF172033,
+            ).withValues(alpha: isDark ? 0.16 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -3968,16 +4258,24 @@ class _FormSectionCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(icon, size: 17, color: AppColors.primary),
-                const SizedBox(width: 7),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: isDark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
+                Icon(
+                  icon,
+                  size: 16,
+                  color: isDark
+                      ? const Color(0xFF60A5FA)
+                      : OrderManagerPalette.primaryDark,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: isDark
+                          ? AppColors.textPrimaryDark
+                          : OrderManagerPalette.onSurfaceLight,
+                    ),
                   ),
                 ),
               ],
@@ -5161,7 +5459,9 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
           maxHeight: MediaQuery.sizeOf(context).height * 0.92,
         ),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
+          color: isDark
+              ? AppColors.backgroundDark
+              : OrderManagerPalette.surfaceLight,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Material(
@@ -5177,7 +5477,7 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
                   child: SingleChildScrollView(
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
                     child: Form(
                       key: _formKey,
                       child: Column(
@@ -5518,12 +5818,20 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
                   ),
                   child: SizedBox(
                     width: double.infinity,
-                    height: 48,
+                    height: 46,
                     child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: OrderManagerPalette.primaryDark,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
                       onPressed: _isLoading ? null : _createOrder,
                       icon: _isLoading
                           ? const SizedBox.shrink()
-                          : const Icon(Icons.add_circle_outline, size: 18),
+                          : const Icon(LucideIcons.plus, size: 17),
                       label: _isLoading
                           ? const SizedBox(
                               height: 20,
@@ -5538,7 +5846,7 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
                           : const Text(
                               'Tạo đơn hàng',
                               style: TextStyle(
-                                fontSize: 15,
+                                fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -5592,15 +5900,22 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
         filled: true,
         fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
             color: isDark ? AppColors.borderDark : AppColors.borderLight,
           ),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
             color: isDark ? AppColors.borderDark : AppColors.borderLight,
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(
+            color: OrderManagerPalette.primary,
+            width: 1.5,
           ),
         ),
         contentPadding: const EdgeInsets.symmetric(
@@ -5709,7 +6024,9 @@ class _TechnicianMultiSelectBottomSheetState
           maxHeight: MediaQuery.sizeOf(context).height * 0.82,
         ),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
+          color: isDark
+              ? AppColors.backgroundDark
+              : OrderManagerPalette.surfaceLight,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Material(
@@ -5728,15 +6045,19 @@ class _TechnicianMultiSelectBottomSheetState
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
+                      color: isDark
+                          ? OrderManagerPalette.primary.withValues(alpha: 0.16)
+                          : OrderManagerPalette.primaryLight,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
                       'Đã chọn (${_selected.length})',
-                      style: const TextStyle(
+                      style: AppTypography.metric(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
+                        color: isDark
+                            ? const Color(0xFF60A5FA)
+                            : OrderManagerPalette.primaryDark,
                       ),
                     ),
                   ),
@@ -5754,10 +6075,10 @@ class _TechnicianMultiSelectBottomSheetState
                         style: const TextStyle(fontSize: 13.5),
                         decoration: InputDecoration(
                           hintText: 'Tìm theo tên hoặc mã nhân viên...',
-                          prefixIcon: const Icon(Icons.search, size: 19),
+                          prefixIcon: const Icon(LucideIcons.search, size: 18),
                           suffixIcon: _searchQuery.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 17),
+                                  icon: const Icon(LucideIcons.x, size: 16),
                                   onPressed: () {
                                     _searchController.clear();
                                     setState(() => _searchQuery = '');
@@ -5766,14 +6087,14 @@ class _TechnicianMultiSelectBottomSheetState
                               : null,
                           filled: true,
                           fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : const Color(0xFFF8FAFC),
+                              ? AppColors.surfaceDark
+                              : Colors.white,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 10,
                           ),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
                             borderSide: BorderSide(
                               color: isDark
                                   ? AppColors.borderDark
@@ -5781,11 +6102,18 @@ class _TechnicianMultiSelectBottomSheetState
                             ),
                           ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
                             borderSide: BorderSide(
                               color: isDark
                                   ? AppColors.borderDark
                                   : AppColors.borderLight,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: OrderManagerPalette.primary,
+                              width: 1.5,
                             ),
                           ),
                         ),
@@ -5893,7 +6221,7 @@ class _TechnicianMultiSelectBottomSheetState
 
                             return InkWell(
                               key: ValueKey('technician-picker-row-${tech.id}'),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(16),
                               onTap: () => _toggleTechnician(tech.id),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -5902,16 +6230,18 @@ class _TechnicianMultiSelectBottomSheetState
                                 ),
                                 decoration: BoxDecoration(
                                   color: isChecked
-                                      ? AppColors.primary.withValues(
-                                          alpha: isDark ? 0.16 : 0.07,
-                                        )
+                                      ? (isDark
+                                            ? OrderManagerPalette.primary
+                                                  .withValues(alpha: 0.16)
+                                            : OrderManagerPalette.primaryLight
+                                                  .withValues(alpha: 0.55))
                                       : (isDark
-                                            ? const Color(0xFF1E293B)
-                                            : const Color(0xFFF8FAFC)),
-                                  borderRadius: BorderRadius.circular(12),
+                                            ? AppColors.surfaceDark
+                                            : Colors.white),
+                                  borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
                                     color: isChecked
-                                        ? AppColors.primary
+                                        ? OrderManagerPalette.primary
                                         : (isDark
                                               ? AppColors.borderDark
                                               : AppColors.borderLight),
@@ -5921,12 +6251,14 @@ class _TechnicianMultiSelectBottomSheetState
                                 child: Row(
                                   children: [
                                     CircleAvatar(
-                                      radius: 19,
+                                      radius: 20,
                                       backgroundColor: isChecked
-                                          ? AppColors.primary
-                                          : AppColors.primary.withValues(
-                                              alpha: 0.14,
-                                            ),
+                                          ? OrderManagerPalette.primaryDark
+                                          : (isDark
+                                                ? OrderManagerPalette.primary
+                                                      .withValues(alpha: 0.18)
+                                                : OrderManagerPalette
+                                                      .primaryLight),
                                       child: Text(
                                         _givenNameInitial(tech.name),
                                         style: TextStyle(
@@ -5934,7 +6266,10 @@ class _TechnicianMultiSelectBottomSheetState
                                           fontWeight: FontWeight.w700,
                                           color: isChecked
                                               ? Colors.white
-                                              : AppColors.primary,
+                                              : (isDark
+                                                    ? const Color(0xFF60A5FA)
+                                                    : OrderManagerPalette
+                                                          .primaryDark),
                                         ),
                                       ),
                                     ),
@@ -5951,13 +6286,14 @@ class _TechnicianMultiSelectBottomSheetState
                                               fontWeight: FontWeight.w700,
                                               color: isDark
                                                   ? AppColors.textPrimaryDark
-                                                  : AppColors.textPrimaryLight,
+                                                  : OrderManagerPalette
+                                                        .onSurfaceLight,
                                             ),
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
                                             subtitle,
-                                            style: TextStyle(
+                                            style: AppTypography.metric(
                                               fontSize: 12,
                                               color: secondaryColor,
                                             ),
@@ -5967,10 +6303,9 @@ class _TechnicianMultiSelectBottomSheetState
                                     ),
                                     Checkbox(
                                       value: isChecked,
-                                      activeColor: AppColors.primary,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(5),
-                                      ),
+                                      activeColor:
+                                          OrderManagerPalette.primaryDark,
+                                      shape: const CircleBorder(),
                                       onChanged: (_) =>
                                           _toggleTechnician(tech.id),
                                     ),
@@ -5998,15 +6333,30 @@ class _TechnicianMultiSelectBottomSheetState
                     children: [
                       Expanded(
                         child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
                           onPressed: () => Navigator.pop(context),
                           child: const Text('Hủy'),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: ElevatedButton(
                           key: const ValueKey(
                             'technician-picker-confirm-button',
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            backgroundColor: OrderManagerPalette.primaryDark,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                           onPressed: () => Navigator.pop(context, _selected),
                           child: Text('Chọn (${_selected.length})'),

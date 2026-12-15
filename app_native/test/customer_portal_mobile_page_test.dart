@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:system_inverter_likenew/app/theme_provider.dart';
 import 'package:system_inverter_likenew/screens/customer_portal_mobile_page.dart';
 import 'package:system_inverter_likenew/theme/app_colors.dart';
+import 'package:system_inverter_likenew/widgets/navigation/soft_navy_header_background.dart';
 import 'package:system_inverter_likenew/utils/api_client.dart';
 import 'package:system_inverter_likenew/utils/auth_provider.dart';
 
@@ -136,14 +137,22 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify synchronized solid brandNavy AppBar with centered logo (no gradient hero)
+    // Verify synchronized Soft Navy Blue gradient AppBar with centered logo
     expect(find.byKey(const ValueKey('home_hero_header')), findsNothing);
     expect(find.byKey(const ValueKey('home_app_bar')), findsOneWidget);
     final homeAppBar = tester.widget<AppBar>(
       find.byKey(const ValueKey('home_app_bar')),
     );
-    expect(homeAppBar.backgroundColor, AppColors.brandNavy);
+    expect(homeAppBar.backgroundColor, Colors.transparent);
+    expect(homeAppBar.foregroundColor, AppColors.headerForegroundLight);
     expect(homeAppBar.centerTitle, isTrue);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('home_app_bar')),
+        matching: find.byType(SoftNavyHeaderBackground),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('home_header_logo')), findsOneWidget);
 
     // Verify greeting below AppBar, 4 icon-only actions below greeting & above banner

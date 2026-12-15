@@ -47,6 +47,22 @@ class AppColors {
   static const Color gradientMiddle = brandNavy;
   static const Color gradientEnd = Color(0xFF0A1F3C);
 
+  // Soft Navy Blue header gradient tokens (Light: #E5EDF8 -> #F2F6FC -> #FFFFFF)
+  static const Color headerGradientTopLight = Color(0xFFE5EDF8);
+  static const Color headerGradientMidLight = Color(0xFFF2F6FC);
+  static const Color headerGradientBottomLight = Color(0xFFFFFFFF);
+  static const Color headerForegroundLight = brandNavy;
+  static const Color headerSubtitleLight = textSecondaryLight;
+  static const Color headerBorderLight = Color(0xFFDCE6F4);
+
+  // Soft Navy header gradient tokens for Dark mode
+  static const Color headerGradientTopDark = Color(0xFF16243B);
+  static const Color headerGradientMidDark = Color(0xFF101C30);
+  static const Color headerGradientBottomDark = backgroundDark;
+  static const Color headerForegroundDark = textPrimaryDark;
+  static const Color headerSubtitleDark = textSecondaryDark;
+  static const Color headerBorderDark = Color(0xFF23344F);
+
   // Accent colors
   static const Color purple = Color(0xFF9333EA); // purple-600
   static const Color purpleLight = Color(0xFFF3E8FF); // purple-100

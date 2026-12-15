@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../app/theme_provider.dart';
 import '../../screens/privacy_policy_page.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_typography.dart';
 import '../../utils/update_provider.dart';
+import '../repair_orders/order_manager_widgets.dart';
 
 /// Dedicated Customer Profile & App Settings page shown on the "Cá nhân" navbar tab.
 /// Displays customer name & enterprise partner identity, quick links to Warranty/Support,
@@ -107,10 +109,10 @@ class CustomerProfileView extends StatelessWidget {
     final border = isDark ? AppColors.borderDark : const Color(0xFFE2E8F0);
     final textPrimary = isDark
         ? AppColors.textPrimaryDark
-        : const Color(0xFF0F172A);
+        : OrderManagerPalette.onSurfaceLight;
     final textSecondary = isDark
         ? AppColors.textSecondaryDark
-        : const Color(0xFF64748B);
+        : AppColors.textSecondaryLight;
 
     final codeDisplay = customerCode.isNotEmpty
         ? customerCode
@@ -135,16 +137,21 @@ class CustomerProfileView extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [AppColors.brandNavy, AppColors.brandBlue],
+                  colors: [
+                    OrderManagerPalette.primaryDark,
+                    OrderManagerPalette.primary,
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.brandNavy.withValues(alpha: 0.24),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
+                    color: OrderManagerPalette.primaryDark.withValues(
+                      alpha: 0.2,
+                    ),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
                   ),
                 ],
               ),
@@ -260,16 +267,19 @@ class CustomerProfileView extends StatelessWidget {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [AppColors.brandNavy, AppColors.brandBlue],
+                colors: [
+                  OrderManagerPalette.primaryDark,
+                  OrderManagerPalette.primary,
+                ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.brandNavy.withValues(alpha: 0.24),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+                  color: OrderManagerPalette.primaryDark.withValues(alpha: 0.2),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
                 ),
               ],
             ),
@@ -394,9 +404,9 @@ class CustomerProfileView extends StatelessWidget {
                           if (formattedPhone.isNotEmpty)
                             Text(
                               formattedPhone,
-                              style: TextStyle(
+                              style: AppTypography.metric(
                                 fontSize: 12,
-                                color: Colors.white.withValues(alpha: 0.78),
+                                color: Colors.white.withValues(alpha: 0.85),
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -501,11 +511,10 @@ class CustomerProfileView extends StatelessWidget {
                         Expanded(
                           child: Text(
                             '#$codeDisplay',
-                            style: const TextStyle(
-                              fontSize: 12,
+                            style: AppTypography.metric(
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
-                              fontFamily: 'monospace',
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -627,11 +636,20 @@ class CustomerProfileView extends StatelessWidget {
             key: settingsSectionKey,
             decoration: BoxDecoration(
               color: surface,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(color: border),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(
+                    0xFF172033,
+                  ).withValues(alpha: isDark ? 0.16 : 0.04),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
               child: Column(
                 children: [
                   // Theme mode setting (System / Light / Dark)
@@ -654,9 +672,7 @@ class CustomerProfileView extends StatelessWidget {
                       final segmentBg = isDark
                           ? AppColors.backgroundDark
                           : const Color(0xFFF1F5F9);
-                      final selectedBg = isDark
-                          ? AppColors.brandBlue
-                          : AppColors.brandNavy;
+                      final selectedBg = OrderManagerPalette.primaryDark;
 
                       Widget buildModeOption({
                         required Key key,
@@ -936,15 +952,15 @@ class CustomerProfileView extends StatelessWidget {
   }) {
     return Material(
       color: surface,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         key: key,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: border),
           ),
           child: Row(

@@ -16,12 +16,17 @@ import '../utils/chat_provider.dart';
 import '../utils/notification_provider.dart';
 import '../models/app_permission.dart';
 import '../models/app_banner.dart';
+import '../models/repair_order.dart';
+import '../theme/app_typography.dart';
 import '../widgets/navigation/mobile_navigation_bar.dart';
 import '../widgets/quick_booking_sheet.dart';
 import '../widgets/app_banner_carousel.dart';
 import '../widgets/interactive_bounce.dart';
 import '../widgets/directional_slide_switcher.dart';
 import '../widgets/navigation/mobile_dashboard_app_bar.dart';
+import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_manager_widgets.dart';
+import '../widgets/status_badge.dart';
 import '../app/theme_provider.dart';
 import '../theme/app_colors.dart';
 import 'profile_page.dart';
@@ -55,6 +60,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late int _currentNavTab; // 0: Home, 1: Book (+), 2: Profile
   bool _navigatingBack = false;
+  final ValueNotifier<bool> _isHeaderScrolled = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -83,7 +89,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _isHeaderScrolled.dispose();
     super.dispose();
+  }
+
+  bool _handleBodyScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
+      return false;
+    }
+    final scrolled = notification.metrics.pixels > 8;
+    if (_isHeaderScrolled.value != scrolled) {
+      _isHeaderScrolled.value = scrolled;
+    }
+    return false;
   }
 
   List<Map<String, dynamic>> get _categories => const [
@@ -93,8 +111,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'tooltip': 'Dashboard - Bảng điều khiển',
       'tabIndex': MainTabs.dashboard,
       'icon': LucideIcons.layoutDashboard,
-      'bgColor': Color(0xFFEFF6FF),
-      'textColor': Color(0xFF2563EB),
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
       'borderColor': Color(0xFFBFDBFE),
     },
     {
@@ -102,9 +120,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'label': 'Đơn hàng',
       'tooltip': 'Đơn sửa chữa',
       'tabIndex': MainTabs.repairOrders,
-      'icon': LucideIcons.wrench,
-      'bgColor': Color(0xFFEFF6FF),
-      'textColor': Color(0xFF2563EB),
+      'icon': LucideIcons.clipboardList,
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
       'borderColor': Color(0xFFBFDBFE),
     },
     {
@@ -112,9 +130,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'label': 'Kho',
       'tooltip': 'Kho linh kiện',
       'tabIndex': MainTabs.warehouse,
-      'icon': LucideIcons.boxes,
-      'bgColor': Color(0xFFEFF6FF),
-      'textColor': Color(0xFF2563EB),
+      'icon': LucideIcons.cpu,
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
       'borderColor': Color(0xFFBFDBFE),
     },
     {
@@ -123,28 +141,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'tooltip': 'Tin nhắn trao đổi',
       'tabIndex': MainTabs.messages,
       'icon': LucideIcons.messageSquare,
-      'bgColor': Color(0xFFEEF2FF),
-      'textColor': Color(0xFF4F46E5),
-      'borderColor': Color(0xFFC7D2FE),
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
+      'borderColor': Color(0xFFBFDBFE),
     },
     {
       'id': 'employee_management',
       'label': 'Nhân viên',
       'tooltip': 'Quản lý nhân viên & tài khoản',
       'tabIndex': MainTabs.employeeManagement,
-      'icon': LucideIcons.users,
-      'bgColor': Color(0xFFEEF2FF),
-      'textColor': Color(0xFF4F46E5),
-      'borderColor': Color(0xFFC7D2FE),
+      'icon': LucideIcons.hardHat,
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
+      'borderColor': Color(0xFFBFDBFE),
     },
     {
       'id': 'customers',
       'label': 'Khách hàng',
       'tooltip': 'Hồ sơ & danh bạ khách hàng',
       'tabIndex': MainTabs.customers,
-      'icon': LucideIcons.contact,
-      'bgColor': Color(0xFFEFF6FF),
-      'textColor': Color(0xFF2563EB),
+      'icon': LucideIcons.users,
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
       'borderColor': Color(0xFFBFDBFE),
     },
     {
@@ -152,8 +170,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'label': 'Đi công trình',
       'tooltip': 'Báo cáo đi công trình',
       'icon': LucideIcons.briefcase,
-      'bgColor': Color(0xFFFEF3C7),
-      'textColor': Color(0xFFD97706),
+      'bgColor': OrderManagerPalette.pendingBgLight,
+      'textColor': OrderManagerPalette.pendingFgLight,
       'borderColor': Color(0xFFFDE68A),
     },
   ];
@@ -173,6 +191,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _navigatingBack = goingBack;
       _currentNavTab = tabIndex;
     });
+    if (_isHeaderScrolled.value) {
+      _isHeaderScrolled.value = false;
+    }
   }
 
   void _goBackHome() {
@@ -250,6 +271,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 _buildServiceCategories(isDark),
                 const SizedBox(height: 12),
 
+                // Quick Order Stats & Recent Orders (Stitch Home sections, shown when real orders exist)
+                _buildQuickOrderOverview(isDark),
+
                 // Field Work Requests / Báo cáo công trình section
                 const FieldWorkRequests(),
                 const SizedBox(height: 12),
@@ -282,31 +306,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: Scaffold(
         backgroundColor: isDark
             ? AppColors.backgroundDark
-            : const Color(0xFFF8FAFC),
+            : OrderManagerPalette.surfaceLight,
         appBar: DashboardMobileAppBar(
           isDark: isDark,
           showBack: _currentNavTab != 0 || Navigator.canPop(context),
-          notificationBadge: badgeStr,
           onToggleTheme: () => context.read<ThemeProvider>().toggleTheme(),
-          onToggleNotifications: () => _navigateToTab(MainTabs.notifications),
-          showNotification: false,
+          isScrolledListenable: _isHeaderScrolled,
           onBack: _currentNavTab == 2
               ? _goBackHome
               : () => Navigator.of(context).maybePop(),
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              // Middle Content (slides left when navigating forward, right when returning)
-              Expanded(
-                child: ClipRect(
-                  child: DirectionalSlideSwitcher(
-                    isForward: !_navigatingBack,
-                    child: middleContent,
-                  ),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _handleBodyScroll,
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SoftNavyHeaderAmbientTransition(isDark: isDark),
                 ),
-              ),
-            ],
+                Column(
+                  children: [
+                    // Middle Content (slides left when navigating forward, right when returning)
+                    Expanded(
+                      child: ClipRect(
+                        child: DirectionalSlideSwitcher(
+                          isForward: !_navigatingBack,
+                          child: middleContent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         bottomNavigationBar: widget.showBottomNav
@@ -371,13 +406,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Xin chào, $userName 👋',
+          'Xin chào $userName',
           style: TextStyle(
             fontSize: 20,
-            height: 1.15,
-            fontWeight: FontWeight.w800,
-            color: isDark ? AppColors.textPrimaryDark : const Color(0xFF0F172A),
-            letterSpacing: -0.4,
+            height: 1.18,
+            fontWeight: FontWeight.w700,
+            color: isDark
+                ? AppColors.textPrimaryDark
+                : OrderManagerPalette.onSurfaceLight,
+            letterSpacing: -0.3,
           ),
         ),
         const SizedBox(height: 2),
@@ -506,6 +543,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } catch (_) {}
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -513,104 +551,93 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             Text(
               'Chức năng',
               style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
                 color: isDark
                     ? AppColors.textPrimaryDark
-                    : const Color(0xFF0F172A),
+                    : OrderManagerPalette.onSurfaceLight,
                 letterSpacing: -0.2,
               ),
             ),
           ],
         ),
         const SizedBox(height: 10),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: categories.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 5,
-            crossAxisSpacing: 6,
-            mainAxisSpacing: 8,
-            mainAxisExtent: 68 + MediaQuery.textScalerOf(context).scale(24),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(
+                  0xFF172033,
+                ).withValues(alpha: isDark ? 0.18 : 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-          itemBuilder: (context, index) {
-            final cat = categories[index];
-            final tabIndex = (cat['tabIndex'] as int?) ?? MainTabs.dashboard;
-            final label = cat['label']?.toString() ?? '';
-            final tooltip = cat['tooltip']?.toString() ?? label;
-            final baseBgColor =
-                cat['bgColor'] as Color? ?? const Color(0xFFEFF6FF);
-            final baseTextColor =
-                cat['textColor'] as Color? ?? const Color(0xFF2563EB);
-            final baseBorderColor =
-                cat['borderColor'] as Color? ?? const Color(0xFFBFDBFE);
-            final iconData = cat['icon'] is IconData
-                ? cat['icon'] as IconData
-                : null;
-            final iconText = cat['icon'] is String
-                ? cat['icon'] as String
-                : null;
-            final catId = cat['id']?.toString() ?? '';
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: categories.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 10,
+              mainAxisExtent: 64 + MediaQuery.textScalerOf(context).scale(26),
+            ),
+            itemBuilder: (context, index) {
+              final cat = categories[index];
+              final tabIndex = (cat['tabIndex'] as int?) ?? MainTabs.dashboard;
+              final label = cat['label']?.toString() ?? '';
+              final tooltip = cat['tooltip']?.toString() ?? label;
+              final baseBgColor =
+                  cat['bgColor'] as Color? ?? OrderManagerPalette.primaryLight;
+              final baseTextColor =
+                  cat['textColor'] as Color? ?? OrderManagerPalette.primaryDark;
+              final iconData = cat['icon'] is IconData
+                  ? cat['icon'] as IconData
+                  : null;
+              final iconText = cat['icon'] is String
+                  ? cat['icon'] as String
+                  : null;
+              final catId = cat['id']?.toString() ?? '';
 
-            final effectiveColor = isDark
-                ? _getDarkCategoryTone(baseTextColor)
-                : baseTextColor;
-            final iconBgColor = isDark
-                ? effectiveColor.withValues(alpha: 0.16)
-                : baseBgColor;
-            final iconBorderColor = isDark
-                ? effectiveColor.withValues(alpha: 0.35)
-                : baseBorderColor;
+              final effectiveColor = isDark
+                  ? _getDarkCategoryTone(baseTextColor)
+                  : baseTextColor;
+              final iconBgColor = isDark
+                  ? effectiveColor.withValues(alpha: 0.16)
+                  : baseBgColor;
 
-            return Tooltip(
-              message: tooltip,
-              child: InteractiveBounce(
-                key: ValueKey('category-$catId'),
-                scaleDown: 0.94,
-                onTap: () {
-                  if (catId == 'field_work') {
-                    showFieldWorkBottomSheet(context, isDark: isDark);
-                    return;
-                  }
-                  final auth = context.read<AuthProvider>();
-                  if (!canAccessMainTab(auth, tabIndex)) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Bạn không có quyền truy cập chức năng $label.',
+              return Tooltip(
+                message: tooltip,
+                child: InteractiveBounce(
+                  key: ValueKey('category-$catId'),
+                  scaleDown: 0.94,
+                  onTap: () {
+                    if (catId == 'field_work') {
+                      showFieldWorkBottomSheet(context, isDark: isDark);
+                      return;
+                    }
+                    final auth = context.read<AuthProvider>();
+                    if (!canAccessMainTab(auth, tabIndex)) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Bạn không có quyền truy cập chức năng $label.',
+                          ),
+                          duration: const Duration(seconds: 2),
                         ),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                    return;
-                  }
-                  _navigateToTab(tabIndex);
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 8,
-                    horizontal: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceDark : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark
-                          ? AppColors.borderDark
-                          : const Color(0xFFE2E8F0),
-                      width: 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.2 : 0.025,
-                        ),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
+                      );
+                      return;
+                    }
+                    _navigateToTab(tabIndex);
+                  },
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -618,15 +645,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         clipBehavior: Clip.none,
                         children: [
                           Container(
-                            width: 42,
-                            height: 42,
+                            width: 44,
+                            height: 44,
                             decoration: BoxDecoration(
                               color: iconBgColor,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: iconBorderColor.withValues(alpha: 0.85),
-                                width: 1.0,
-                              ),
+                              borderRadius: BorderRadius.circular(12),
                             ),
                             child: Center(
                               child: iconData != null
@@ -664,9 +687,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   unreadChats > 99
                                       ? '99+'
                                       : unreadChats.toString(),
-                                  style: const TextStyle(
+                                  style: AppTypography.metric(
                                     fontSize: 9,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w700,
                                     color: Colors.white,
                                   ),
                                 ),
@@ -681,30 +704,278 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                           color: isDark
                               ? AppColors.textPrimaryDark
-                              : const Color(0xFF1E293B),
+                              : OrderManagerPalette.onSurfaceLight,
                           height: 1.15,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ],
     );
   }
 
+  Widget _buildQuickOrderOverview(bool isDark) {
+    final auth = context.watch<AuthProvider>();
+    if (!auth.can(AppPermission.viewRepairOrders)) {
+      return const SizedBox.shrink();
+    }
+    final backend = Provider.of<BackendDataProvider?>(context);
+    if (backend == null || backend.repairOrders.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final orders = backend.repairOrders;
+    final pendingCount = orders
+        .where(
+          (o) =>
+              o.status == RepairOrderStatus.pending ||
+              o.status == RepairOrderStatus.waitingForCheck ||
+              o.status == RepairOrderStatus.checking,
+        )
+        .length;
+    final inProgressCount = orders
+        .where(
+          (o) =>
+              o.status == RepairOrderStatus.inProgress ||
+              o.status == RepairOrderStatus.checked,
+        )
+        .length;
+    final completedCount = orders
+        .where(
+          (o) =>
+              o.status == RepairOrderStatus.completed ||
+              o.status == RepairOrderStatus.delivered,
+        )
+        .length;
+    final totalCount = orders.length;
+    final recentOrders = orders.take(2).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Stitch "Thống kê nhanh"
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Thống kê nhanh',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? AppColors.textPrimaryDark
+                    : OrderManagerPalette.onSurfaceLight,
+                letterSpacing: -0.2,
+              ),
+            ),
+            InkWell(
+              onTap: () => _navigateToTab(MainTabs.repairOrders),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Xem chi tiết',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? const Color(0xFF60A5FA)
+                            : OrderManagerPalette.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      LucideIcons.arrowRight,
+                      size: 14,
+                      color: isDark
+                          ? const Color(0xFF60A5FA)
+                          : OrderManagerPalette.primaryDark,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        IntrinsicHeight(
+          child: OrderSummarySection(
+            isDark: isDark,
+            totalCount: totalCount,
+            pendingCount: pendingCount,
+            inProgressCount: inProgressCount,
+            completedCount: completedCount,
+            hasMoreOrders: backend.hasMoreRepairOrders,
+            activeBucket: null,
+            onSelectBucket: (_) => _navigateToTab(MainTabs.repairOrders),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Stitch "Đơn hàng gần đây"
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Đơn hàng gần đây',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? AppColors.textPrimaryDark
+                    : OrderManagerPalette.onSurfaceLight,
+                letterSpacing: -0.2,
+              ),
+            ),
+            InkWell(
+              onTap: () => _navigateToTab(MainTabs.repairOrders),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Xem tất cả',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? const Color(0xFF60A5FA)
+                            : OrderManagerPalette.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      LucideIcons.arrowRight,
+                      size: 14,
+                      color: isDark
+                          ? const Color(0xFF60A5FA)
+                          : OrderManagerPalette.primaryDark,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...recentOrders.map(
+          (order) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              onTap: () => _navigateToTab(MainTabs.repairOrders),
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.surfaceDark : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.borderDark
+                        : AppColors.borderLight,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(
+                        0xFF172033,
+                      ).withValues(alpha: isDark ? 0.16 : 0.04),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? OrderManagerPalette.primary.withValues(
+                                alpha: 0.16,
+                              )
+                            : OrderManagerPalette.primaryLight,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        LucideIcons.user,
+                        size: 18,
+                        color: isDark
+                            ? const Color(0xFF60A5FA)
+                            : OrderManagerPalette.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '#${order.orderNumber}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.metric(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : OrderManagerPalette.onSurfaceLight,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${order.customerName} • ${order.deviceName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    StatusBadge(
+                      status: order.status,
+                      size: 'sm',
+                      labelOverride: order.workflowStepName,
+                      hexColor: order.workflowStepColor,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+
   Color _getDarkCategoryTone(Color c) {
-    if (c.toARGB32() == const Color(0xFF2563EB).toARGB32()) {
+    if (c.toARGB32() == OrderManagerPalette.primaryDark.toARGB32() ||
+        c.toARGB32() == const Color(0xFF2563EB).toARGB32()) {
       return const Color(0xFF60A5FA);
     }
-    if (c.toARGB32() == const Color(0xFFD97706).toARGB32()) {
+    if (c.toARGB32() == OrderManagerPalette.pendingFgLight.toARGB32() ||
+        c.toARGB32() == const Color(0xFFD97706).toARGB32()) {
       return const Color(0xFFFBBF24);
     }
     if (c.toARGB32() == const Color(0xFF059669).toARGB32()) {

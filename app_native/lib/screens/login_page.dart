@@ -39,21 +39,12 @@ class _LoginPageState extends State<LoginPage> {
   bool _isLogin = true;
   String _error = '';
   bool _loading = false;
-  bool _checkingAutoLogin = true;
-  bool _showAuthModal = false;
 
   void _closeAuthModal() {
-    if (widget.allowBackToExplore && Navigator.of(context).canPop()) {
+    if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
       return;
     }
-    setState(() {
-      _showAuthModal = false;
-      _error = '';
-    });
-  }
-
-  void _enterExploreMode() {
     Navigator.of(context).pushReplacementNamed(AppRoutes.explore);
   }
 
@@ -61,37 +52,7 @@ class _LoginPageState extends State<LoginPage> {
   void initState() {
     super.initState();
     if (widget.initialAuthMode != null) {
-      _checkingAutoLogin = false;
-      _showAuthModal = true;
       _isLogin = widget.initialAuthMode != 'register';
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkAutoLogin();
-    });
-  }
-
-  Future<void> _checkAutoLogin() async {
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final success = await auth.tryAutoLogin();
-    if (!mounted) return;
-
-    if (success) {
-      if (!auth.isAttendanceAccount && !auth.isCustomer) {
-        context.read<BackendDataProvider>().loadAll(
-          isManagerOrAbove: auth.isManagerOrAbove,
-        );
-      }
-      final targetRoute =
-          auth.isAttendanceAccount ? AppRoutes.dashboard : AppRoutes.home;
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        targetRoute,
-        (route) => false,
-      );
-    } else {
-      setState(() {
-        _checkingAutoLogin = false;
-      });
     }
   }
 
@@ -558,73 +519,49 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_checkingAutoLogin) {
-      return const Scaffold(
-        body: Stack(
-          children: [
-            LoginBackground(),
-            Center(
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        children: [
+          const LoginBackground(),
+          Scaffold(
+            backgroundColor: Colors.transparent,
+            resizeToAvoidBottomInset: true,
+            body: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final availableHeight = constraints.maxHeight;
 
-    return PopScope(
-      canPop: !_showAuthModal,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        if (_showAuthModal) {
-          _closeAuthModal();
-        }
-      },
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        body: Stack(
-          children: [
-            const LoginBackground(),
-            Scaffold(
-              backgroundColor: Colors.transparent,
-              resizeToAvoidBottomInset: true,
-              body: SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final width = constraints.maxWidth;
-                    final availableHeight = constraints.maxHeight;
+                  final isDesktop = width >= 1024;
+                  final isTablet = width >= 640 && width < 1024;
+                  final isMobile = width < 640;
+                  final isShort = availableHeight < 620;
 
-                    final isDesktop = width >= 1024;
-                    final isTablet = width >= 640 && width < 1024;
-                    final isMobile = width < 640;
-                    final isShort = availableHeight < 620;
+                  // Determine branding scale (prominent hero logo)
+                  double brandingScale = 1.0;
+                  if (isMobile) {
+                    brandingScale = isShort ? 0.75 : 1.0;
+                  } else if (isTablet) {
+                    brandingScale = 1.15;
+                  }
 
-                    // Determine branding scale (prominent hero logo)
-                    double brandingScale = 1.0;
-                    if (isMobile) {
-                      brandingScale = isShort ? 0.75 : 1.0;
-                    } else if (isTablet) {
-                      brandingScale = 1.15;
-                    }
-
-                    if (isDesktop) {
-                      return _buildDesktopLayout(
-                        availableHeight: availableHeight,
-                      );
-                    }
-
-                    return _buildMobileLayout(
+                  if (isDesktop) {
+                    return _buildDesktopLayout(
                       availableHeight: availableHeight,
-                      brandingScale: brandingScale,
-                      isShort: isShort,
                     );
-                  },
-                ),
+                  }
+
+                  return _buildMobileLayout(
+                    availableHeight: availableHeight,
+                    brandingScale: brandingScale,
+                    isShort: isShort,
+                  );
+                },
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -794,17 +731,7 @@ class _LoginPageState extends State<LoginPage> {
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 460),
-                        child: AnimatedCrossFade(
-                          crossFadeState: _showAuthModal
-                              ? CrossFadeState.showSecond
-                              : CrossFadeState.showFirst,
-                          duration: AppMotion.resolveDuration(
-                            context,
-                            AppMotion.normal,
-                          ),
-                          firstChild: _buildDesktopWelcomeCard(),
-                          secondChild: _buildDesktopFormCard(),
-                        ),
+                        child: _buildDesktopFormCard(),
                       ),
                     ),
                   ),
@@ -823,40 +750,26 @@ class _LoginPageState extends State<LoginPage> {
     required bool isShort,
   }) {
     final modalHeightRatio = isShort ? 0.80 : 0.78;
-    const welcomeActionsHeight = 120.0;
 
     return Stack(
       children: [
-        // Hero Logo Section: smoothly animates from full screen center to compact top frame above modal
-        AnimatedPositioned(
-          duration: AppMotion.resolveDuration(context, AppMotion.normal),
-          curve: AppMotion.easeEnter,
+        // Compact Hero Logo Header above Auth Sheet
+        Positioned(
           top: 0,
           left: 0,
           right: 0,
-          bottom: _showAuthModal
-              ? (availableHeight * modalHeightRatio)
-              : welcomeActionsHeight,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _showAuthModal ? _closeAuthModal : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: AnimatedScale(
-                    scale: _showAuthModal ? 0.75 : 1.0,
-                    duration: AppMotion.resolveDuration(
-                      context,
-                      AppMotion.normal,
-                    ),
-                    curve: AppMotion.easeStandard,
-                    child: _buildBrandingSection(
-                      scale: brandingScale,
-                      isMobile: true,
-                      isShort: isShort || _showAuthModal,
-                    ),
+          bottom: availableHeight * modalHeightRatio,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Transform.scale(
+                  scale: 0.75,
+                  child: _buildBrandingSection(
+                    scale: brandingScale,
+                    isMobile: true,
+                    isShort: true,
                   ),
                 ),
               ),
@@ -864,254 +777,16 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
 
-        // Bottom Action Section with Login and Sign Up buttons (slides down & fades out when modal opens)
-        AnimatedPositioned(
-          duration: AppMotion.resolveDuration(context, AppMotion.normal),
-          curve: AppMotion.easeEnter,
-          left: 24,
-          right: 24,
-          bottom: _showAuthModal ? -220 : 16,
-          child: AnimatedOpacity(
-            duration: AppMotion.resolveDuration(context, AppMotion.fast),
-            opacity: _showAuthModal ? 0.0 : 1.0,
-            child: IgnorePointer(
-              ignoring: _showAuthModal,
-              child: _buildWelcomeActions(isMobile: true),
-            ),
-          ),
-        ),
-
-        // Bottom Sheet Auth Modal (sliding from bottom, capped so logo remains visible above)
-        AnimatedPositioned(
-          duration: AppMotion.resolveDuration(context, AppMotion.normal),
-          curve: AppMotion.easeEnter,
+        // Auth Form Sheet
+        Positioned(
           left: 0,
           right: 0,
-          bottom: _showAuthModal ? 0 : -availableHeight,
-          child: GestureDetector(
-            onVerticalDragEnd: (details) {
-              if (details.primaryVelocity != null &&
-                  details.primaryVelocity! > 240) {
-                _closeAuthModal();
-              }
-            },
-            child: _buildMobileBottomSheet(
-              maxHeight: availableHeight * modalHeightRatio,
-            ),
+          bottom: 0,
+          child: _buildMobileBottomSheet(
+            maxHeight: availableHeight * modalHeightRatio,
           ),
         ),
       ],
-    );
-  }
-
-  // Welcome Action Section: Prominent "Khám phá" button only (Login/Register live in Profile & feature gates)
-  Widget _buildWelcomeActions({required bool isMobile}) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Primary Button: Khám phá (Enter app in Guest/Explore mode)
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: ElevatedButton(
-            key: const Key('btn-welcome-explore'),
-            onPressed: _enterExploreMode,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xFF2563EB),
-              elevation: 4,
-              shadowColor: const Color(0xFF0F172A).withValues(alpha: 0.35),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            child: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(LucideIcons.compass, size: 19),
-                  SizedBox(width: 8),
-                  Text(
-                    'Khám phá',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  SizedBox(width: 6),
-                  Icon(LucideIcons.arrowRight, size: 18),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        // Privacy Policy Link
-        Center(
-          child: TextButton.icon(
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
-              );
-            },
-            icon: Icon(
-              LucideIcons.shieldCheck,
-              size: 14,
-              color: Colors.white.withValues(alpha: 0.8),
-            ),
-            label: Text(
-              'Chính sách bảo mật',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.8),
-                decoration: TextDecoration.underline,
-                decorationColor: Colors.white.withValues(alpha: 0.8),
-              ),
-            ),
-          ),
-        ),
-
-        // iOS Home Bar Indicator (Stitch style)
-        Center(
-          child: Container(
-            width: 120,
-            height: 4,
-            margin: const EdgeInsets.only(top: 6, bottom: 4),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDesktopWelcomeCard() {
-    return Container(
-      padding: const EdgeInsets.all(40),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 40,
-            spreadRadius: 2,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFBFDBFE)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(LucideIcons.shieldCheck, size: 14, color: Color(0xFF2563EB)),
-                SizedBox(width: 6),
-                Text(
-                  'System Inverter Likenew',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1D4ED8),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Chào mừng bạn đến với hệ thống',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Hệ thống quản lý dịch vụ sửa chữa & bảo hành System Inverter LikeNew. Bấm Khám phá để trải nghiệm ngay.',
-            style: TextStyle(
-              fontSize: 14,
-              color: Color(0xFF64748B),
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 32),
-          // Primary Explore Button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              key: const Key('btn-desktop-explore'),
-              onPressed: _enterExploreMode,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-                elevation: 4,
-                shadowColor: const Color(0xFF2563EB).withValues(alpha: 0.4),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(LucideIcons.compass, size: 18),
-                  SizedBox(width: 8),
-                  Text(
-                    'Khám phá',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  Icon(LucideIcons.arrowRight, size: 18),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Center(
-            child: TextButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
-                );
-              },
-              icon: const Icon(
-                LucideIcons.shieldCheck,
-                size: 14,
-                color: Color(0xFF64748B),
-              ),
-              label: const Text(
-                'Chính sách bảo mật & Điều khoản',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF64748B),
-                  decoration: TextDecoration.underline,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1571,24 +1246,17 @@ class _LoginPageState extends State<LoginPage> {
         ),
         const SizedBox(height: 12),
         Center(
-          child: TextButton.icon(
+          child: TextButton(
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
               );
             },
-            icon: const Icon(
-              LucideIcons.shieldCheck,
-              size: 14,
-              color: Color(0xFF64748B),
-            ),
-            label: const Text(
+            child: const Text(
               'Chính sách bảo mật',
               style: TextStyle(
                 fontSize: 12,
                 color: Color(0xFF64748B),
-                decoration: TextDecoration.underline,
-                decorationColor: Color(0xFF64748B),
               ),
             ),
           ),

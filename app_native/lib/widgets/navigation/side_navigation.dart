@@ -106,16 +106,16 @@ class SideNavigation extends StatelessWidget {
                   _SideNavItem(
                     icon: LucideIcons.layoutDashboard,
                     label: 'Dashboard',
-                    isSelected: currentIndex == 0,
-                    onTap: () => onIndexChanged(0),
+                    isSelected: currentIndex == MainTabs.dashboard,
+                    onTap: () => onIndexChanged(MainTabs.dashboard),
                     isExpanded: isExpanded,
                   ),
                 if (auth.can(AppPermission.viewRepairOrders))
                   _SideNavItem(
                     icon: LucideIcons.wrench,
                     label: '\u0110\u01A1n s\u1EEDa ch\u1EEFa',
-                    isSelected: currentIndex == 1,
-                    onTap: () => onIndexChanged(1),
+                    isSelected: currentIndex == MainTabs.repairOrders,
+                    onTap: () => onIndexChanged(MainTabs.repairOrders),
                     isExpanded: isExpanded,
                   ),
                 if (auth.can(AppPermission.viewWarehouse))
@@ -138,8 +138,8 @@ class SideNavigation extends StatelessWidget {
                   _SideNavItem(
                     icon: LucideIcons.messageSquare,
                     label: 'Tin nh\u1EAFn',
-                    isSelected: currentIndex == 4,
-                    onTap: () => onIndexChanged(4),
+                    isSelected: currentIndex == MainTabs.messages,
+                    onTap: () => onIndexChanged(MainTabs.messages),
                     isExpanded: isExpanded,
                     badge: chatBadge,
                   ),
@@ -147,8 +147,8 @@ class SideNavigation extends StatelessWidget {
                   _SideNavItem(
                     icon: LucideIcons.bell,
                     label: 'Th\u00F4ng b\u00E1o',
-                    isSelected: currentIndex == 5,
-                    onTap: () => onIndexChanged(5),
+                    isSelected: currentIndex == MainTabs.notifications,
+                    onTap: () => onIndexChanged(MainTabs.notifications),
                     isExpanded: isExpanded,
                     badge: notificationBadge,
                   ),
@@ -159,8 +159,8 @@ class SideNavigation extends StatelessWidget {
                   _SideNavItem(
                     icon: LucideIcons.users,
                     label: 'Qu\u1EA3n l\u00FD nh\u00E2n vi\u00EAn',
-                    isSelected: currentIndex == 6,
-                    onTap: () => onIndexChanged(6),
+                    isSelected: currentIndex == MainTabs.employeeManagement,
+                    onTap: () => onIndexChanged(MainTabs.employeeManagement),
                     isExpanded: isExpanded,
                   ),
                 const SizedBox(height: 16),
@@ -171,8 +171,8 @@ class SideNavigation extends StatelessWidget {
                   _SideNavItem(
                     icon: LucideIcons.user,
                     label: 'C\u00E1 nh\u00E2n',
-                    isSelected: currentIndex == 8,
-                    onTap: () => onIndexChanged(8),
+                    isSelected: currentIndex == MainTabs.profile,
+                    onTap: () => onIndexChanged(MainTabs.profile),
                     isExpanded: isExpanded,
                   ),
                 _SideNavItem(

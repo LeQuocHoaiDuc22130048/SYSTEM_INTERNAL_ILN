@@ -11,6 +11,7 @@ import '../models/repair_quotation.dart';
 import '../models/repair_workflow_step.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
+import '../theme/app_typography.dart';
 import '../utils/api_client.dart';
 import '../utils/auth_provider.dart';
 import '../widgets/animated_lucide_icon.dart';
@@ -23,6 +24,9 @@ import '../widgets/customer/customer_support_chat_page.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
 import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
+import '../widgets/navigation/mobile_dashboard_app_bar.dart';
+import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_manager_widgets.dart';
 import 'login_page.dart';
 
 class CustomerPortalMobilePage extends StatefulWidget {
@@ -60,7 +64,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   String _selectedTimeFilter = 'ALL'; // 'ALL', '30_DAYS', 'THIS_MONTH', '3_MONTHS', 'THIS_YEAR'
   String _selectedDeviceType = 'ALL';
   final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<bool> _isHeaderScrolled = ValueNotifier<bool>(false);
   int _currentNavIndex = 0;
+  int _lastHeaderNavIndex = 0;
 
   // Feedback System States
   String _feedbackViewMode = 'CREATE'; // 'CREATE' or 'HISTORY'
@@ -272,7 +278,19 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     _searchController.dispose();
     _feedbackContentController.dispose();
     _feedbackPageTick.dispose();
+    _isHeaderScrolled.dispose();
     super.dispose();
+  }
+
+  bool _handlePortalBodyScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
+      return false;
+    }
+    final scrolled = notification.metrics.pixels > 8;
+    if (_isHeaderScrolled.value != scrolled) {
+      _isHeaderScrolled.value = scrolled;
+    }
+    return false;
   }
 
   Future<void> _fetchOrders() async {
@@ -3110,12 +3128,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               key: const ValueKey('customer_feedback_page'),
               backgroundColor:
                   isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-              appBar: AppBar(
-                elevation: 0,
-                backgroundColor: AppColors.brandNavy,
-                foregroundColor: Colors.white,
-                systemOverlayStyle: SystemUiOverlayStyle.light,
-                surfaceTintColor: Colors.transparent,
+              appBar: buildSoftNavyAppBar(
+                isDark: isDark,
+                centerTitle: false,
                 title: const Text(
                   'Phản hồi',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -3144,12 +3159,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             key: const ValueKey('customer_warranty_page'),
             backgroundColor:
                 isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-            appBar: AppBar(
-              elevation: 0,
-              backgroundColor: AppColors.brandNavy,
-              foregroundColor: Colors.white,
-              systemOverlayStyle: SystemUiOverlayStyle.light,
-              surfaceTintColor: Colors.transparent,
+            appBar: buildSoftNavyAppBar(
+              isDark: isDark,
+              centerTitle: false,
               title: const Text(
                 'Sổ bảo hành điện tử',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -3184,12 +3196,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             key: const ValueKey('customer_support_page'),
             backgroundColor:
                 isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-            appBar: AppBar(
-              elevation: 0,
-              backgroundColor: AppColors.brandNavy,
-              foregroundColor: Colors.white,
-              systemOverlayStyle: SystemUiOverlayStyle.light,
-              surfaceTintColor: Colors.transparent,
+            appBar: buildSoftNavyAppBar(
+              isDark: isDark,
+              centerTitle: false,
               title: const Text(
                 'Hỗ trợ & Liên hệ',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -3501,29 +3510,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
-  PreferredSizeWidget? _buildPerTabAppBar() {
+  PreferredSizeWidget? _buildPerTabAppBar(bool isDark) {
+    final foreground = SoftNavyHeaderBackground.foregroundColor(isDark);
     if (_currentNavIndex == 0) {
-      return AppBar(
+      return buildSoftNavyAppBar(
         key: const ValueKey('home_app_bar'),
-        elevation: 0,
-        scrolledUnderElevation: 0,
+        isDark: isDark,
         automaticallyImplyLeading: false,
         centerTitle: true,
-        backgroundColor: AppColors.brandNavy,
-        foregroundColor: Colors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
-        surfaceTintColor: Colors.transparent,
-        title: Image.asset(
-          'assets/images/app_logo.png',
-          key: const ValueKey('home_header_logo'),
-          height: 32,
-          fit: BoxFit.contain,
-          alignment: Alignment.center,
-          errorBuilder: (_, _, _) => const Icon(
-            LucideIcons.wrench,
-            color: Colors.white,
-            size: 22,
-          ),
+        isScrolledListenable: _isHeaderScrolled,
+        title: AppBrandHeaderLockup(
+          isDark: isDark,
+          logoKey: const ValueKey('home_header_logo'),
         ),
       );
     }
@@ -3535,23 +3533,19 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       _ => 'Cổng khách hàng',
     };
 
-    return AppBar(
-      elevation: 0,
-      scrolledUnderElevation: 0,
+    return buildSoftNavyAppBar(
+      isDark: isDark,
       automaticallyImplyLeading: false,
       centerTitle: true,
-      backgroundColor: AppColors.brandNavy,
-      foregroundColor: Colors.white,
-      systemOverlayStyle: SystemUiOverlayStyle.light,
-      surfaceTintColor: Colors.transparent,
+      isScrolledListenable: _isHeaderScrolled,
       title: Text(
         title,
         key: const ValueKey('page_header_title'),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 17,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.2,
-          color: Colors.white,
+          color: foreground,
         ),
       ),
     );
@@ -3560,6 +3554,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (_lastHeaderNavIndex != _currentNavIndex) {
+      _lastHeaderNavIndex = _currentNavIndex;
+      if (_isHeaderScrolled.value) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _isHeaderScrolled.value) {
+            _isHeaderScrolled.value = false;
+          }
+        });
+      }
+    }
     final auth = context.watch<AuthProvider>();
     final user = auth.currentUser;
     final companyName = widget.isGuest
@@ -3580,14 +3584,28 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final formattedPhone = _formatProfilePhone(rawPhone);
 
     return Scaffold(
-      backgroundColor:
-          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: _buildPerTabAppBar(),
-      body: _buildCurrentBody(
-        companyName: companyName,
-        contactName: contactName,
-        formattedPhone: formattedPhone,
-        resolvedAvatarUrl: resolvedAvatarUrl,
+      backgroundColor: isDark
+          ? AppColors.backgroundDark
+          : OrderManagerPalette.surfaceLight,
+      appBar: _buildPerTabAppBar(isDark),
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _handlePortalBodyScroll,
+        child: Stack(
+          children: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SoftNavyHeaderAmbientTransition(isDark: isDark),
+            ),
+            _buildCurrentBody(
+              companyName: companyName,
+              contactName: contactName,
+              formattedPhone: formattedPhone,
+              resolvedAvatarUrl: resolvedAvatarUrl,
+            ),
+          ],
+        ),
       ),
       bottomNavigationBar: _buildBottomNavigation(
         isDark: isDark,
@@ -3596,24 +3614,23 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
-  // Floating Pill Search Bar (Orders Tab)
+  // Stitch Rounded-Input Search Bar (Orders Tab)
   Widget _buildSearchBar() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
         color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isDark
-              ? AppColors.borderDark
-              : const Color(0xFF1D4ED8).withValues(alpha: 0.25),
-          width: 1.2,
+          color: isDark ? AppColors.borderDark : AppColors.borderLight,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.brandNavy.withValues(alpha: isDark ? 0.28 : 0.1),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: const Color(
+              0xFF172033,
+            ).withValues(alpha: isDark ? 0.16 : 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -3623,18 +3640,24 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         onChanged: (val) => setState(() => _searchQuery = val),
         style: TextStyle(
           fontSize: 13.5,
-          color: isDark ? AppColors.textPrimaryDark : const Color(0xFF0F172A),
+          color: isDark
+              ? AppColors.textPrimaryDark
+              : OrderManagerPalette.onSurfaceLight,
         ),
         decoration: InputDecoration(
           hintText: 'Tìm kiếm mã đơn, tên thiết bị hoặc số sê-ri...',
           hintStyle: TextStyle(
             fontSize: 13,
-            color: isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B),
+            color: isDark
+                ? AppColors.textSecondaryDark
+                : AppColors.textSecondaryLight,
           ),
           prefixIcon: Icon(
             LucideIcons.search,
             size: 18,
-            color: isDark ? AppColors.brandCyan : const Color(0xFF2563EB),
+            color: isDark
+                ? AppColors.textSecondaryDark
+                : AppColors.textSecondaryLight,
           ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
@@ -3643,7 +3666,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                     size: 16,
                     color: isDark
                         ? AppColors.textSecondaryDark
-                        : const Color(0xFF64748B),
+                        : AppColors.textSecondaryLight,
                   ),
                   onPressed: () {
                     _searchController.clear();
@@ -3652,7 +3675,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
         ),
       ),
     );
@@ -3982,10 +4008,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   Widget _buildFilterChip(String filterKey, String title, IconData icon, Color? iconTint) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isSelected = _selectedFilter == filterKey;
-    final selectedBg = isDark ? AppColors.brandBlue : AppColors.brandNavy;
+    final selectedBg = OrderManagerPalette.primaryDark;
     return InkWell(
       onTap: () => setState(() => _selectedFilter = filterKey),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(
         duration: AppMotion.resolveDuration(context, AppMotion.fast),
         curve: AppMotion.easeStandard,
@@ -3994,21 +4020,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           color: isSelected
               ? selectedBg
               : (isDark ? AppColors.surfaceDark : Colors.white),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: isSelected
                 ? selectedBg
-                : (isDark ? AppColors.borderDark : const Color(0xFFE2E8F0)),
+                : (isDark ? AppColors.borderDark : AppColors.borderLight),
           ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: selectedBg.withValues(alpha: 0.28),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : null,
         ),
         child: Row(
           children: [
@@ -4020,19 +4037,19 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   : (iconTint ??
                       (isDark
                           ? AppColors.textSecondaryDark
-                          : const Color(0xFF64748B))),
+                          : AppColors.textSecondaryLight)),
             ),
             const SizedBox(width: 6),
             Text(
               title,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                 color: isSelected
                     ? Colors.white
                     : (isDark
                         ? AppColors.textPrimaryDark
-                        : const Color(0xFF334155)),
+                        : OrderManagerPalette.onSurfaceLight),
               ),
             ),
           ],
@@ -6682,9 +6699,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     required bool isDark,
     required int pendingConfirmCount,
   }) {
-    final iconColor = isDark ? AppColors.brandCyan : AppColors.brandNavy;
-    final labelColor =
-        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final iconColor = isDark
+        ? const Color(0xFF60A5FA)
+        : OrderManagerPalette.primaryDark;
+    final labelColor = isDark
+        ? AppColors.textPrimaryDark
+        : OrderManagerPalette.onSurfaceLight;
 
     final actions = [
       (
@@ -6725,76 +6745,110 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       ),
     ];
 
-    return Row(
-      key: const ValueKey('home_feature_grid'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: actions.map((item) {
-        return Expanded(
-          child: InkWell(
-            key: item.key,
-            borderRadius: BorderRadius.circular(14),
-            onTap: item.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      _buildFeatureIcon(
-                        assetPath: item.assetPath,
-                        tintSvg: item.tintSvg,
-                        fallbackIcon: item.icon,
-                        fallbackColor: iconColor,
-                        size: 44,
-                        svgSize: 32,
-                        fallbackIconSize: 28,
-                      ),
-                      if (item.badge != null)
-                        Positioned(
-                          top: -2,
-                          right: -8,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.error,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              item.badge!,
-                              style: const TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : AppColors.borderLight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(
+              0xFF172033,
+            ).withValues(alpha: isDark ? 0.16 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        key: const ValueKey('home_feature_grid'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: actions.map((item) {
+          return Expanded(
+            child: InkWell(
+              key: item.key,
+              borderRadius: BorderRadius.circular(12),
+              onTap: item.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? OrderManagerPalette.primary.withValues(
+                                    alpha: 0.16,
+                                  )
+                                : OrderManagerPalette.primaryLight,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Center(
+                            child: _buildFeatureIcon(
+                              assetPath: item.assetPath,
+                              tintSvg: item.tintSvg,
+                              fallbackIcon: item.icon,
+                              fallbackColor: iconColor,
+                              size: 36,
+                              svgSize: 26,
+                              fallbackIconSize: 22,
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item.label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: labelColor,
-                      height: 1.25,
+                        if (item.badge != null)
+                          Positioned(
+                            top: -2,
+                            right: -8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.error,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                item.badge!,
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      item.label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: labelColor,
+                        height: 1.25,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 
@@ -6987,14 +7041,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             key: const ValueKey('customer_all_features_page'),
             backgroundColor:
                 isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-            appBar: AppBar(
-              elevation: 0,
-              scrolledUnderElevation: 0,
+            appBar: buildSoftNavyAppBar(
+              isDark: isDark,
               centerTitle: true,
-              backgroundColor: AppColors.brandNavy,
-              foregroundColor: Colors.white,
-              systemOverlayStyle: SystemUiOverlayStyle.light,
-              surfaceTintColor: Colors.transparent,
               title: const Text(
                 'Tất cả tính năng',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
@@ -8162,6 +8211,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   Widget _buildWarrantyBody({
     void Function(String? orderCode)? onReportWarrantyIssue,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.surfaceDark : Colors.white;
+    final borderColor = isDark ? AppColors.borderDark : AppColors.borderLight;
+    final textPrimary = isDark
+        ? AppColors.textPrimaryDark
+        : OrderManagerPalette.onSurfaceLight;
+    final textSecondary = isDark
+        ? AppColors.textSecondaryDark
+        : AppColors.textSecondaryLight;
+    final primaryAccent = isDark
+        ? const Color(0xFF60A5FA)
+        : OrderManagerPalette.primaryDark;
     final underWarrantyOrders = _orders.where((o) {
       final isWarranty = o['underWarranty'] == true;
       final st = (o['status'] ?? '').toString().toUpperCase();
@@ -8172,98 +8233,104 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       onRefresh: () async {
         await _fetchOrders();
       },
-      color: AppColors.brandBlue,
+      color: OrderManagerPalette.primary,
       child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.brandNavy, AppColors.brandBlue],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          // Stitch Warranty Shield Emblem Hero
+          Column(
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? OrderManagerPalette.primary.withValues(alpha: 0.16)
+                      : OrderManagerPalette.primaryLight,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  LucideIcons.shieldCheck,
+                  color: primaryAccent,
+                  size: 36,
+                ),
               ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.brandNavy.withValues(alpha: 0.25),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
+              const SizedBox(height: 12),
+              Text(
+                'Sổ bảo hành điện tử',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                  letterSpacing: -0.2,
                 ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
-                  ),
-                  child: const Icon(LucideIcons.shieldCheck, color: Colors.white, size: 26),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Tra cứu thời hạn bảo hành linh kiện và thiết bị sửa chữa tại LikeNew.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: textSecondary,
+                  height: 1.4,
                 ),
-                const SizedBox(width: 14),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Sổ bảo hành điện tử',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Tra cứu thời hạn bảo hành linh kiện và thiết bị sửa chữa tại LikeNew.',
-                        style: TextStyle(fontSize: 12, color: Color(0xFFE2E8F0), height: 1.3),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
 
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: isDark
+                  ? AppColors.surfaceDark
+                  : OrderManagerPalette.primaryLight.withValues(alpha: 0.45),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: borderColor),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(LucideIcons.info, size: 16, color: AppColors.brandBlue),
-                    SizedBox(width: 8),
+                    Icon(LucideIcons.info, size: 17, color: primaryAccent),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Chính sách bảo hành tiêu chuẩn',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: textPrimary,
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   '• Thời hạn bảo hành: 03 đến 06 tháng đối với linh kiện thay thế và bo mạch sửa chữa.\n'
                   '• Điều kiện: Tem niêm phong bảo hành của LikeNew còn nguyên vẹn, không bị rách vỡ.\n'
                   '• Hỗ trợ kỹ thuật: 24/7 qua Hotline kỹ thuật viên trưởng khi gặp sự cố tại nhà máy.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.45),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: textSecondary,
+                    height: 1.45,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.brandNavy,
-                      side: const BorderSide(color: AppColors.brandBlue),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: OrderManagerPalette.primaryDark,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
                     onPressed: () {
                       if (onReportWarrantyIssue != null) {
@@ -8277,7 +8344,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       }
                     },
                     icon: const Icon(LucideIcons.alertTriangle, size: 15),
-                    label: const Text('Báo sự cố bảo hành ngay', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    label: const Text(
+                      'Báo sự cố bảo hành ngay',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -8291,7 +8364,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               Expanded(
                 child: Text(
                   'Thiết bị trong thời hạn bảo hành (${underWarrantyOrders.length})',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                  ),
                 ),
               ),
             ],
@@ -8302,14 +8379,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             Container(
               padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: cardBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                border: Border.all(color: borderColor),
               ),
-              child: const Center(
+              child: Center(
                 child: Text(
                   'Hiện chưa có thiết bị nào trong danh sách bảo hành.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: textSecondary),
                 ),
               ),
             )
@@ -8449,58 +8527,80 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   // 4. Support Body
   Widget _buildSupportBody() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.surfaceDark : Colors.white;
+    final borderColor = isDark ? AppColors.borderDark : AppColors.borderLight;
+    final textPrimary = isDark
+        ? AppColors.textPrimaryDark
+        : OrderManagerPalette.onSurfaceLight;
+    final textSecondary = isDark
+        ? AppColors.textSecondaryDark
+        : AppColors.textSecondaryLight;
+    final primaryAccent = isDark
+        ? const Color(0xFF60A5FA)
+        : OrderManagerPalette.primaryDark;
+
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColors.brandNavy, AppColors.brandBlue],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+        // Stitch Support Hero Emblem
+        Column(
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? OrderManagerPalette.primary.withValues(alpha: 0.16)
+                    : OrderManagerPalette.primaryLight,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                LucideIcons.headset,
+                color: primaryAccent,
+                size: 36,
+              ),
             ),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(LucideIcons.phoneCall, color: Colors.white, size: 24),
+            const SizedBox(height: 12),
+            Text(
+              'Hỗ trợ Kỹ thuật & Tiếp nhận',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: textPrimary,
+                letterSpacing: -0.2,
               ),
-              const SizedBox(width: 14),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Hỗ trợ Kỹ thuật & Tiếp nhận',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Đội ngũ kỹ sư LikeNew sẵn sàng hỗ trợ xử lý sự cố thiết bị 24/7.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFFCBD5E1), height: 1.3),
-                    ),
-                  ],
-                ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Đội ngũ kỹ sư LikeNew sẵn sàng hỗ trợ xử lý sự cố thiết bị 24/7.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: textSecondary,
+                height: 1.4,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
 
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cardBg,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border.all(color: borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(
+                  0xFF172033,
+                ).withValues(alpha: isDark ? 0.16 : 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -8508,60 +8608,104 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? OrderManagerPalette.primary.withValues(alpha: 0.16)
+                          : OrderManagerPalette.primaryLight,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      LucideIcons.phone,
+                      size: 20,
+                      color: primaryAccent,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           _hotlineLabel,
-                          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 2),
                         Text(
                           _hotlineNumber,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.brandNavy),
+                          style: AppTypography.metric(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryAccent,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brandNavy,
+                      backgroundColor: OrderManagerPalette.primaryDark,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                     ),
                     onPressed: () => _makePhoneCall(_hotlineNumber),
-                    icon: const Icon(LucideIcons.phoneCall, size: 16),
-                    label: const Text('Gọi ngay', style: TextStyle(fontWeight: FontWeight.bold)),
+                    icon: const Icon(LucideIcons.phoneCall, size: 15),
+                    label: const Text(
+                      'Gọi ngay',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ],
               ),
-              const Divider(height: 24),
-              const Row(
+              Divider(height: 24, color: borderColor),
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: EdgeInsets.only(top: 1),
-                    child: Icon(LucideIcons.clock, size: 15, color: Color(0xFF64748B)),
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      LucideIcons.clock,
+                      size: 15,
+                      color: textSecondary,
+                    ),
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text.rich(
                       TextSpan(
                         children: [
                           TextSpan(
                             text: 'Giờ làm việc xưởng: ',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
                           ),
                           TextSpan(
                             text: '08:00 - 18:00 (Thứ 2 - Thứ 7)',
-                            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                            style: AppTypography.metric(
+                              fontSize: 12,
+                              color: textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -8572,15 +8716,23 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
+                height: 42,
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.brandNavy,
-                    side: BorderSide(color: AppColors.brandBlue.withValues(alpha: 0.4)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    foregroundColor: primaryAccent,
+                    side: BorderSide(
+                      color: primaryAccent.withValues(alpha: 0.45),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                   onPressed: _showSupportInfoSheet,
                   icon: const Icon(LucideIcons.circleHelp, size: 15),
-                  label: const Text('Xem danh sách kênh liên hệ chi tiết', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  label: const Text(
+                    'Xem danh sách kênh liên hệ chi tiết',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                  ),
                 ),
               ),
             ],

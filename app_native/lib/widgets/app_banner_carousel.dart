@@ -10,8 +10,13 @@ import '../theme/app_motion.dart';
 import 'banner_canvas.dart';
 import 'smooth_banner_physics.dart';
 
-/// Shared 2:1 promotional banner carousel rendered from Banner Management data.
+/// Shared compact promotional banner carousel (~17% shorter than 2:1)
+/// rendered from Banner Management data with multi-slide swiping and
+/// clip-safe CTA buttons.
 class AppBannerCarousel extends StatefulWidget {
+  /// Default aspect ratio (`2.4`, ~16.7% shorter than the legacy `2.0` height).
+  static const double defaultAspectRatio = 2.4;
+
   const AppBannerCarousel({
     super.key,
     required this.banners,
@@ -21,6 +26,7 @@ class AppBannerCarousel extends StatefulWidget {
     this.viewportFraction = 1.0,
     this.padEnds = true,
     this.slideSpacing = 0,
+    this.aspectRatio = defaultAspectRatio,
     this.onActionTap,
   });
 
@@ -31,6 +37,7 @@ class AppBannerCarousel extends StatefulWidget {
   final double viewportFraction;
   final bool padEnds;
   final double slideSpacing;
+  final double aspectRatio;
   final Future<void> Function(AppBannerButton button)? onActionTap;
 
   @override
@@ -229,15 +236,23 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
     return LayoutBuilder(
       builder: (context, constraints) {
         final isPeekLayout = widget.viewportFraction < 1.0 && !widget.padEnds;
-        final singleBannerHeight = (constraints.maxWidth - horizontalPad * 2) / 2;
+        final ratio = widget.aspectRatio > 0
+            ? widget.aspectRatio
+            : AppBannerCarousel.defaultAspectRatio;
+        final singleCardWidth = (constraints.maxWidth - horizontalPad * 2)
+            .clamp(0.0, double.infinity);
+        final singleBannerHeight = (singleCardWidth / ratio).clamp(
+          112.0,
+          double.infinity,
+        );
         final multiBannerCardWidth = isPeekLayout
             ? (constraints.maxWidth * widget.viewportFraction) -
-                horizontalPad -
-                widget.slideSpacing
+                  horizontalPad -
+                  widget.slideSpacing
             : (constraints.maxWidth * widget.viewportFraction) -
-                horizontalPad * 2;
-        final multiBannerHeight = (multiBannerCardWidth / 2).clamp(
-          110.0,
+                  horizontalPad * 2;
+        final multiBannerHeight = (multiBannerCardWidth / ratio).clamp(
+          112.0,
           double.infinity,
         );
         if (widget.showLoadingPlaceholder) {
@@ -407,108 +422,114 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
               ),
             ),
             Padding(
-              padding: _getBannerTextPadding(banner.imagePosition),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (banner.badgeText != null &&
-                        banner.badgeText!.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                          ),
-                        ),
-                        child: Text(
-                          banner.badgeText!,
-                          style: _getBannerTextStyle(
-                            fontFamily: banner.fontFamily,
-                            baseStyle: const TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              letterSpacing: 0.4,
+              padding: _getBannerTextPadding(
+                banner.imagePosition,
+                hasMultipleBanners: totalCount > 1,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (banner.badgeText != null &&
+                            banner.badgeText!.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            child: Text(
+                              banner.badgeText!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _getBannerTextStyle(
+                                fontFamily: banner.fontFamily,
+                                baseStyle: const TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                    ],
-                    if (banner.title.trim().isNotEmpty) ...[
-                      Text(
-                        banner.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _getBannerTextStyle(
-                          fontFamily: banner.fontFamily,
-                          baseStyle: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            height: 1.18,
-                            letterSpacing: -0.2,
+                          const SizedBox(height: 2.5),
+                        ],
+                        if (banner.title.trim().isNotEmpty) ...[
+                          Text(
+                            banner.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _getBannerTextStyle(
+                              fontFamily: banner.fontFamily,
+                              baseStyle: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                height: 1.15,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
-                    if (banner.subtitle != null &&
-                        banner.subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      _buildSubtitle(banner.subtitle!, banner.fontFamily),
-                    ],
-                    if (banner.buttons.isNotEmpty &&
-                        banner.buttonPosition != 'TOP_RIGHT' &&
-                        banner.buttonPosition != 'TOP_LEFT' &&
-                        banner.buttonPosition != 'CUSTOM') ...[
-                      const SizedBox(height: 5),
-                      _buildButtonsContainer(banner),
-                    ],
+                        ],
+                        if (banner.subtitle != null &&
+                            banner.subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          _buildSubtitle(banner.subtitle!, banner.fontFamily),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (banner.buttons.isNotEmpty &&
+                      banner.buttonPosition != 'TOP_RIGHT' &&
+                      banner.buttonPosition != 'TOP_LEFT' &&
+                      banner.buttonPosition != 'CUSTOM') ...[
+                    const SizedBox(height: 4),
+                    _buildButtonsContainer(banner),
                   ],
-                ),
+                ],
               ),
             ),
             _buildCustomPositionedButtons(banner),
             _buildPositionedMascot(banner),
-            Positioned(
-              bottom: 5,
-              left: banner.imagePosition == 'LEFT' ? null : 14,
-              right: banner.imagePosition == 'LEFT' ? 14 : null,
-              child: Row(
-                children: List.generate(totalCount > 1 ? totalCount : 3, (
-                  dotIdx,
-                ) {
-                  final isDotActive = dotIdx == currentIndex;
-                  return GestureDetector(
-                    onTap: () {
-                      if (totalCount > 1) {
-                        _animateToBannerIndex(dotIdx, totalCount);
-                      }
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.only(right: 4),
-                      width: isDotActive ? 14 : 4.5,
-                      height: 4.5,
-                      decoration: BoxDecoration(
-                        color: isDotActive
-                            ? Colors.white
-                            : Colors.white.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(2.5),
+            if (totalCount > 1)
+              Positioned(
+                bottom: 5,
+                left: banner.imagePosition == 'LEFT' ? null : 14,
+                right: banner.imagePosition == 'LEFT' ? 14 : null,
+                child: Row(
+                  children: List.generate(totalCount, (dotIdx) {
+                    final isDotActive = dotIdx == currentIndex;
+                    return GestureDetector(
+                      onTap: () => _animateToBannerIndex(dotIdx, totalCount),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOutCubic,
+                        margin: const EdgeInsets.only(right: 4),
+                        width: isDotActive ? 14 : 4.5,
+                        height: 4.5,
+                        decoration: BoxDecoration(
+                          color: isDotActive
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(2.5),
+                        ),
                       ),
-                    ),
-                  );
-                }),
+                    );
+                  }),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -589,17 +610,21 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
     );
   }
 
-  EdgeInsets _getBannerTextPadding(String imagePosition) {
+  EdgeInsets _getBannerTextPadding(
+    String imagePosition, {
+    required bool hasMultipleBanners,
+  }) {
+    final bottom = hasMultipleBanners ? 15.0 : 10.0;
     switch (imagePosition) {
       case 'LEFT':
-        return const EdgeInsets.fromLTRB(104, 8, 14, 10);
+        return EdgeInsets.fromLTRB(96, 8, 14, bottom);
       case 'RIGHT_TOP':
-        return const EdgeInsets.fromLTRB(14, 8, 76, 10);
+        return EdgeInsets.fromLTRB(14, 8, 72, bottom);
       case 'NONE':
-        return const EdgeInsets.fromLTRB(14, 8, 14, 10);
+        return EdgeInsets.fromLTRB(14, 8, 14, bottom);
       case 'RIGHT':
       default:
-        return const EdgeInsets.fromLTRB(14, 8, 98, 10);
+        return EdgeInsets.fromLTRB(14, 8, 92, bottom);
     }
   }
 
@@ -733,14 +758,14 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
           style: OutlinedButton.styleFrom(
             backgroundColor: Colors.white.withValues(alpha: 0.22),
             foregroundColor: Colors.white,
-            minimumSize: const Size(0, 30),
+            minimumSize: const Size(0, 28),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
             side: BorderSide(
               color: Colors.white.withValues(alpha: 0.5),
               width: 1.2,
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
@@ -751,6 +776,8 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
               Flexible(
                 child: Text(
                   btn.text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: _getBannerTextStyle(
                     fontFamily: banner.fontFamily,
                     baseStyle: const TextStyle(
@@ -778,11 +805,11 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
           style: OutlinedButton.styleFrom(
             backgroundColor: Colors.transparent,
             foregroundColor: Colors.white,
-            minimumSize: const Size(0, 30),
+            minimumSize: const Size(0, 28),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
             side: const BorderSide(color: Colors.white, width: 1.2),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
@@ -793,6 +820,8 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
               Flexible(
                 child: Text(
                   btn.text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: _getBannerTextStyle(
                     fontFamily: banner.fontFamily,
                     baseStyle: const TextStyle(
@@ -819,10 +848,10 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: brandColor,
-          minimumSize: const Size(0, 30),
+          minimumSize: const Size(0, 28),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
@@ -834,10 +863,12 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
             Flexible(
               child: Text(
                 btn.text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: _getBannerTextStyle(
                   fontFamily: banner.fontFamily,
                   baseStyle: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                   ),
                 ),

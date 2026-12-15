@@ -18,13 +18,8 @@ dependencies:
   flutter_local_notifications: ^19.0.0
   flutter_secure_storage: ^9.2.2
 
-  cupertino_icons: ^1.0.8
-
   # State management
   provider: ^6.1.2
-
-  # Navigation
-  go_router: ^14.6.2
 
   # UI & Animations
   flutter_animate: ^4.5.0
@@ -63,8 +58,6 @@ dependencies:
   video_player: ^2.11.1
   path_provider: ^2.1.2
   open_filex: ^4.7.0
-  share_plus: ^12.0.2
-  pdf: ^3.12.0
   record: ^7.1.2
   gal: ^2.3.3
   flutter_map: ^8.3.2

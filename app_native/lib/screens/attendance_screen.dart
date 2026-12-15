@@ -20,6 +20,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
 import '../utils/api_client.dart';
 import '../widgets/navigation/app_back_button.dart';
+import '../widgets/offline_banner.dart';
 import '../utils/auth_provider.dart';
 import '../utils/backend_data_provider.dart';
 import '../utils/network_provider.dart';
@@ -1317,42 +1318,44 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final controller = _cameraController;
     final isEnrollment = _mode == AttendanceMode.enrollment;
 
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(child: _buildCameraLayer(controller)),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.12),
-                    Colors.black.withValues(alpha: 0.78),
-                  ],
+    return OfflineBanner(
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            Positioned.fill(child: _buildCameraLayer(controller)),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.12),
+                      Colors.black.withValues(alpha: 0.78),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          SafeArea(
-            child: Column(
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 12),
-                Flexible(child: Center(child: _buildFaceFrame())),
-                const SizedBox(height: 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _buildBottomPanel(isEnrollment),
-                ),
-                const SizedBox(height: 24),
-              ],
+            SafeArea(
+              child: Column(
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: 12),
+                  Flexible(child: Center(child: _buildFaceFrame())),
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _buildBottomPanel(isEnrollment),
+                  ),
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -14,40 +14,53 @@ class OfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<NetworkProvider, PendingSyncProvider>(
-      builder: (context, network, pendingSync, _) {
-        return Stack(
-          children: [
-            child,
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: SafeArea(
-                bottom: false,
-                child: AnimatedSwitcher(
-                  duration: AppMotion.resolveDuration(
-                    context,
-                    AppMotion.normal,
-                  ),
-                  switchInCurve: AppMotion.easeEnter,
-                  switchOutCurve: AppMotion.easeExit,
-                  child:
-                      network.isOffline ||
-                          pendingSync.hasPending ||
-                          pendingSync.isSyncing
-                      ? _SyncNotice(
-                          isOffline: network.isOffline,
-                          pendingCount: pendingSync.pendingCount,
-                          isSyncing: pendingSync.isSyncing,
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
+    NetworkProvider? network;
+    try {
+      network = context.watch<NetworkProvider>();
+    } on ProviderNotFoundException {
+      network = null;
+    }
+
+    PendingSyncProvider? pendingSync;
+    try {
+      pendingSync = context.watch<PendingSyncProvider>();
+    } on ProviderNotFoundException {
+      pendingSync = null;
+    }
+
+    if (network == null && pendingSync == null) {
+      return child;
+    }
+
+    final isOffline = network?.isOffline ?? false;
+    final hasPending = pendingSync?.hasPending ?? false;
+    final isSyncing = pendingSync?.isSyncing ?? false;
+    final pendingCount = pendingSync?.pendingCount ?? 0;
+
+    return Stack(
+      children: [
+        child,
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: SafeArea(
+            bottom: false,
+            child: AnimatedSwitcher(
+              duration: AppMotion.resolveDuration(context, AppMotion.normal),
+              switchInCurve: AppMotion.easeEnter,
+              switchOutCurve: AppMotion.easeExit,
+              child: isOffline || hasPending || isSyncing
+                  ? _SyncNotice(
+                      isOffline: isOffline,
+                      pendingCount: pendingCount,
+                      isSyncing: isSyncing,
+                    )
+                  : const SizedBox.shrink(),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

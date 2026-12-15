@@ -68,7 +68,7 @@ void main() {
     );
   }
 
-  testWidgets('Start page renders only Explore button without Login button', (tester) async {
+  testWidgets('LoginPage opens directly to Login form without legacy Explore welcome page', (tester) async {
     mockSecureStorage.clear();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -85,47 +85,18 @@ void main() {
 
     await tester.pumpWidget(createLoginPageWidget(auth: auth));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 400));
 
-    // Verify Start screen shows only Explore CTA and no Login/Register buttons
-    expect(find.byKey(const Key('btn-welcome-explore')), findsOneWidget);
-    expect(find.byKey(const Key('btn-welcome-login')), findsNothing);
-    expect(find.byKey(const Key('btn-welcome-register')), findsNothing);
-    expect(find.text('Khám phá'), findsOneWidget);
-    expect(find.text('Đăng nhập').hitTestable(), findsNothing);
-    expect(find.text('Chính sách bảo mật'), findsWidgets);
+    // Legacy welcome screen is removed; Login sheet is visible immediately
+    expect(find.byKey(const Key('btn-welcome-explore')), findsNothing);
     expect(find.text('INVERTER LIKE NEW'), findsOneWidget);
-    expect(find.text('SYSTEM INVERTER LIKENEW'), findsNothing);
-    expect(find.text('100% Bảo mật'), findsNothing);
-    expect(find.text('Truy cập nhanh'), findsNothing);
+    expect(find.text('Nhập thông tin tài khoản để tiếp tục'), findsOneWidget);
+    expect(find.text('Tên đăng nhập'), findsOneWidget);
+    expect(find.text('Quên mật khẩu?'), findsOneWidget);
+    expect(find.byKey(const Key('btn-auth-submit')), findsOneWidget);
   });
 
-  testWidgets('Tapping Explore navigates to guest explore screen', (tester) async {
-    mockSecureStorage.clear();
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final auth = AuthProvider(
-      apiClient: ApiClient(
-        client: MockClient((request) async {
-          return http.Response(jsonEncode({'message': 'Unauthenticated'}), 401);
-        }),
-      ),
-    );
-
-    await tester.pumpWidget(createLoginPageWidget(auth: auth));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    await tester.tap(find.byKey(const Key('btn-welcome-explore')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('KHÁM PHÁ SCREEN'), findsOneWidget);
-  });
-
-  testWidgets('Opening LoginPage in login mode shows Login sheet and can be closed', (tester) async {
+  testWidgets('Closing LoginPage without back stack navigates to guest explore screen', (tester) async {
     mockSecureStorage.clear();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -146,22 +117,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    // Sheet should be open with subtitle and username input
-    expect(find.text('Nhập thông tin tài khoản để tiếp tục'), findsOneWidget);
-    expect(find.text('Tên đăng nhập'), findsOneWidget);
-    expect(find.text('Quên mật khẩu?'), findsOneWidget);
-    expect(find.byKey(const Key('btn-auth-submit')), findsOneWidget);
-
-    // Tap close button (X)
     final closeBtnFinder = find.byKey(const Key('btn-auth-close'));
     expect(closeBtnFinder, findsOneWidget);
     await tester.tap(closeBtnFinder);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
 
-    // Should return to Start screen with only Explore button
-    expect(find.byKey(const Key('btn-welcome-explore')), findsOneWidget);
-    expect(find.byKey(const Key('btn-welcome-login')), findsNothing);
+    expect(find.text('KHÁM PHÁ SCREEN'), findsOneWidget);
   });
 
   testWidgets('Opening LoginPage in register mode shows customer registration fields', (tester) async {
@@ -201,41 +162,6 @@ void main() {
     expect(find.text('Địa chỉ'), findsOneWidget);
     expect(find.text('Tên đăng nhập'), findsOneWidget);
     expect(find.text('Mật khẩu'), findsOneWidget);
-  });
-
-  testWidgets('Opening modal keeps app logo visible in top area and tapping top area closes modal', (tester) async {
-    mockSecureStorage.clear();
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final auth = AuthProvider(
-      apiClient: ApiClient(
-        client: MockClient((request) async {
-          return http.Response(jsonEncode({'message': 'Unauthenticated'}), 401);
-        }),
-      ),
-    );
-
-    await tester.pumpWidget(
-      createLoginPageWidget(auth: auth, initialAuthMode: 'login'),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    // Logo remains visible in top frame
-    expect(find.text('INVERTER LIKE NEW'), findsOneWidget);
-    expect(find.text('Nhập thông tin tài khoản để tiếp tục'), findsOneWidget);
-
-    // Tap in top area (Y=80) to dismiss modal
-    await tester.tapAt(const Offset(195, 80));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    // Modal closed, Explore button back
-    expect(find.byKey(const Key('btn-welcome-explore')), findsOneWidget);
-    expect(find.byKey(const Key('btn-welcome-login')), findsNothing);
   });
 
   testWidgets('Successful login navigates to Home Screen first', (tester) async {

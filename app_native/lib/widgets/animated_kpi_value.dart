@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_motion.dart';
+import '../theme/app_typography.dart';
 
 /// Displays a formatted KPI string (e.g. "42", "12/20", "8.5") and animates
 /// its leading numeric value once when data first appears (`600–900ms`),
@@ -101,11 +102,12 @@ class _AnimatedKpiValueState extends State<AnimatedKpiValue>
 
   @override
   Widget build(BuildContext context) {
+    final effectiveStyle = AppTypography.metric(textStyle: widget.style);
     final reduced = AppMotion.isReduced(context);
     if (reduced || _targetNumber == null || _targetNumber! <= 0) {
       return Semantics(
         label: widget.value,
-        child: Text(widget.value, style: widget.style),
+        child: Text(widget.value, style: effectiveStyle),
       );
     }
 
@@ -117,7 +119,7 @@ class _AnimatedKpiValueState extends State<AnimatedKpiValue>
           final text = _controller.isCompleted
               ? widget.value
               : _formatAnimated(_controller.value);
-          return Text(text, style: widget.style);
+          return Text(text, style: effectiveStyle);
         },
       ),
     );

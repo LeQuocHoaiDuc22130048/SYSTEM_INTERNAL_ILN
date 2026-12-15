@@ -14,6 +14,7 @@ import '../../utils/auth_provider.dart';
 import '../../utils/media_auth_headers.dart';
 import '../../utils/notification_provider.dart';
 import '../image_preview_dialog.dart';
+import '../navigation/soft_navy_header_background.dart';
 
 class CustomerSupportChatPage extends StatefulWidget {
   const CustomerSupportChatPage({
@@ -410,23 +411,23 @@ class _CustomerSupportChatPageState extends State<CustomerSupportChatPage> {
       key: const ValueKey('customer_support_chat_page'),
       backgroundColor:
           isDark ? AppColors.backgroundDark : const Color(0xFFF1F5F9),
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: AppColors.brandNavy,
-        foregroundColor: Colors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
-        surfaceTintColor: Colors.transparent,
+      appBar: buildSoftNavyAppBar(
+        isDark: isDark,
+        centerTitle: false,
         titleSpacing: 0,
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'Chat hỗ trợ kỹ thuật',
               style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
             ),
             Text(
               'Đội ngũ kỹ thuật viên & CSKH LikeNew',
-              style: TextStyle(fontSize: 11.5, color: Color(0xFFCBD5E1)),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: SoftNavyHeaderBackground.subtitleColor(isDark),
+              ),
             ),
           ],
         ),

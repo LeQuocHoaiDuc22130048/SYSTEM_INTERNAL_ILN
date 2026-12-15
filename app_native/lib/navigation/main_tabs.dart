@@ -8,9 +8,8 @@ class MainTabs {
   static const messages = 4;
   static const notifications = 5;
   static const employeeManagement = 6;
-  static const accountApproval = 7;
-  static const profile = 8;
-  static const home = 9;
-  static const customers = 10;
-  static const count = 11;
+  static const profile = 7;
+  static const home = 8;
+  static const customers = 9;
+  static const count = 10;
 }

@@ -7,8 +7,13 @@ import 'package:provider/provider.dart';
 
 import '../models/app_notification.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../utils/notification_provider.dart';
 import '../utils/update_provider.dart';
+import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_manager_widgets.dart';
+
+enum _NotificationFilter { all, system, orders }
 
 class NotificationsPage extends StatefulWidget {
   final Function(int, {String? refId, int? subTab})? onNavigateToTab;
@@ -20,11 +25,19 @@ class NotificationsPage extends StatefulWidget {
 }
 
 class _NotificationsPageState extends State<NotificationsPage> {
+  _NotificationFilter _selectedFilter = _NotificationFilter.all;
+
   @override
   void initState() {
     super.initState();
     final provider = context.read<NotificationProvider>();
     Future.microtask(provider.loadNotifications);
+  }
+
+  bool _isOrderNotification(AppNotification item) {
+    return item.type.startsWith('ORDER_') ||
+        item.type.startsWith('NEW_REPAIR_') ||
+        item.refType == 'REPAIR_ORDER';
   }
 
   void _handleNotificationTap(AppNotification item) {
@@ -99,62 +112,99 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final wide = MediaQuery.sizeOf(context).width > 760;
     final unreadCount = provider.unreadCount;
+    final allItems = provider.notifications;
+    final orderItems = allItems.where(_isOrderNotification).toList();
+    final systemItems = allItems
+        .where((item) => !_isOrderNotification(item))
+        .toList();
+    final filteredItems = switch (_selectedFilter) {
+      _NotificationFilter.all => allItems,
+      _NotificationFilter.system => systemItems,
+      _NotificationFilter.orders => orderItems,
+    };
 
     return Scaffold(
+      backgroundColor: isDark
+          ? AppColors.backgroundDark
+          : OrderManagerPalette.surfaceLight,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () => provider.loadNotifications(),
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              wide ? 20 : 22,
-              wide ? 22 : 16,
-              wide ? 20 : 22,
-              12,
+        child: Stack(
+          children: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SoftNavyHeaderAmbientTransition(isDark: isDark),
             ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Header(
-                      unreadCount: unreadCount,
-                      isDark: isDark,
-                      onMarkAllAsRead: unreadCount == 0
-                          ? null
-                          : provider.markAllAsRead,
+            RefreshIndicator(
+              onRefresh: () => provider.loadNotifications(),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 20 : 16,
+                  wide ? 20 : 14,
+                  wide ? 20 : 16,
+                  20,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _Header(
+                          unreadCount: unreadCount,
+                          isDark: isDark,
+                          onMarkAllAsRead: unreadCount == 0
+                              ? null
+                              : provider.markAllAsRead,
+                        ),
+                        const SizedBox(height: 12),
+                        _FilterPillTabs(
+                          isDark: isDark,
+                          selected: _selectedFilter,
+                          totalCount: allItems.length,
+                          systemCount: systemItems.length,
+                          orderCount: orderItems.length,
+                          onSelect: (value) =>
+                              setState(() => _selectedFilter = value),
+                        ),
+                        const SizedBox(height: 14),
+                        if (provider.isLoading && allItems.isEmpty)
+                          const _LoadingState()
+                        else if (provider.error != null && allItems.isEmpty)
+                          _ErrorState(
+                            message: provider.error!,
+                            onRetry: provider.loadNotifications,
+                          )
+                        else if (filteredItems.isEmpty)
+                          _EmptyState(
+                            isDark: isDark,
+                            isFiltered:
+                                allItems.isNotEmpty &&
+                                _selectedFilter != _NotificationFilter.all,
+                          )
+                        else
+                          _NotificationList(
+                            notifications: filteredItems,
+                            isDark: isDark,
+                            onTap: (item) {
+                              if (context.read<AuthProvider>().can(
+                                AppPermission.markNotificationsRead,
+                              )) {
+                                provider.markAsRead(item);
+                              }
+                              _handleNotificationTap(item);
+                            },
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 16),
-                    if (provider.isLoading && provider.notifications.isEmpty)
-                      const _LoadingState()
-                    else if (provider.error != null &&
-                        provider.notifications.isEmpty)
-                      _ErrorState(
-                        message: provider.error!,
-                        onRetry: provider.loadNotifications,
-                      )
-                    else if (provider.notifications.isEmpty)
-                      _EmptyState(isDark: isDark)
-                    else
-                      _NotificationList(
-                        notifications: provider.notifications,
-                        isDark: isDark,
-                        onTap: (item) {
-                          if (context.read<AuthProvider>().can(
-                            AppPermission.markNotificationsRead,
-                          )) {
-                            provider.markAsRead(item);
-                          }
-                          _handleNotificationTap(item);
-                        },
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -175,7 +225,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
           child: Column(
@@ -184,15 +234,16 @@ class _Header extends StatelessWidget {
               Text(
                 'Thông báo',
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 22,
                   height: 1.2,
                   fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
                   color: isDark
                       ? AppColors.textPrimaryDark
-                      : AppColors.textPrimaryLight,
+                      : OrderManagerPalette.onSurfaceLight,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 3),
               Text(
                 unreadCount > 0
                     ? '$unreadCount thông báo chưa đọc'
@@ -210,13 +261,131 @@ class _Header extends StatelessWidget {
         if (onMarkAllAsRead != null)
           PermissionGate(
             permission: AppPermission.markNotificationsRead,
-            child: TextButton.icon(
-              onPressed: onMarkAllAsRead,
-              icon: const Icon(LucideIcons.checkCheck, size: 14),
-              label: const Text('Đọc tất cả'),
+            child: InkWell(
+              onTap: onMarkAllAsRead,
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? OrderManagerPalette.primary.withValues(alpha: 0.16)
+                      : OrderManagerPalette.primaryLight,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      LucideIcons.checkCheck,
+                      size: 14,
+                      color: isDark
+                          ? const Color(0xFF60A5FA)
+                          : OrderManagerPalette.primaryDark,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Đọc tất cả',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? const Color(0xFF60A5FA)
+                            : OrderManagerPalette.primaryDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _FilterPillTabs extends StatelessWidget {
+  final bool isDark;
+  final _NotificationFilter selected;
+  final int totalCount;
+  final int systemCount;
+  final int orderCount;
+  final ValueChanged<_NotificationFilter> onSelect;
+
+  const _FilterPillTabs({
+    required this.isDark,
+    required this.selected,
+    required this.totalCount,
+    required this.systemCount,
+    required this.orderCount,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _pill(
+            label: 'Tất cả ($totalCount)',
+            active: selected == _NotificationFilter.all,
+            onTap: () => onSelect(_NotificationFilter.all),
+          ),
+          const SizedBox(width: 8),
+          _pill(
+            label: 'Hệ thống ($systemCount)',
+            active: selected == _NotificationFilter.system,
+            onTap: () => onSelect(_NotificationFilter.system),
+          ),
+          const SizedBox(width: 8),
+          _pill(
+            label: 'Đơn hàng ($orderCount)',
+            active: selected == _NotificationFilter.orders,
+            onTap: () => onSelect(_NotificationFilter.orders),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: active
+              ? OrderManagerPalette.primaryDark
+              : (isDark ? AppColors.surfaceDark : Colors.white),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: active
+                ? OrderManagerPalette.primaryDark
+                : (isDark ? AppColors.borderDark : AppColors.borderLight),
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.metric(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: active
+                ? Colors.white
+                : (isDark
+                      ? AppColors.textPrimaryDark
+                      : OrderManagerPalette.onSurfaceLight),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -234,33 +403,20 @@ class _NotificationList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 7,
-            offset: const Offset(0, 2),
+    return Column(
+      children: List.generate(notifications.length, (index) {
+        final item = notifications[index];
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: index == notifications.length - 1 ? 0 : 8,
           ),
-        ],
-      ),
-      child: Column(
-        children: List.generate(notifications.length, (index) {
-          final item = notifications[index];
-          return _NotificationTile(
+          child: _NotificationTile(
             item: item,
             isDark: isDark,
-            showTopBorder: index != 0,
             onTap: () => onTap(item),
-          );
-        }),
-      ),
+          ),
+        );
+      }),
     );
   }
 }
@@ -268,81 +424,106 @@ class _NotificationList extends StatelessWidget {
 class _NotificationTile extends StatelessWidget {
   final AppNotification item;
   final bool isDark;
-  final bool showTopBorder;
   final VoidCallback onTap;
 
   const _NotificationTile({
     required this.item,
     required this.isDark,
-    required this.showTopBorder,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colors = _NotificationVisuals.fromType(item.type);
+    final colors = _NotificationVisuals.fromType(item.type, isDark: isDark);
     final unread = !item.isRead;
 
     return Material(
       color: unread
-          ? AppColors.infoLight.withValues(alpha: isDark ? 0.08 : 0.23)
-          : Colors.transparent,
+          ? (isDark
+                ? OrderManagerPalette.primary.withValues(alpha: 0.10)
+                : const Color(0xFFF0F7FF))
+          : (isDark ? AppColors.surfaceDark : Colors.white),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: unread
+              ? (isDark
+                    ? OrderManagerPalette.primary.withValues(alpha: 0.45)
+                    : const Color(0xFFBFDBFE))
+              : (isDark ? AppColors.borderDark : AppColors.borderLight),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(
-                color: showTopBorder
-                    ? (isDark ? AppColors.borderDark : AppColors.borderLight)
-                    : Colors.transparent,
-              ),
-            ),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: colors.background,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(colors.icon, size: 15, color: colors.color),
+                child: Icon(colors.icon, size: 19, color: colors.color),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.displayTitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: isDark
-                            ? AppColors.textPrimaryDark
-                            : AppColors.textPrimaryLight,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: unread
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : OrderManagerPalette.onSurfaceLight,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          item.relativeTime,
+                          style: AppTypography.metric(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight,
+                          ),
+                        ),
+                        if (unread) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: OrderManagerPalette.primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       item.displayBody,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.25,
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : const Color(0xFF475569),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.relativeTime,
-                      style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12.5,
+                        height: 1.38,
                         color: isDark
                             ? AppColors.textSecondaryDark
                             : AppColors.textSecondaryLight,
@@ -351,13 +532,6 @@ class _NotificationTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (unread) ...[
-                const SizedBox(width: 10),
-                const Padding(
-                  padding: EdgeInsets.only(top: 5),
-                  child: Icon(Icons.circle, size: 7, color: AppColors.primary),
-                ),
-              ],
             ],
           ),
         ),
@@ -377,79 +551,160 @@ class _NotificationVisuals {
     required this.background,
   });
 
-  factory _NotificationVisuals.fromType(String type) {
+  factory _NotificationVisuals.fromType(String type, {required bool isDark}) {
+    Color adaptBg(Color lightBg, Color accent) =>
+        isDark ? accent.withValues(alpha: 0.18) : lightBg;
+    Color adaptFg(Color lightFg, Color darkFg) => isDark ? darkFg : lightFg;
+
     switch (type) {
       case 'ATTENDANCE_DEVICE_DISCONNECTED':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.wifiOff,
-          color: AppColors.error,
-          background: AppColors.errorLight,
+          color: adaptFg(
+            OrderManagerPalette.cancelledFgLight,
+            const Color(0xFFF87171),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.cancelledBgLight,
+            AppColors.error,
+          ),
         );
       case 'ATTENDANCE_DEVICE_RECONNECTED':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.wifi,
-          color: AppColors.success,
-          background: AppColors.successLight,
+          color: adaptFg(
+            OrderManagerPalette.completedFgLight,
+            const Color(0xFF4ADE80),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.completedBgLight,
+            OrderManagerPalette.completedAccent,
+          ),
         );
       case 'SYSTEM_ANNOUNCEMENT':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.megaphone,
-          color: AppColors.brandBlue,
-          background: AppColors.infoLight,
+          color: adaptFg(
+            OrderManagerPalette.primaryDark,
+            const Color(0xFF60A5FA),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.primaryLight,
+            OrderManagerPalette.primary,
+          ),
         );
       case 'APP_UPDATE':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.download,
-          color: AppColors.primary,
-          background: AppColors.infoLight,
+          color: adaptFg(
+            OrderManagerPalette.primaryDark,
+            const Color(0xFF60A5FA),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.primaryLight,
+            OrderManagerPalette.primary,
+          ),
         );
       case 'ACCOUNT_PENDING':
       case 'ACCOUNT_APPROVED':
       case 'ACCOUNT_REJECTED':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.userRoundPlus,
-          color: AppColors.warning,
-          background: AppColors.warningLight,
+          color: adaptFg(
+            OrderManagerPalette.pendingFgLight,
+            const Color(0xFFFBBF24),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.pendingBgLight,
+            OrderManagerPalette.pendingAccent,
+          ),
         );
       case 'ORDER_ASSIGNED':
-        return const _NotificationVisuals(
-          icon: LucideIcons.userRoundCheck,
-          color: AppColors.purple,
-          background: AppColors.purpleLight,
+        return _NotificationVisuals(
+          icon: LucideIcons.wrench,
+          color: adaptFg(
+            OrderManagerPalette.pendingFgLight,
+            const Color(0xFFFBBF24),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.pendingBgLight,
+            OrderManagerPalette.pendingAccent,
+          ),
         );
       case 'ORDER_COMPLETED':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.circleCheck,
-          color: AppColors.success,
-          background: AppColors.successLight,
+          color: adaptFg(
+            OrderManagerPalette.completedFgLight,
+            const Color(0xFF4ADE80),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.completedBgLight,
+            OrderManagerPalette.completedAccent,
+          ),
         );
       case 'ORDER_PRIORITY_CHANGED':
       case 'BOARD_OVERDUE':
-        return const _NotificationVisuals(
-          icon: LucideIcons.circleAlert,
-          color: AppColors.error,
-          background: AppColors.errorLight,
+        return _NotificationVisuals(
+          icon: LucideIcons.bellRing,
+          color: adaptFg(
+            OrderManagerPalette.cancelledFgLight,
+            const Color(0xFFF87171),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.cancelledBgLight,
+            AppColors.error,
+          ),
         );
       case 'PART_LOW_STOCK_ALERT':
       case 'BOARD_LOW_STOCK_ALERT':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.boxes,
-          color: AppColors.warning,
-          background: AppColors.warningLight,
+          color: adaptFg(
+            OrderManagerPalette.pendingFgLight,
+            const Color(0xFFFBBF24),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.pendingBgLight,
+            OrderManagerPalette.pendingAccent,
+          ),
         );
       case 'NEW_MESSAGE':
-        return const _NotificationVisuals(
+        return _NotificationVisuals(
           icon: LucideIcons.messageSquare,
-          color: AppColors.primary,
-          background: AppColors.infoLight,
+          color: adaptFg(
+            OrderManagerPalette.primaryDark,
+            const Color(0xFF60A5FA),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.primaryLight,
+            OrderManagerPalette.primary,
+          ),
         );
       case 'NEW_REPAIR_ORDER':
+        return _NotificationVisuals(
+          icon: LucideIcons.clipboardPlus,
+          color: adaptFg(
+            OrderManagerPalette.primaryDark,
+            const Color(0xFF60A5FA),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.primaryLight,
+            OrderManagerPalette.primary,
+          ),
+        );
       case 'ORDER_STATUS_CHANGED':
       default:
-        return const _NotificationVisuals(
-          icon: LucideIcons.clipboardList,
-          color: AppColors.primary,
-          background: AppColors.infoLight,
+        return _NotificationVisuals(
+          icon: LucideIcons.wrench,
+          color: adaptFg(
+            OrderManagerPalette.pendingFgLight,
+            const Color(0xFFFBBF24),
+          ),
+          background: adaptBg(
+            OrderManagerPalette.pendingBgLight,
+            OrderManagerPalette.pendingAccent,
+          ),
         );
     }
   }
@@ -504,30 +759,56 @@ class _ErrorState extends StatelessWidget {
 
 class _EmptyState extends StatelessWidget {
   final bool isDark;
+  final bool isFiltered;
 
-  const _EmptyState({required this.isDark});
+  const _EmptyState({required this.isDark, this.isFiltered = false});
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Column(
-          children: [
-            Icon(
-              LucideIcons.bellOff,
-              size: 48,
-              color: isDark
-                  ? AppColors.textSecondaryDark
-                  : AppColors.textSecondaryLight,
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Bạn không có thông báo nào',
-              style: TextStyle(fontSize: 14),
-            ),
-          ],
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : AppColors.borderLight,
         ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? OrderManagerPalette.primary.withValues(alpha: 0.14)
+                  : OrderManagerPalette.primaryLight,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              LucideIcons.bellOff,
+              size: 26,
+              color: isDark
+                  ? const Color(0xFF60A5FA)
+                  : OrderManagerPalette.primaryDark,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            isFiltered
+                ? 'Không có thông báo trong mục này'
+                : 'Bạn không có thông báo nào',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: isDark
+                  ? AppColors.textPrimaryDark
+                  : OrderManagerPalette.onSurfaceLight,
+            ),
+          ),
+        ],
       ),
     );
   }

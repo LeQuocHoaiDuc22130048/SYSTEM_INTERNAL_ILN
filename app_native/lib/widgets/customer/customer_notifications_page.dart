@@ -3,6 +3,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/repair_quotation.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_typography.dart';
+import '../repair_orders/order_manager_widgets.dart';
 
 /// Dedicated full-page Notifications view for the Customer Portal.
 /// Displays structured sections & filters for:
@@ -239,10 +241,10 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
     final border = isDark ? AppColors.borderDark : const Color(0xFFE2E8F0);
     final textPrimary = isDark
         ? AppColors.textPrimaryDark
-        : const Color(0xFF0F172A);
+        : OrderManagerPalette.onSurfaceLight;
     final textSecondary = isDark
         ? AppColors.textSecondaryDark
-        : const Color(0xFF64748B);
+        : AppColors.textSecondaryLight;
 
     final pendingConfirmOrders = _pendingConfirmOrders;
     final actionableQuotations = _actionableQuotations;
@@ -524,20 +526,22 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
                   decoration: BoxDecoration(
                     color: unread
                         ? (isDark
-                              ? const Color(0xFF172554).withValues(alpha: 0.45)
-                              : const Color(0xFFEFF6FF))
+                              ? OrderManagerPalette.primary.withValues(
+                                  alpha: 0.12,
+                                )
+                              : const Color(0xFFF0F7FF))
                         : surface,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: unread
-                          ? AppColors.brandBlue.withValues(alpha: 0.35)
+                          ? OrderManagerPalette.primary.withValues(alpha: 0.4)
                           : border,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.16 : 0.03,
-                        ),
+                        color: const Color(
+                          0xFF172033,
+                        ).withValues(alpha: isDark ? 0.16 : 0.04),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -550,7 +554,7 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
                       borderRadius: BorderRadius.circular(16),
                       onTap: () => widget.onTapNotification(item),
                       child: Padding(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(12),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -561,7 +565,7 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
                                 color: accent.withValues(
                                   alpha: isDark ? 0.22 : 0.12,
                                 ),
-                                borderRadius: BorderRadius.circular(12),
+                                shape: BoxShape.circle,
                               ),
                               child: Icon(icon, size: 18, color: accent),
                             ),
@@ -629,7 +633,7 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
                                         const SizedBox(width: 4),
                                         Text(
                                           timeText,
-                                          style: TextStyle(
+                                          style: AppTypography.metric(
                                             fontSize: 11,
                                             color: textSecondary.withValues(
                                               alpha: 0.85,
@@ -1057,19 +1061,19 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
     return InkWell(
       key: key,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.brandNavy
+              ? OrderManagerPalette.primaryDark
               : (isDark ? AppColors.surfaceDark : Colors.white),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: selected
-                ? AppColors.brandNavy
-                : (isDark ? AppColors.borderDark : const Color(0xFFE2E8F0)),
+                ? OrderManagerPalette.primaryDark
+                : (isDark ? AppColors.borderDark : AppColors.borderLight),
           ),
         ),
         child: Row(
@@ -1083,8 +1087,8 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
                 color: selected
                     ? Colors.white
                     : (isDark
-                          ? AppColors.textSecondaryDark
-                          : const Color(0xFF475569)),
+                          ? AppColors.textPrimaryDark
+                          : OrderManagerPalette.onSurfaceLight),
               ),
             ),
             if (badgeCount > 0) ...[
@@ -1094,15 +1098,23 @@ class _CustomerNotificationsViewState extends State<CustomerNotificationsView> {
                 decoration: BoxDecoration(
                   color: selected
                       ? Colors.white.withValues(alpha: 0.22)
-                      : const Color(0xFFDBEAFE),
-                  borderRadius: BorderRadius.circular(10),
+                      : (isDark
+                            ? OrderManagerPalette.primary.withValues(
+                                alpha: 0.18,
+                              )
+                            : OrderManagerPalette.primaryLight),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   '$badgeCount',
-                  style: TextStyle(
+                  style: AppTypography.metric(
                     fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: selected ? Colors.white : const Color(0xFF1D4ED8),
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? Colors.white
+                        : (isDark
+                              ? const Color(0xFF60A5FA)
+                              : OrderManagerPalette.primaryDark),
                   ),
                 ),
               ),

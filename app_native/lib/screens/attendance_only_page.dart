@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_colors.dart';
+import '../widgets/offline_banner.dart';
 
 class AttendanceOnlyPage extends StatelessWidget {
   const AttendanceOnlyPage({
@@ -19,7 +20,8 @@ class AttendanceOnlyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return OfflineBanner(
+      child: Scaffold(
       resizeToAvoidBottomInset: false,
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -166,6 +168,7 @@ class AttendanceOnlyPage extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

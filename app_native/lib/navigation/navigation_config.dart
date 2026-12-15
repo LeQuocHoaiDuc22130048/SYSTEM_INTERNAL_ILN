@@ -95,8 +95,6 @@ bool canAccessMainTab(AuthProvider auth, int tabIndex) {
       return auth.can(AppPermission.viewNotifications);
     case MainTabs.employeeManagement:
       return auth.can(AppPermission.viewEmployees);
-    case MainTabs.accountApproval:
-      return false;
     case MainTabs.profile:
       return auth.can(AppPermission.viewProfile);
     default:

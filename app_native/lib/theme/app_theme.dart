@@ -2,14 +2,90 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'app_colors.dart';
 import 'app_motion.dart';
+import 'app_typography.dart';
 
 class AppTheme {
-  static ThemeData lightTheme = ThemeData(
-    useMaterial3: true,
-    pageTransitionsTheme: AppMotion.transitions,
-    brightness: Brightness.light,
-    primaryColor: AppColors.primary,
-    scaffoldBackgroundColor: AppColors.backgroundLight,
+  static const TextTheme _baseLightTextTheme = TextTheme(
+    displayLarge: TextStyle(
+      fontSize: 32,
+      fontWeight: FontWeight.bold,
+      color: AppColors.textPrimaryLight,
+    ),
+    displayMedium: TextStyle(
+      fontSize: 28,
+      fontWeight: FontWeight.bold,
+      color: AppColors.textPrimaryLight,
+    ),
+    displaySmall: TextStyle(
+      fontSize: 24,
+      fontWeight: FontWeight.bold,
+      color: AppColors.textPrimaryLight,
+    ),
+    headlineMedium: TextStyle(
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textPrimaryLight,
+    ),
+    titleLarge: TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textPrimaryLight,
+    ),
+    titleMedium: TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textPrimaryLight,
+    ),
+    bodyLarge: TextStyle(fontSize: 16, color: AppColors.textPrimaryLight),
+    bodyMedium: TextStyle(fontSize: 14, color: AppColors.textSecondaryLight),
+    bodySmall: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight),
+  );
+
+  static const TextTheme _baseDarkTextTheme = TextTheme(
+    displayLarge: TextStyle(
+      fontSize: 32,
+      fontWeight: FontWeight.bold,
+      color: AppColors.textPrimaryDark,
+    ),
+    displayMedium: TextStyle(
+      fontSize: 28,
+      fontWeight: FontWeight.bold,
+      color: AppColors.textPrimaryDark,
+    ),
+    displaySmall: TextStyle(
+      fontSize: 24,
+      fontWeight: FontWeight.bold,
+      color: AppColors.textPrimaryDark,
+    ),
+    headlineMedium: TextStyle(
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textPrimaryDark,
+    ),
+    titleLarge: TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textPrimaryDark,
+    ),
+    titleMedium: TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textPrimaryDark,
+    ),
+    bodyLarge: TextStyle(fontSize: 16, color: AppColors.textPrimaryDark),
+    bodyMedium: TextStyle(fontSize: 14, color: AppColors.textSecondaryDark),
+    bodySmall: TextStyle(fontSize: 12, color: AppColors.textSecondaryDark),
+  );
+
+  static ThemeData get lightTheme {
+    final textTheme = AppTypography.applyPrimaryTextTheme(_baseLightTextTheme);
+    return ThemeData(
+      useMaterial3: true,
+      fontFamily: AppTypography.primaryFontFamily,
+      pageTransitionsTheme: AppMotion.transitions,
+      brightness: Brightness.light,
+      primaryColor: AppColors.primary,
+      scaffoldBackgroundColor: AppColors.backgroundLight,
 
     colorScheme: const ColorScheme.light(
       primary: AppColors.primary,
@@ -90,60 +166,31 @@ class AppTheme {
       ),
     ),
 
-    snackBarTheme: SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: AppColors.brandNavy,
-      contentTextStyle: const TextStyle(
-        color: Colors.white,
-        fontSize: 13.5,
-        fontWeight: FontWeight.w600,
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.brandNavy,
+        contentTextStyle: AppTypography.primary(
+          color: Colors.white,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    ),
 
-    textTheme: const TextTheme(
-      displayLarge: TextStyle(
-        fontSize: 32,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimaryLight,
-      ),
-      displayMedium: TextStyle(
-        fontSize: 28,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimaryLight,
-      ),
-      displaySmall: TextStyle(
-        fontSize: 24,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimaryLight,
-      ),
-      headlineMedium: TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-        color: AppColors.textPrimaryLight,
-      ),
-      titleLarge: TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
-        color: AppColors.textPrimaryLight,
-      ),
-      titleMedium: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w500,
-        color: AppColors.textPrimaryLight,
-      ),
-      bodyLarge: TextStyle(fontSize: 16, color: AppColors.textPrimaryLight),
-      bodyMedium: TextStyle(fontSize: 14, color: AppColors.textSecondaryLight),
-      bodySmall: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight),
-    ),
-  );
+      textTheme: textTheme,
+      primaryTextTheme: textTheme,
+    );
+  }
 
-  static ThemeData darkTheme = ThemeData(
-    useMaterial3: true,
-    pageTransitionsTheme: AppMotion.transitions,
-    brightness: Brightness.dark,
-    primaryColor: AppColors.brandBlue,
-    scaffoldBackgroundColor: AppColors.backgroundDark,
+  static ThemeData get darkTheme {
+    final textTheme = AppTypography.applyPrimaryTextTheme(_baseDarkTextTheme);
+    return ThemeData(
+      useMaterial3: true,
+      fontFamily: AppTypography.primaryFontFamily,
+      pageTransitionsTheme: AppMotion.transitions,
+      brightness: Brightness.dark,
+      primaryColor: AppColors.brandBlue,
+      scaffoldBackgroundColor: AppColors.backgroundDark,
 
     colorScheme: const ColorScheme.dark(
       primary: AppColors.brandBlue,
@@ -224,54 +271,22 @@ class AppTheme {
       ),
     ),
 
-    snackBarTheme: SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: AppColors.surfaceSubtleDark,
-      contentTextStyle: const TextStyle(
-        color: AppColors.textPrimaryDark,
-        fontSize: 13.5,
-        fontWeight: FontWeight.w600,
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.surfaceSubtleDark,
+        contentTextStyle: AppTypography.primary(
+          color: AppColors.textPrimaryDark,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: AppColors.borderDark),
+        ),
       ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.borderDark),
-      ),
-    ),
 
-    textTheme: const TextTheme(
-      displayLarge: TextStyle(
-        fontSize: 32,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimaryDark,
-      ),
-      displayMedium: TextStyle(
-        fontSize: 28,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimaryDark,
-      ),
-      displaySmall: TextStyle(
-        fontSize: 24,
-        fontWeight: FontWeight.bold,
-        color: AppColors.textPrimaryDark,
-      ),
-      headlineMedium: TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-        color: AppColors.textPrimaryDark,
-      ),
-      titleLarge: TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
-        color: AppColors.textPrimaryDark,
-      ),
-      titleMedium: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w500,
-        color: AppColors.textPrimaryDark,
-      ),
-      bodyLarge: TextStyle(fontSize: 16, color: AppColors.textPrimaryDark),
-      bodyMedium: TextStyle(fontSize: 14, color: AppColors.textSecondaryDark),
-      bodySmall: TextStyle(fontSize: 12, color: AppColors.textSecondaryDark),
-    ),
-  );
+      textTheme: textTheme,
+      primaryTextTheme: textTheme,
+    );
+  }
 }

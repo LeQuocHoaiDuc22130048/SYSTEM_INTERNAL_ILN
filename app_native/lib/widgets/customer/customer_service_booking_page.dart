@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../theme/app_colors.dart';
 import '../../utils/api_client.dart';
 import '../../utils/auth_provider.dart';
+import '../navigation/soft_navy_header_background.dart';
+import '../repair_orders/order_manager_widgets.dart';
 
 class CustomerServiceOption {
   const CustomerServiceOption({
@@ -408,14 +409,12 @@ class _CustomerServiceBookingPageState
                       child: ElevatedButton.icon(
                         key: ValueKey('${service.cardKey}_book_btn'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: isDark
-                              ? AppColors.brandBlue
-                              : AppColors.brandNavy,
+                          backgroundColor: OrderManagerPalette.primaryDark,
                           foregroundColor: Colors.white,
                           elevation: 0,
                           padding: const EdgeInsets.symmetric(vertical: 11),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(11),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                         ),
                         onPressed: () => _openBookingSheet(service),
@@ -541,48 +540,54 @@ class _CustomerServiceBookingPageState
 
     return Scaffold(
       key: const ValueKey('customer_service_booking_page'),
-      backgroundColor:
-          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: AppBar(
-        elevation: 0,
-        scrolledUnderElevation: 0,
+      backgroundColor: isDark
+          ? AppColors.backgroundDark
+          : OrderManagerPalette.surfaceLight,
+      appBar: buildSoftNavyAppBar(
+        isDark: isDark,
         centerTitle: true,
-        backgroundColor: AppColors.brandNavy,
-        foregroundColor: Colors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
-        surfaceTintColor: Colors.transparent,
         title: const Text(
           'Đặt dịch vụ',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      body: Stack(
         children: [
-          Text(
-            'Chọn dịch vụ kỹ thuật',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: textPrimary,
-            ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SoftNavyHeaderAmbientTransition(isDark: isDark),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Chọn gói dịch vụ phù hợp để đặt lịch khảo sát, sửa chữa hoặc bảo trì trực tiếp cùng đội kỹ sư LikeNew.',
-            style: TextStyle(
-              fontSize: 12.5,
-              color: textSecondary,
-              height: 1.4,
-            ),
+          ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            children: [
+              Text(
+                'Chọn dịch vụ kỹ thuật',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Chọn gói dịch vụ phù hợp để đặt lịch khảo sát, sửa chữa hoặc bảo trì trực tiếp cùng đội kỹ sư LikeNew.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (final service in CustomerServiceBookingPage.services) ...[
+                _buildServiceCard(service, isDark),
+                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 4),
+              _buildConsultFooterCard(isDark),
+            ],
           ),
-          const SizedBox(height: 14),
-          for (final service in CustomerServiceBookingPage.services) ...[
-            _buildServiceCard(service, isDark),
-            const SizedBox(height: 12),
-          ],
-          const SizedBox(height: 4),
-          _buildConsultFooterCard(isDark),
         ],
       ),
     );
@@ -758,16 +763,19 @@ class _ServiceBookingSheetState extends State<_ServiceBookingSheet> {
           vertical: 12,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.brandBlue, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(
+            color: OrderManagerPalette.primary,
+            width: 1.5,
+          ),
         ),
       );
     }
@@ -1004,14 +1012,12 @@ class _ServiceBookingSheetState extends State<_ServiceBookingSheet> {
                       child: ElevatedButton.icon(
                         key: const ValueKey('service_booking_submit_btn'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: isDark
-                              ? AppColors.brandBlue
-                              : AppColors.brandNavy,
+                          backgroundColor: OrderManagerPalette.primaryDark,
                           foregroundColor: Colors.white,
                           elevation: 0,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                         ),
                         onPressed: _isSubmitting ? null : _handleSubmit,

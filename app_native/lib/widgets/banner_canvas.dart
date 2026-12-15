@@ -63,16 +63,11 @@ class BannerCanvas extends StatelessWidget {
                 children: [
                   for (final entry in design.nodes.entries)
                     if (_visible(entry.key))
-                      Positioned(
-                        key: ValueKey('canvas-${entry.key}'),
-                        left: entry.value.x / 100 * constraints.maxWidth,
-                        top: entry.value.y / 100 * constraints.maxHeight,
-                        width: entry.value.width / 100 * constraints.maxWidth,
-                        height:
-                            entry.value.height / 100 * constraints.maxHeight,
-                        child: ClipRect(
-                          child: _element(entry.key, entry.value, scale),
-                        ),
+                      _buildPositionedNode(
+                        entry.key,
+                        entry.value,
+                        constraints,
+                        scale,
                       ),
                 ],
               );
@@ -88,11 +83,52 @@ class BannerCanvas extends StatelessWidget {
         }
         return Align(
           child: AspectRatio(
-            aspectRatio: 2,
+            aspectRatio: 2.4,
             child: content,
           ),
         );
       },
+    );
+  }
+
+  Widget _buildPositionedNode(
+    String id,
+    BannerCanvasNode node,
+    BoxConstraints constraints,
+    double scale,
+  ) {
+    final isButton = id.startsWith('button');
+    final rawLeft = node.x / 100 * constraints.maxWidth;
+    final rawTop = node.y / 100 * constraints.maxHeight;
+    final rawWidth = node.width / 100 * constraints.maxWidth;
+    final rawHeight = node.height / 100 * constraints.maxHeight;
+
+    // Keep CTA buttons readable and never clipped by the bottom edge when
+    // the banner height is reduced by ~17%.
+    final resolvedHeight = isButton
+        ? math.min(
+            constraints.maxHeight,
+            math.max(rawHeight, math.min(26.0 * scale, constraints.maxHeight)),
+          )
+        : rawHeight;
+    final double resolvedTop = isButton
+        ? rawTop
+              .clamp(
+                0.0,
+                math.max(0.0, constraints.maxHeight - resolvedHeight),
+              )
+              .toDouble()
+        : rawTop;
+
+    return Positioned(
+      key: ValueKey('canvas-$id'),
+      left: rawLeft,
+      top: resolvedTop,
+      width: rawWidth,
+      height: resolvedHeight,
+      child: ClipRect(
+        child: _element(id, node, scale),
+      ),
     );
   }
 
@@ -204,33 +240,38 @@ class BannerCanvas extends StatelessWidget {
         onTap: () => onButtonTap(button),
         child: Container(
           decoration: decoration,
-          padding: EdgeInsets.all(3 * scale),
+          padding: EdgeInsets.symmetric(
+            horizontal: math.min(6 * scale, 8),
+            vertical: math.min(2 * scale, 4),
+          ),
+          alignment: Alignment.center,
           child: LayoutBuilder(
-            builder: (_, constraints) => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
+            builder: (_, constraints) => FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
                     button.text,
+                    maxLines: 1,
+                    softWrap: false,
                     style: style,
                     textAlign: TextAlign.center,
-                    overflow: TextOverflow.clip,
                   ),
-                ),
-                if (icon != null) ...[
-                  SizedBox(
-                    width: math.min(4 * scale, constraints.maxWidth / 20),
-                  ),
-                  Icon(
-                    icon,
-                    size: math.min(
-                      style.fontSize ?? 12,
-                      math.min(constraints.maxWidth / 4, constraints.maxHeight),
+                  if (icon != null) ...[
+                    SizedBox(
+                      width: math.min(4 * scale, math.max(2.0, constraints.maxWidth / 20)),
                     ),
-                    color: color,
-                  ),
+                    Icon(
+                      icon,
+                      size: style.fontSize ?? 12,
+                      color: color,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

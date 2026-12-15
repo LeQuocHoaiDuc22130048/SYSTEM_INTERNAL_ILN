@@ -367,51 +367,75 @@ void main() {
   );
 
   testWidgets(
-    'DashboardMobileAppBar keeps logo horizontally centered with and without back button',
+    'DashboardMobileAppBar shows brand lockup on left and hides header bell and add buttons',
     (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            appBar: DashboardMobileAppBar(
-              isDark: false,
-              showBack: false,
-              notificationBadge: '',
-              onToggleTheme: () {},
-              onToggleNotifications: () {},
-            ),
-          ),
-        ),
-      );
-      final appBarRect = tester.getRect(find.byType(DashboardMobileAppBar));
-      final logoWithoutBack = tester.getCenter(
-        find.descendant(
-          of: find.byType(DashboardMobileAppBar),
-          matching: find.byType(Image),
-        ),
-      );
-      expect(logoWithoutBack.dx, closeTo(appBarRect.center.dx, 0.5));
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var themeToggled = false;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             appBar: DashboardMobileAppBar(
               isDark: false,
-              showBack: true,
-              notificationBadge: '',
-              onToggleTheme: () {},
-              onToggleNotifications: () {},
+              showBack: false,
+              onToggleTheme: () => themeToggled = true,
             ),
           ),
         ),
       );
-      final logoWithBack = tester.getCenter(
-        find.descendant(
-          of: find.byType(DashboardMobileAppBar),
-          matching: find.byType(Image),
+
+      final appBarRect = tester.getRect(find.byType(DashboardMobileAppBar));
+      final brandLockup = find.byKey(const ValueKey('header-brand-lockup'));
+      final themeBtn = find.byKey(const ValueKey('header-theme-button'));
+
+      expect(brandLockup, findsOneWidget);
+      expect(find.text('Inverter'), findsOneWidget);
+      expect(find.text('Like New'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Like New')).style?.color,
+        tester.widget<Text>(find.text('Inverter')).style?.color,
+      );
+      expect(themeBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('header-notification-button')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('header-notification-dot')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('header-add-button')), findsNothing);
+
+      // Brand lockup sits on the left half; theme toggle sits on the right half
+      expect(tester.getRect(brandLockup).left, lessThan(appBarRect.center.dx));
+      expect(tester.getRect(themeBtn).left, greaterThan(appBarRect.center.dx));
+
+      await tester.tap(themeBtn);
+      expect(themeToggled, isTrue);
+
+      // Narrow 320px with back button enabled renders without overflow
+      tester.view.physicalSize = const Size(320, 640);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: DashboardMobileAppBar(
+              isDark: true,
+              showBack: true,
+              onToggleTheme: () {},
+            ),
+          ),
         ),
       );
-      expect(logoWithBack.dx, closeTo(appBarRect.center.dx, 0.5));
-      expect(logoWithoutBack.dx, closeTo(logoWithBack.dx, 0.5));
+      expect(
+        find.byKey(const ValueKey('header-notification-button')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('header-add-button')), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

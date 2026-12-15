@@ -53,6 +53,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   StreamSubscription<AppNotification>? _notificationSub;
   Timer? _permissionRefresh;
   bool _navigatingToLogin = false;
+  final ValueNotifier<bool> _isHeaderScrolled = ValueNotifier<bool>(false);
 
   bool _initializedArgs = false;
 
@@ -150,6 +151,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _permissionRefresh?.cancel();
     _notificationSub?.cancel();
+    _isHeaderScrolled.dispose();
     super.dispose();
   }
 
@@ -190,8 +192,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return EmployeeManagementPage(
           initialTabIndex: _targetEmployeeManagementTabIndex,
         );
-      case MainTabs.accountApproval:
-        return const SizedBox.shrink();
       case MainTabs.customers:
         return const CustomersPage();
       case MainTabs.profile:
@@ -242,6 +242,20 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       _pages[index] ??= _buildPage(index);
       _currentIndex = index;
     });
+    if (_isHeaderScrolled.value) {
+      _isHeaderScrolled.value = false;
+    }
+  }
+
+  bool _handleMobileBodyScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
+      return false;
+    }
+    final scrolled = notification.metrics.pixels > 8;
+    if (_isHeaderScrolled.value != scrolled) {
+      _isHeaderScrolled.value = scrolled;
+    }
+    return false;
   }
 
   List<Widget> get _visiblePages {
@@ -412,14 +426,19 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             ? null
             : DashboardMobileAppBar(
                 isDark: isDark,
-                showBack: _currentIndex != MainTabs.home,
+                showBack:
+                    _currentIndex != MainTabs.home &&
+                    _currentIndex != MainTabs.repairOrders &&
+                    _currentIndex != MainTabs.notifications &&
+                    _currentIndex != MainTabs.profile,
                 onBack: () => _setCurrentIndex(MainTabs.home),
-                notificationBadge: notificationBadge,
                 onToggleTheme: themeProvider.toggleTheme,
-                onToggleNotifications: _toggleNotifications,
-                showNotification: false,
+                isScrolledListenable: _isHeaderScrolled,
               ),
-        body: body,
+        body: NotificationListener<ScrollNotification>(
+          onNotification: _handleMobileBodyScroll,
+          child: body,
+        ),
         bottomNavigationBar: hasActiveChat
             ? null
             : MobileNavigationBar(

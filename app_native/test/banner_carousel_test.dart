@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:system_inverter_likenew/models/app_banner.dart';
 import 'package:system_inverter_likenew/screens/home_page.dart';
+import 'package:system_inverter_likenew/widgets/app_banner_carousel.dart';
 import 'package:system_inverter_likenew/utils/api_client.dart';
 import 'package:system_inverter_likenew/utils/auth_provider.dart';
 import 'package:system_inverter_likenew/utils/backend_data_provider.dart';
@@ -256,14 +257,20 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Verify first banner from API renders
+      // Verify first banner from API renders and CTA is fully inside banner bounds
       expect(find.text('Ưu Đãi Siêu Cấp 50%'), findsOneWidget);
       expect(find.text('🔥 SIÊU HOT'), findsOneWidget);
-      expect(find.text('Nhận ưu đãi'), findsOneWidget);
-
-      // Tap CTA button of first banner
       final btn = find.text('Nhận ưu đãi');
       expect(btn, findsOneWidget);
+
+      final bannerSlide = find.byKey(const ValueKey('banner-slide-b-1'));
+      final slideRect = tester.getRect(bannerSlide);
+      final ctaRect = tester.getRect(btn);
+      expect(ctaRect.top, greaterThanOrEqualTo(slideRect.top));
+      expect(ctaRect.bottom, lessThanOrEqualTo(slideRect.bottom));
+      expect(ctaRect.right, lessThanOrEqualTo(slideRect.right));
+
+      // Tap CTA button of first banner
       await tester.tap(btn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -272,7 +279,8 @@ void main() {
       expect(find.text('Xác nhận đặt lịch'), findsOneWidget);
     });
 
-    testWidgets('Single banner uses the same 2:1 aspect ratio as custom banners',
+    testWidgets(
+        'Single banner uses compact ~17% shorter aspect ratio without clipping CTA',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -380,8 +388,17 @@ void main() {
       ).first;
 
       final bannerSize = tester.getSize(bannerContainer);
-      expect(bannerSize.width / bannerSize.height, closeTo(2, 0.01));
+      expect(
+        bannerSize.width / bannerSize.height,
+        closeTo(AppBannerCarousel.defaultAspectRatio, 0.01),
+      );
       expect(bannerSize.width, 346.0);
+
+      final bannerRect = tester.getRect(bannerContainer);
+      final ctaRect = tester.getRect(find.text('Liên hệ ngay'));
+      expect(ctaRect.top, greaterThanOrEqualTo(bannerRect.top));
+      expect(ctaRect.bottom, lessThanOrEqualTo(bannerRect.bottom));
+      expect(ctaRect.right, lessThanOrEqualTo(bannerRect.right));
     });
 
     testWidgets('Multiple banners have horizontal spacing (12px total gap) between slides during transition',

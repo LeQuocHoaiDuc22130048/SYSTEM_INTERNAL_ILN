@@ -5,10 +5,13 @@ import 'package:system_inverter_likenew/models/repair_order.dart';
 import 'package:system_inverter_likenew/theme/app_colors.dart';
 import 'package:system_inverter_likenew/theme/app_motion.dart';
 import 'package:system_inverter_likenew/theme/app_theme.dart';
+import 'package:system_inverter_likenew/theme/app_typography.dart';
 import 'package:system_inverter_likenew/widgets/animated_kpi_value.dart';
 import 'package:system_inverter_likenew/widgets/interactive_bounce.dart';
 import 'package:system_inverter_likenew/widgets/navigation/mobile_dashboard_app_bar.dart';
+import 'package:system_inverter_likenew/widgets/navigation/soft_navy_header_background.dart';
 import 'package:system_inverter_likenew/widgets/skeleton_box.dart';
+import 'package:system_inverter_likenew/widgets/status_badge.dart';
 
 void main() {
   test('AppColors defines CRM brand navy, blue, and cyan tokens', () {
@@ -94,6 +97,18 @@ void main() {
     expect(AppTheme.lightTheme.brightness, Brightness.light);
     expect(AppTheme.darkTheme.brightness, Brightness.dark);
     expect(
+      AppTheme.lightTheme.textTheme.bodyLarge?.fontFamily,
+      matches(RegExp(r'Be\s?Vietnam\s?Pro')),
+    );
+    expect(
+      AppTheme.darkTheme.textTheme.bodyLarge?.fontFamily,
+      matches(RegExp(r'Be\s?Vietnam\s?Pro')),
+    );
+    expect(
+      AppTypography.metric(fontSize: 16).fontFamily,
+      contains('Inter'),
+    );
+    expect(
       AppTheme.lightTheme.snackBarTheme.behavior,
       SnackBarBehavior.floating,
     );
@@ -103,6 +118,37 @@ void main() {
     );
     expect(AppTheme.lightTheme.dialogTheme.backgroundColor, AppColors.surfaceLight);
     expect(AppTheme.darkTheme.dialogTheme.backgroundColor, AppColors.surfaceDark);
+  });
+
+  testWidgets('StatusBadge renders pill shape and status icon for RepairOrderStatus', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(
+          body: StatusBadge(status: RepairOrderStatus.inProgress, size: 'sm'),
+        ),
+      ),
+    );
+
+    final badge = tester.widget<Container>(
+      find.descendant(
+        of: find.byType(StatusBadge),
+        matching: find.byType(Container),
+      ),
+    );
+    expect(
+      (badge.decoration! as BoxDecoration).borderRadius,
+      BorderRadius.circular(999),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(StatusBadge),
+        matching: find.byIcon(Icons.build_rounded),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('AnimatedKpiValue counts up once on first appear and settles at final value', (
@@ -220,29 +266,31 @@ void main() {
     expect(tapped, isTrue);
   });
 
-  testWidgets('DashboardMobileAppBar uses brandNavy background and white icons', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(
-          appBar: DashboardMobileAppBar(
-            isDark: false,
-            notificationBadge: '3',
-            showNotification: true,
-            onToggleTheme: () {},
-            onToggleNotifications: () {},
+  testWidgets(
+    'DashboardMobileAppBar uses Soft Navy Blue gradient background and navy icons in light mode',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            appBar: DashboardMobileAppBar(
+              isDark: false,
+              notificationBadge: '3',
+              showNotification: true,
+              onToggleTheme: () {},
+              onToggleNotifications: () {},
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    final appBar = tester.widget<AppBar>(find.byType(AppBar));
-    expect(appBar.backgroundColor, AppColors.brandNavy);
-    expect(appBar.foregroundColor, Colors.white);
-    expect(appBar.iconTheme?.color, Colors.white);
-  });
+      final appBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(appBar.backgroundColor, Colors.transparent);
+      expect(appBar.foregroundColor, AppColors.headerForegroundLight);
+      expect(appBar.iconTheme?.color, AppColors.headerForegroundLight);
+      expect(find.byType(SoftNavyHeaderBackground), findsOneWidget);
+    },
+  );
 
   test('RepairOrder.isAwaitingCustomerConfirmation detects unconfirmed active orders', () {
     final pendingOrder = RepairOrder.fromJson({

@@ -7,8 +7,11 @@ import 'package:provider/provider.dart';
 import '../models/app_permission.dart';
 import '../models/customer.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../utils/auth_provider.dart';
 import '../utils/backend_data_provider.dart';
+import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_manager_widgets.dart';
 import 'customer_detail_page.dart';
 import 'customer_form_sheet.dart';
 import 'customer_service_hub_page.dart';
@@ -169,113 +172,229 @@ class _CustomersPageState extends State<CustomersPage> {
     );
   }
 
+  Widget _buildFilterPill({
+    required Key key,
+    required String label,
+    required bool selected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? OrderManagerPalette.primaryDark
+              : (isDark ? AppColors.surfaceDark : Colors.white),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? OrderManagerPalette.primaryDark
+                : (isDark ? AppColors.borderDark : AppColors.borderLight),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            color: selected
+                ? Colors.white
+                : (isDark
+                      ? AppColors.textPrimaryDark
+                      : OrderManagerPalette.onSurfaceLight),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthProvider>();
     final canManage = auth.can(AppPermission.createCustomers);
+    final isAllSelected = _statusFilter == null && _typeFilter == null;
+
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final horizontalPadding = wide ? 20.0 : 16.0;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Khách hàng',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-            Text(
-              'Tổng cộng $_totalElements khách hàng',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white54 : AppColors.textSecondaryLight,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(LucideIcons.messageSquareQuote, size: 20),
-                Positioned(
-                  top: -2,
-                  right: -2,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFDC2626),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            tooltip: 'Yêu cầu sửa chữa & Đánh giá KH',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const CustomerServiceHubPage(),
-                ),
-              );
-            },
-          ),
-          if (canManage)
-            IconButton(
-              icon: const Icon(LucideIcons.userPlus, size: 20),
-              tooltip: 'Thêm khách hàng',
-              onPressed: _openCreateCustomer,
-            ),
-        ],
-      ),
-      floatingActionButton: canManage && _customers.isNotEmpty
+      resizeToAvoidBottomInset: false,
+      backgroundColor: isDark
+          ? AppColors.backgroundDark
+          : OrderManagerPalette.surfaceLight,
+      floatingActionButton: canManage
           ? FloatingActionButton.extended(
-              backgroundColor: AppColors.primary,
+              key: const ValueKey('customers-fab-add'),
+              backgroundColor: OrderManagerPalette.primaryDark,
               foregroundColor: Colors.white,
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
               icon: const Icon(LucideIcons.plus, size: 18),
               label: const Text(
                 'Thêm khách hàng',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
               onPressed: _openCreateCustomer,
             )
           : null,
-      body: Column(
+      body: Stack(
         children: [
-          // Search & Filter header
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            color: isDark ? AppColors.surfaceDark : Colors.white,
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SoftNavyHeaderAmbientTransition(isDark: isDark),
+          ),
+          SafeArea(
+            bottom: false,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Search bar
-                TextField(
+                // ── Left-aligned Page Heading (aligned with RepairOrdersPage) ──
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    wide ? 14 : 8,
+                    horizontalPadding,
+                    4,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Khách hàng',
+                              key: const ValueKey('customers-page-title'),
+                              style: TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: isDark
+                                    ? AppColors.textPrimaryDark
+                                    : OrderManagerPalette.onSurfaceLight,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tổng cộng $_totalElements khách hàng',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.metric(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Tooltip(
+                        message: 'Yêu cầu sửa chữa & Đánh giá KH',
+                        child: Material(
+                          color: isDark ? AppColors.surfaceDark : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: isDark
+                                  ? AppColors.borderDark
+                                  : AppColors.borderLight,
+                            ),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const CustomerServiceHubPage(),
+                                ),
+                              );
+                            },
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Center(
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Icon(
+                                      LucideIcons.messageSquareQuote,
+                                      size: 19,
+                                      color: isDark
+                                          ? AppColors.textPrimaryDark
+                                          : OrderManagerPalette.primaryDark,
+                                    ),
+                                    Positioned(
+                                      top: -2,
+                                      right: -2,
+                                      child: Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFDC2626),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Search & Horizontal Scrollable Filter Bar
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    8,
+                    horizontalPadding,
+                    10,
+                  ),
+                  child: TextField(
                   controller: _searchCtrl,
                   onChanged: _onSearchChanged,
                   style: TextStyle(
                     fontSize: 14,
                     color: isDark
                         ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
+                        : OrderManagerPalette.onSurfaceLight,
                   ),
                   decoration: InputDecoration(
                     hintText: 'Tìm theo tên, SĐT, mã KH...',
                     hintStyle: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
                       color: isDark
-                          ? Colors.white38
-                          : AppColors.textTertiaryLight,
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight,
                     ),
-                    prefixIcon: const Icon(
+                    prefixIcon: Icon(
                       LucideIcons.search,
                       size: 18,
-                      color: AppColors.primary,
+                      color: isDark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight,
                     ),
                     suffixIcon: _searchCtrl.text.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.clear, size: 16),
+                            icon: const Icon(LucideIcons.x, size: 16),
                             onPressed: () {
                               _searchCtrl.clear();
                               _fetchCustomers(reset: true);
@@ -283,87 +402,501 @@ class _CustomersPageState extends State<CustomersPage> {
                           )
                         : null,
                     filled: true,
-                    fillColor: isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFF1F5F9),
+                    fillColor: isDark ? AppColors.surfaceDark : Colors.white,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14,
-                      vertical: 10,
+                      vertical: 11,
                     ),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(
+                        color: isDark
+                            ? AppColors.borderDark
+                            : AppColors.borderLight,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(
+                        color: isDark
+                            ? AppColors.borderDark
+                            : AppColors.borderLight,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: OrderManagerPalette.primary,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-
-                // Filter chips
-                SingleChildScrollView(
+              ),
+              SizedBox(
+                height: 38,
+                child: SingleChildScrollView(
+                  key: const ValueKey('customers-filter-scroll'),
                   scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      // Status filters
-                      FilterChip(
-                        label: const Text('Tất cả trạng thái'),
-                        selected: _statusFilter == null,
-                        onSelected: (_) {
-                          setState(() => _statusFilter = null);
+                      _buildFilterPill(
+                        key: const ValueKey('customers-filter-all'),
+                        label: 'Tất cả',
+                        selected: isAllSelected,
+                        isDark: isDark,
+                        onTap: () {
+                          setState(() {
+                            _statusFilter = null;
+                            _typeFilter = null;
+                          });
                           _fetchCustomers(reset: true);
                         },
                       ),
-                      const SizedBox(width: 6),
-                      FilterChip(
-                        label: const Text('Đang hoạt động'),
+                      const SizedBox(width: 8),
+                      _buildFilterPill(
+                        key: const ValueKey('customers-filter-active'),
+                        label: 'Hoạt động',
                         selected: _statusFilter == true,
-                        onSelected: (_) {
-                          setState(() => _statusFilter = true);
+                        isDark: isDark,
+                        onTap: () {
+                          setState(() {
+                            _statusFilter = _statusFilter == true ? null : true;
+                          });
                           _fetchCustomers(reset: true);
                         },
                       ),
-                      const SizedBox(width: 6),
-                      FilterChip(
-                        label: const Text('Ngừng hoạt động'),
+                      const SizedBox(width: 8),
+                      _buildFilterPill(
+                        key: const ValueKey('customers-filter-inactive'),
+                        label: 'Ngừng hoạt động',
                         selected: _statusFilter == false,
-                        onSelected: (_) {
-                          setState(() => _statusFilter = false);
+                        isDark: isDark,
+                        onTap: () {
+                          setState(() {
+                            _statusFilter = _statusFilter == false
+                                ? null
+                                : false;
+                          });
                           _fetchCustomers(reset: true);
                         },
                       ),
-                      const SizedBox(width: 12),
-                      Container(
-                        height: 20,
-                        width: 1,
-                        color: isDark ? Colors.white24 : Colors.black12,
-                      ),
-                      const SizedBox(width: 12),
-
-                      // Type filters
-                      FilterChip(
-                        label: const Text('Tất cả loại'),
-                        selected: _typeFilter == null,
-                        onSelected: (_) {
-                          setState(() => _typeFilter = null);
-                          _fetchCustomers(reset: true);
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      FilterChip(
-                        label: const Text('Cá nhân'),
+                      const SizedBox(width: 8),
+                      _buildFilterPill(
+                        key: const ValueKey('customers-filter-individual'),
+                        label: 'Cá nhân',
                         selected: _typeFilter == CustomerType.individual,
-                        onSelected: (_) {
-                          setState(() => _typeFilter = CustomerType.individual);
+                        isDark: isDark,
+                        onTap: () {
+                          setState(() {
+                            _typeFilter = _typeFilter == CustomerType.individual
+                                ? null
+                                : CustomerType.individual;
+                          });
                           _fetchCustomers(reset: true);
                         },
                       ),
-                      const SizedBox(width: 6),
-                      FilterChip(
-                        label: const Text('Doanh nghiệp'),
+                      const SizedBox(width: 8),
+                      _buildFilterPill(
+                        key: const ValueKey('customers-filter-company'),
+                        label: 'Doanh nghiệp',
                         selected: _typeFilter == CustomerType.company,
-                        onSelected: (_) {
-                          setState(() => _typeFilter = CustomerType.company);
+                        isDark: isDark,
+                        onTap: () {
+                          setState(() {
+                            _typeFilter = _typeFilter == CustomerType.company
+                                ? null
+                                : CustomerType.company;
+                          });
                           _fetchCustomers(reset: true);
                         },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // Content List
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () => _fetchCustomers(reset: true),
+                  child: _isLoading
+                      ? const Center(
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        )
+                      : _error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  LucideIcons.alertCircle,
+                                  size: 42,
+                                  color: AppColors.error,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Lỗi tải dữ liệu: $_error',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.error,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  onPressed: () => _fetchCustomers(reset: true),
+                                  icon: const Icon(
+                                    LucideIcons.refreshCw,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Thử lại'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : _customers.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.users,
+                                  size: 54,
+                                  color: isDark
+                                      ? Colors.white30
+                                      : AppColors.textTertiaryLight,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  'Chưa có khách hàng nào phù hợp',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : AppColors.textSecondaryLight,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Thử thay đổi bộ lọc tìm kiếm hoặc tạo hồ sơ khách hàng mới.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: isDark
+                                        ? Colors.white38
+                                        : AppColors.textTertiaryLight,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: _scrollCtrl,
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                          itemCount: _customers.length + (_isLoadingMore ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index >= _customers.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              );
+                            }
+
+                            final customer = _customers[index];
+                            return _buildCustomerCard(customer, isDark);
+                          },
+                        ),
+                ),
+              ),
+            ],
+          ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCustomerCard(Customer customer, bool isDark) {
+    final isCompany = customer.isCompany;
+    final hasPhone =
+        customer.phone != null && customer.phone!.trim().isNotEmpty;
+    final hasEmail =
+        customer.email != null && customer.email!.trim().isNotEmpty;
+    final primaryAccent = isDark
+        ? const Color(0xFF60A5FA)
+        : OrderManagerPalette.primaryDark;
+    final typeBg = isCompany
+        ? (isDark
+              ? const Color(0xFF8B5CF6).withValues(alpha: 0.18)
+              : const Color(0xFFF3E8FF))
+        : (isDark
+              ? OrderManagerPalette.primary.withValues(alpha: 0.18)
+              : OrderManagerPalette.primaryLight);
+    final typeFg = isCompany
+        ? (isDark ? const Color(0xFFC4B5FD) : const Color(0xFF7C3AED))
+        : primaryAccent;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : AppColors.borderLight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(
+              0xFF172033,
+            ).withValues(alpha: isDark ? 0.16 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _openCustomerDetail(customer),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Row 1: Avatar + Name/Code + Status pill
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: typeBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isCompany ? LucideIcons.building2 : LucideIcons.user,
+                        size: 19,
+                        color: typeFg,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            customer.name,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : OrderManagerPalette.onSurfaceLight,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 3),
+                          InkWell(
+                            onTap: () => _copyToClipboard(
+                              customer.customerCode,
+                              'Đã sao chép mã KH',
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    customer.customerCode,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.metric(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? AppColors.textSecondaryDark
+                                          : AppColors.textSecondaryLight,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  LucideIcons.copy,
+                                  size: 11,
+                                  color: isDark
+                                      ? Colors.white38
+                                      : const Color(0xFF94A3B8),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: customer.active
+                            ? (isDark
+                                  ? OrderManagerPalette.completedAccent
+                                        .withValues(alpha: 0.18)
+                                  : OrderManagerPalette.completedBgLight)
+                            : (isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : const Color(0xFFF1F5F9)),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        customer.active ? 'Hoạt động' : 'Ngừng',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: customer.active
+                              ? (isDark
+                                    ? const Color(0xFF4ADE80)
+                                    : OrderManagerPalette.completedFgLight)
+                              : (isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Divider(
+                  height: 1,
+                  color: isDark
+                      ? AppColors.borderDark
+                      : OrderManagerPalette.outlineSubtleLight,
+                ),
+                const SizedBox(height: 10),
+
+                // Row 2: Type badge + Phone number
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: typeBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        customer.typeLabel,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: typeFg,
+                        ),
+                      ),
+                    ),
+                    if (hasPhone) ...[
+                      const SizedBox(width: 10),
+                      Icon(
+                        LucideIcons.phone,
+                        size: 13.5,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondaryLight,
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          customer.phone!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.metric(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: isDark
+                                ? AppColors.textPrimaryDark
+                                : OrderManagerPalette.onSurfaceLight,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+
+                // Row 3: Email on its own dedicated line so it is never truncated next to phone
+                if (hasEmail) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          LucideIcons.mail,
+                          size: 14,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          customer.email!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark
+                                ? AppColors.textPrimaryDark
+                                : OrderManagerPalette.onSurfaceLight,
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+
+                // Row 4: Right-aligned "Xem chi tiết >" CTA
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Xem chi tiết',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: primaryAccent,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Icon(
+                        LucideIcons.chevronRight,
+                        size: 14,
+                        color: primaryAccent,
                       ),
                     ],
                   ),
@@ -371,335 +904,7 @@ class _CustomersPageState extends State<CustomersPage> {
               ],
             ),
           ),
-          const Divider(height: 1),
-
-          // Content List
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => _fetchCustomers(reset: true),
-              child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    )
-                  : _error != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              LucideIcons.alertCircle,
-                              size: 42,
-                              color: AppColors.error,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Lỗi tải dữ liệu: $_error',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: AppColors.error),
-                            ),
-                            const SizedBox(height: 12),
-                            ElevatedButton.icon(
-                              onPressed: () => _fetchCustomers(reset: true),
-                              icon: const Icon(LucideIcons.refreshCw, size: 16),
-                              label: const Text('Thử lại'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : _customers.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              LucideIcons.users,
-                              size: 54,
-                              color: isDark
-                                  ? Colors.white30
-                                  : AppColors.textTertiaryLight,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Chưa có khách hàng nào phù hợp',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: isDark
-                                    ? Colors.white70
-                                    : AppColors.textSecondaryLight,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Thử thay đổi bộ lọc tìm kiếm hoặc tạo hồ sơ khách hàng mới.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: isDark
-                                    ? Colors.white38
-                                    : AppColors.textTertiaryLight,
-                              ),
-                            ),
-                            if (canManage) ...[
-                              const SizedBox(height: 16),
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                ),
-                                icon: const Icon(LucideIcons.plus, size: 16),
-                                label: const Text('Thêm khách hàng'),
-                                onPressed: _openCreateCustomer,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: _scrollCtrl,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-                      itemCount: _customers.length + (_isLoadingMore ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index >= _customers.length) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          );
-                        }
-
-                        final customer = _customers[index];
-                        final isCompany = customer.isCompany;
-
-                        return Card(
-                          elevation: 0,
-                          margin: const EdgeInsets.only(bottom: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(
-                              color: isDark
-                                  ? AppColors.borderDark
-                                  : AppColors.borderLight,
-                            ),
-                          ),
-                          color: isDark ? AppColors.surfaceDark : Colors.white,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () => _openCustomerDetail(customer),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 20,
-                                        backgroundColor: isCompany
-                                            ? const Color(
-                                                0xFF8B5CF6,
-                                              ).withValues(alpha: 0.15)
-                                            : AppColors.primary.withValues(
-                                                alpha: 0.15,
-                                              ),
-                                        foregroundColor: isCompany
-                                            ? const Color(0xFF8B5CF6)
-                                            : AppColors.primary,
-                                        child: Icon(
-                                          isCompany
-                                              ? LucideIcons.building2
-                                              : LucideIcons.user,
-                                          size: 18,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              customer.name,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.bold,
-                                                color: isDark
-                                                    ? AppColors.textPrimaryDark
-                                                    : AppColors
-                                                          .textPrimaryLight,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            const SizedBox(height: 3),
-                                            InkWell(
-                                              onTap: () => _copyToClipboard(
-                                                customer.customerCode,
-                                                'Đã sao chép mã KH',
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Flexible(
-                                                    child: Text(
-                                                      customer.customerCode,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontFamily: 'monospace',
-                                                        color: isDark
-                                                            ? Colors.white54
-                                                            : AppColors
-                                                                  .textSecondaryLight,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Icon(
-                                                    LucideIcons.copy,
-                                                    size: 11,
-                                                    color: isDark
-                                                        ? Colors.white38
-                                                        : Colors.grey,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      // Status badge
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: customer.active
-                                              ? AppColors.success.withValues(
-                                                  alpha: 0.12,
-                                                )
-                                              : Colors.grey.withValues(
-                                                  alpha: 0.2,
-                                                ),
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          customer.active
-                                              ? 'Hoạt động'
-                                              : 'Ngừng',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: customer.active
-                                                ? AppColors.success
-                                                : Colors.grey,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  const Divider(height: 1),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isCompany
-                                              ? const Color(
-                                                  0xFF8B5CF6,
-                                                ).withValues(alpha: 0.1)
-                                              : AppColors.primary.withValues(
-                                                  alpha: 0.1,
-                                                ),
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          customer.typeLabel,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: isCompany
-                                                ? const Color(0xFF8B5CF6)
-                                                : AppColors.primary,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      if (customer.phone != null &&
-                                          customer.phone!.isNotEmpty) ...[
-                                        const Icon(
-                                          LucideIcons.phone,
-                                          size: 13,
-                                          color: Colors.grey,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          customer.phone!,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: isDark
-                                                ? Colors.white70
-                                                : AppColors.textSecondaryLight,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                      ],
-                                      if (customer.email != null &&
-                                          customer.email!.isNotEmpty) ...[
-                                        const Icon(
-                                          LucideIcons.mail,
-                                          size: 13,
-                                          color: Colors.grey,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            customer.email!,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: isDark
-                                                  ? Colors.white70
-                                                  : AppColors
-                                                        .textSecondaryLight,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

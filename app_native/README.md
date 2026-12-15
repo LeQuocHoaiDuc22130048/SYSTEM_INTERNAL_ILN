@@ -18,9 +18,9 @@ Chi tiết về toàn bộ các màn hình, luồng UX, bộ lọc, thành phầ
   - `attendance_screen.dart`: Chấm công khuôn mặt Face AI (Mobile GPS & Kiosk mode).
   - `messages_page.dart`: Nhắn tin nội bộ Real-time (STOMP WebSocket).
   - `notifications_page.dart`: Trung tâm thông báo hệ thống & Deep Linking.
-  - `employees_page.dart` & `account_approval_page.dart`: Quản lý nhân sự & Duyệt tài khoản PENDING.
+  - `employee_management_page.dart`: Quản lý nhân sự.
   - `profile_page.dart`: Thông tin cá nhân, cập nhật dữ liệu Face AI & kiểm tra OTA update.
   - `scanner_page.dart`: Quét QR Code / Barcode chuyên dụng.
-- `lib/widgets/`: Thành phần UI dùng chung (Status Badge, Stat Card, Media Preview Dialog, Offline Banner).
+- `lib/widgets/`: Thành phần UI dùng chung (Status Badge, Media Preview Dialog, Offline Banner).
 - `lib/navigation/`: Cấu hình thanh điều hướng theo quyền RBAC.
 - `lib/services/`: Tương tác API Spring Boot Backend, STOMP WebSocket & Face AI Microservice.

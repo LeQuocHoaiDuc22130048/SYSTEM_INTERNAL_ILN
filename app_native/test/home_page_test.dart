@@ -19,6 +19,7 @@ import 'package:system_inverter_likenew/utils/notification_provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:system_inverter_likenew/utils/update_provider.dart';
 import 'package:system_inverter_likenew/theme/app_colors.dart';
+import 'package:system_inverter_likenew/widgets/app_banner_carousel.dart';
 import 'package:system_inverter_likenew/widgets/directional_slide_switcher.dart';
 import 'package:system_inverter_likenew/widgets/navigation/mobile_navigation_bar.dart';
 import 'package:system_inverter_likenew/widgets/navigation/mobile_dashboard_app_bar.dart';
@@ -184,7 +185,10 @@ void main() {
       final placeholder = find.byKey(const ValueKey('banner-loading'));
       expect(placeholder, findsOneWidget);
       final size = tester.getSize(placeholder);
-      expect(size.width / size.height, closeTo(2, 0.01));
+      expect(
+        size.width / size.height,
+        closeTo(AppBannerCarousel.defaultAspectRatio, 0.01),
+      );
       backend.banners = const [
         AppBanner(id: 'loaded', title: 'Loaded banner', imagePosition: 'NONE'),
       ];
@@ -246,7 +250,10 @@ void main() {
       final first = tester.getSize(
         find.byKey(const ValueKey('banner-slide-legacy')),
       );
-      expect((first.width - 12) / first.height, closeTo(2, 0.01));
+      expect(
+        (first.width - 12) / first.height,
+        closeTo(AppBannerCarousel.defaultAspectRatio, 0.01),
+      );
       page.controller!.jumpToPage(1);
       await tester.pump();
       expect(
