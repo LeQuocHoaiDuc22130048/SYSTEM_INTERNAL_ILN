@@ -1604,7 +1604,7 @@ export const BannerTab: React.FC<BannerTabProps> = ({ showToast }) => {
                               {selectedBgFile ? selectedBgFile.name : 'Ảnh nền banner đã chọn'}
                             </span>
                             <div className="cropped-thumb-meta">
-                              <span className="cropped-thumb-badge">✓ Chuẩn tỉ lệ App (2:1)</span>
+                              <span className="cropped-thumb-badge">✓ Chuẩn tỉ lệ App (2.4:1 · 1200×500)</span>
                               {selectedBgFile && (
                                 <span>{Math.round(selectedBgFile.size / 1024)} KB</span>
                               )}
@@ -1655,11 +1655,11 @@ export const BannerTab: React.FC<BannerTabProps> = ({ showToast }) => {
                             Chọn tệp ảnh nền từ máy tính
                           </span>
                           <span className="dropzone-desc">
-                            Hỗ trợ PNG, JPG, WebP. Mở công cụ cắt ảnh tỉ lệ chuẩn App (720x360 px).
+                            Hỗ trợ PNG, JPG, WebP. Khuyến nghị 1200×500 px (tỷ lệ 2.4:1, chừa vùng an toàn 8–10% ở các mép).
                           </span>
                           <span className="dropzone-badge-tag">
                             <Crop size={12} />
-                            Cắt ảnh tỉ lệ chuẩn 2:1
+                            Cắt ảnh tỉ lệ chuẩn 2.4:1 (1200×500 px)
                           </span>
                         </div>
                       )}

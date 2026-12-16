@@ -347,7 +347,7 @@ class _SplashScreenState extends State<SplashScreen> {
                             style: AppTypography.primary(
                               fontSize: titleFontSize,
                               fontWeight: FontWeight.w800,
-                              color: const Color(0xFF132668),
+                              color: Theme.of(context).colorScheme.primary,
                               letterSpacing: -0.4,
                               height: 1.15,
                             ),

@@ -622,7 +622,7 @@ void main() {
 
       final pageView = tester.widget<PageView>(find.byType(PageView));
       final pageBefore = pageView.controller!.page!;
-      expect(pageBefore, equals(10081.0));
+      expect(pageBefore, equals(121.0));
 
       // Advance time by another 6 seconds + animation duration
       await tester.pump(const Duration(seconds: 6));
@@ -630,7 +630,7 @@ void main() {
 
       // Loops forward seamlessly into Banner Alpha without rewinding
       expect(find.text('Banner Alpha'), findsOneWidget);
-      expect(pageView.controller!.page, equals(10082.0));
+      expect(pageView.controller!.page, equals(122.0));
       expect(pageView.controller!.page, greaterThan(pageBefore));
     });
 
@@ -737,6 +737,56 @@ void main() {
 
       expect(find.text('Banner Beta'), findsOneWidget);
     });
+
+    testWidgets(
+      'AppBannerCarousel avoids sliver precision assertion on fractional viewport widths with viewportFraction < 1',
+      (tester) async {
+        // Matches 1080px / 2.75 dpr - 32px horizontal padding (~361.8px viewport)
+        tester.view.physicalSize = const Size(1080, 2200);
+        tester.view.devicePixelRatio = 2.75;
+        addTearDown(tester.view.reset);
+
+        const banners = [
+          AppBanner(id: 'b-1', title: 'Banner One', subtitle: 'Sub 1'),
+          AppBanner(id: 'b-2', title: 'Banner Two', subtitle: 'Sub 2'),
+        ];
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: AppBannerCarousel(
+                  banners: banners,
+                  baseUrl: 'https://test.api',
+                  horizontalPadding: 0,
+                  viewportFraction: 0.94,
+                  padEnds: false,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Trigger multiple auto-play transitions & manual swipes without precision crash
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(seconds: 6));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        await tester.drag(find.byType(PageView), const Offset(-220, 0));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.drag(find.byType(PageView), const Offset(220, 0));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

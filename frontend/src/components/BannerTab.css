@@ -334,7 +334,7 @@
 /* The actual banner simulation element */
 .stitch-banner-card {
   width: 100%;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: 12 / 5;
   min-height: 0;
   border-radius: 20px;
   position: relative;
@@ -1822,8 +1822,8 @@
 }
 
 .cropped-thumb-preview {
-  width: 140px;
-  height: 70px;
+  width: 144px;
+  height: 60px;
   border-radius: 10px;
   object-fit: cover;
   border: 1px solid #e2e8f0;

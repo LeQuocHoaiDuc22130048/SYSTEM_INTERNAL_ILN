@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/app_banner.dart';
 import '../models/repair_quotation.dart';
 import '../models/repair_workflow_step.dart';
+import '../models/service_catalog_item.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_typography.dart';
@@ -20,11 +21,11 @@ import '../widgets/customer/customer_notifications_page.dart';
 import '../widgets/customer/customer_order_rating_sheet.dart';
 import '../widgets/customer/customer_profile_view.dart';
 import '../widgets/customer/customer_service_booking_page.dart';
+import '../widgets/customer/customer_service_detail_page.dart';
 import '../widgets/customer/customer_support_chat_page.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
 import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
-import '../widgets/navigation/mobile_dashboard_app_bar.dart';
 import '../widgets/navigation/soft_navy_header_background.dart';
 import '../widgets/repair_orders/order_manager_widgets.dart';
 import 'login_page.dart';
@@ -55,6 +56,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   List<RepairQuotationModel> _quotations = [];
   List<AppBanner> _banners = const [];
   bool _isLoadingBanners = true;
+  List<ServiceCatalogItem> _serviceCatalog = ServiceCatalogItem.defaults;
   Map<String, dynamic>? _accountProfile;
   late final ImagePicker _imagePicker = widget.imagePicker ?? ImagePicker();
 
@@ -109,6 +111,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     super.initState();
     _fetchWorkflowSteps();
     _fetchBanners();
+    _fetchServiceCatalog();
     if (widget.isGuest) {
       _isLoading = false;
     } else {
@@ -137,6 +140,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => SafeArea(
         child: Container(
@@ -159,34 +163,38 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               ),
               const SizedBox(height: 16),
               Container(
-                width: 54,
-                height: 54,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
-                  color: AppColors.brandBlue.withValues(alpha: 0.12),
+                  color: isDark
+                      ? const Color(0xFF1C3357)
+                      : const Color(0xFFEAF2FE),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   LucideIcons.lock,
-                  color: AppColors.brandBlue,
+                  color: isDark
+                      ? AppColors.brandCyan
+                      : const Color(0xFF1769E0),
                   size: 26,
                 ),
               ),
               const SizedBox(height: 12),
               Text(
                 'Yêu cầu đăng nhập',
-                style: TextStyle(
+                style: AppTypography.primary(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                   color: isDark
                       ? AppColors.textPrimaryDark
-                      : const Color(0xFF0F172A),
+                      : const Color(0xFF132668),
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 'Vui lòng đăng nhập hoặc đăng ký tài khoản khách hàng để sử dụng chức năng $featureName.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: AppTypography.primary(
                   fontSize: 13.5,
                   color: isDark
                       ? AppColors.textSecondaryDark
@@ -194,7 +202,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   height: 1.45,
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               Row(
                 children: [
                   Expanded(
@@ -205,14 +213,27 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         _openAuthPage(isRegister: true);
                       },
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                        foregroundColor: isDark
+                            ? AppColors.brandCyan
+                            : const Color(0xFF1769E0),
+                        side: BorderSide(
+                          color: isDark
+                              ? AppColors.brandCyan
+                              : const Color(0xFF428BF2),
+                          width: 1.3,
                         ),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: const StadiumBorder(),
                       ),
-                      child: const Text(
+                      child: Text(
                         'Đăng ký',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: AppTypography.primary(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? AppColors.brandCyan
+                              : const Color(0xFF1769E0),
+                        ),
                       ),
                     ),
                   ),
@@ -225,16 +246,19 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         _openAuthPage(isRegister: false);
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.brandNavy,
+                        backgroundColor: const Color(0xFF1769E0),
                         foregroundColor: Colors.white,
+                        elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+                        shape: const StadiumBorder(),
                       ),
-                      child: const Text(
+                      child: Text(
                         'Đăng nhập',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: AppTypography.primary(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),
@@ -388,10 +412,108 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
+  Future<void> _fetchServiceCatalog() async {
+    final api = context.read<AuthProvider>().api;
+    try {
+      final res = await api.get('/api/v1/portal/services');
+      final rawList = res is Map<String, dynamic> && res['data'] is List
+          ? res['data'] as List
+          : (res is List ? res : const []);
+      final loaded = rawList
+          .whereType<Map<String, dynamic>>()
+          .map((item) {
+            try {
+              return ServiceCatalogItem.fromJson(item);
+            } catch (_) {
+              return null;
+            }
+          })
+          .whereType<ServiceCatalogItem>()
+          .where((s) => s.isActive && s.title.isNotEmpty)
+          .toList()
+        ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+      if (!mounted) return;
+      if (loaded.isNotEmpty) {
+        setState(() {
+          _serviceCatalog = loaded;
+        });
+      }
+    } catch (_) {
+      // Keep default catalog items on offline/failure
+    }
+  }
+
+  Future<void> _openServiceDetailPage(ServiceCatalogItem service) async {
+    final baseUrl = context.read<AuthProvider>().api.activeBaseUrl;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (detailCtx) => CustomerServiceDetailPage(
+          service: service,
+          baseUrl: baseUrl,
+          onBookNow: () => _handleBookFromServiceDetail(detailCtx, service),
+          onContactConsult: _showContactOptionsSheet,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleBookFromServiceDetail(
+    BuildContext sheetContext,
+    ServiceCatalogItem service,
+  ) async {
+    if (!_requireLogin('đặt lịch ${service.title}')) return;
+    final defaultAddress =
+        (_accountProfile?['companyAddress']?.toString() ?? '').trim();
+    final requestCode = await showCustomerServiceBookingSheet(
+      context: sheetContext,
+      service: service,
+      defaultAddress: defaultAddress,
+    );
+    if (requestCode == null || !mounted || !sheetContext.mounted) return;
+    await showDialog<void>(
+      context: sheetContext,
+      builder: (dialogCtx) => AlertDialog(
+        key: const ValueKey('service_detail_booking_success_dialog'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Đặt lịch thành công',
+          style: AppTypography.primary(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Text(
+          'Yêu cầu "${service.title}" (Mã: $requestCode) đã được gửi tới bộ phận kỹ thuật Inverter Like New.',
+          style: AppTypography.primary(fontSize: 14, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              _openSupportChatPage();
+            },
+            child: const Text('Chat kỹ thuật'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1769E0),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: const StadiumBorder(),
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _handleCustomerBannerAction(AppBannerButton btn) async {
     if (btn.actionType == 'BOOKING') {
       _showNewRequestDialog();
     } else if (btn.actionType == 'REPAIR_ORDER') {
+      if (!_requireLogin('theo dõi đơn hàng sửa chữa')) return;
       if (mounted) setState(() => _currentNavIndex = 1);
     } else if (btn.actionType == 'SCREEN') {
       final value = (btn.actionValue ?? '').trim().toLowerCase();
@@ -403,9 +525,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           value.contains('cài đặt')) {
         setState(() => _currentNavIndex = 3);
       } else if (value.contains('notification') || value.contains('thông báo')) {
+        await _openNotificationsPage();
+      } else if (value.contains('service') || value.contains('dịch vụ')) {
         setState(() => _currentNavIndex = 2);
-        await _refreshPortalNotifications();
       } else if (value.contains('order') || value.contains('đơn hàng')) {
+        if (!_requireLogin('theo dõi đơn hàng sửa chữa')) return;
         setState(() => _currentNavIndex = 1);
       } else if (value.contains('feedback') || value.contains('phản hồi')) {
         await _openFeedbackPage();
@@ -1076,6 +1200,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => SafeArea(
@@ -1307,6 +1432,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     if (!_requireLogin('tạo yêu cầu sửa chữa')) return;
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => SafeArea(
@@ -1465,6 +1591,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Padding(
@@ -3126,9 +3253,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
             return Scaffold(
               key: const ValueKey('customer_feedback_page'),
-              backgroundColor:
-                  isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-              appBar: buildSoftNavyAppBar(
+              backgroundColor: CustomerProfileView.pageBackground(isDark),
+              appBar: CustomerProfileView.buildPortalAppBar(
                 isDark: isDark,
                 centerTitle: false,
                 title: const Text(
@@ -3157,9 +3283,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
           return Scaffold(
             key: const ValueKey('customer_warranty_page'),
-            backgroundColor:
-                isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-            appBar: buildSoftNavyAppBar(
+            backgroundColor: CustomerProfileView.pageBackground(isDark),
+            appBar: CustomerProfileView.buildPortalAppBar(
               isDark: isDark,
               centerTitle: false,
               title: const Text(
@@ -3194,9 +3319,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
           return Scaffold(
             key: const ValueKey('customer_support_page'),
-            backgroundColor:
-                isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-            appBar: buildSoftNavyAppBar(
+            backgroundColor: CustomerProfileView.pageBackground(isDark),
+            appBar: CustomerProfileView.buildPortalAppBar(
               isDark: isDark,
               centerTitle: false,
               title: const Text(
@@ -3222,14 +3346,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   void _openSettingsFromHeader() {
     setState(() => _currentNavIndex = 3);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _profileSettingsSectionKey.currentContext;
-      if (ctx != null && mounted) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-          alignment: 0.1,
-        );
+      if (!mounted) return;
+      final profileElement = _profileSettingsSectionKey.currentContext;
+      final profileView = profileElement
+          ?.findAncestorWidgetOfExactType<CustomerProfileView>();
+      if (profileView != null) {
+        profileView.showSettingsSheet(context);
       }
     });
   }
@@ -3513,31 +3635,121 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   PreferredSizeWidget? _buildPerTabAppBar(bool isDark) {
     final foreground = SoftNavyHeaderBackground.foregroundColor(isDark);
     if (_currentNavIndex == 0) {
-      return buildSoftNavyAppBar(
+      final bellBadgeBorder =
+          isDark ? const Color(0xFF122038) : const Color(0xFFE6F0FE);
+      final brandThemeColor =
+          isDark ? AppColors.brandCyan : Theme.of(context).colorScheme.primary;
+      final bellColor =
+          isDark ? AppColors.textPrimaryDark : const Color(0xFF1A2E5A);
+
+      return AppBar(
         key: const ValueKey('home_app_bar'),
-        isDark: isDark,
         automaticallyImplyLeading: false,
-        centerTitle: true,
-        isScrolledListenable: _isHeaderScrolled,
-        title: AppBrandHeaderLockup(
-          isDark: isDark,
-          logoKey: const ValueKey('home_header_logo'),
+        centerTitle: false,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: SoftNavyHeaderBackground.overlayStyle(isDark),
+        flexibleSpace: CustomerProfileView.buildHeaderBackground(isDark),
+        titleSpacing: 16,
+        title: GestureDetector(
+          key: const ValueKey('home_header_logo'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _currentNavIndex = 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.asset(
+                'assets/images/app_logo.png',
+                width: 40,
+                height: 40,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              ),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Inverter',
+                    style: AppTypography.primary(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: brandThemeColor,
+                      height: 1.05,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  Text(
+                    'Like New',
+                    style: AppTypography.primary(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: brandThemeColor,
+                      height: 1.05,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton(
+              key: const ValueKey('home_header_notification_button'),
+              tooltip: 'Thông báo',
+              onPressed: () => _openNotificationsPage(),
+              icon: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(LucideIcons.bell, size: 24, color: bellColor),
+                  if (!widget.isGuest && _portalUnreadCount > 0)
+                    Positioned(
+                      top: -3,
+                      right: -3,
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: bellBadgeBorder, width: 1.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
+    }
+
+    if (_currentNavIndex == 3) {
+      return null;
     }
 
     final title = switch (_currentNavIndex) {
       1 => 'Đơn hàng',
-      2 => 'Thông báo',
-      3 => 'Cá nhân',
+      2 => 'Dịch vụ',
       _ => 'Cổng khách hàng',
     };
 
-    return buildSoftNavyAppBar(
-      isDark: isDark,
+    return AppBar(
       automaticallyImplyLeading: false,
       centerTitle: true,
-      isScrolledListenable: _isHeaderScrolled,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      foregroundColor: foreground,
+      systemOverlayStyle: SoftNavyHeaderBackground.overlayStyle(isDark),
+      flexibleSpace: CustomerProfileView.buildHeaderBackground(isDark),
       title: Text(
         title,
         key: const ValueKey('page_header_title'),
@@ -3592,12 +3804,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         onNotification: _handlePortalBodyScroll,
         child: Stack(
           children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SoftNavyHeaderAmbientTransition(isDark: isDark),
-            ),
+            if (_currentNavIndex != 0 && _currentNavIndex != 3)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: CustomerProfileView.buildHeaderAmbientTransition(isDark),
+              ),
             _buildCurrentBody(
               companyName: companyName,
               contactName: contactName,
@@ -4850,9 +5063,6 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final inactiveLabelColor =
         isDark ? AppColors.textSecondaryDark : const Color(0xFF64748B);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final badgeText = _portalUnreadCount > 0
-        ? (_portalUnreadCount > 9 ? '9+' : '$_portalUnreadCount')
-        : null;
 
     return Container(
       height: 62 + bottomInset,
@@ -4978,20 +5188,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 ),
                 _buildNavItem(
                   index: 2,
-                  navKey: const ValueKey('customer_nav_notifications'),
-                  icon: LucideIcons.bell,
-                  label: 'Thông báo',
+                  navKey: const ValueKey('customer_nav_services'),
+                  icon: LucideIcons.wrench,
+                  label: 'Dịch vụ',
                   isDark: isDark,
                   activeColor: activeColor,
                   inactiveIconColor: inactiveIconColor,
                   inactiveLabelColor: inactiveLabelColor,
-                  badgeText: badgeText,
                   onTap: () {
                     setState(() {
-                      _notificationsInitialCategory = 'ALL';
                       _currentNavIndex = 2;
                     });
-                    _refreshPortalNotifications();
+                    _fetchServiceCatalog();
                   },
                 ),
                 _buildNavItem(
@@ -5311,32 +5519,21 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       return _buildOrdersListBody();
     }
     if (_currentNavIndex == 2) {
-      if (widget.isGuest) {
-        return _buildGuestFeatureGateBody(
-          icon: LucideIcons.bell,
-          title: 'Thông báo tiến độ & báo giá',
-          subtitle:
-              'Đăng nhập để nhận thông báo tức thì khi thiết bị được đo kiểm, có báo giá mới hoặc hoàn thành bàn giao.',
-        );
-      }
-      return CustomerNotificationsView(
-        notifications: _portalNotifications,
-        unreadCount: _portalUnreadCount,
-        isLoading: _loadingNotifications,
-        orders: _orders,
-        quotations: _quotations,
-        initialCategory: _notificationsInitialCategory,
-        onRefresh: () async {
-          await Future.wait([
-            _refreshPortalNotifications(),
-            _fetchOrders(),
-            _fetchQuotations(),
-          ]);
-        },
-        onMarkAllRead: _markAllPortalNotificationsRead,
-        onTapNotification: _handlePortalNotificationItemTap,
-        onOpenOrder: _openOrderDetail,
-        onOpenQuotation: (q) => _openQuotationModal(q),
+      final defaultAddress =
+          (_accountProfile?['companyAddress']?.toString() ?? '').trim();
+      final baseUrl = context.read<AuthProvider>().api.activeBaseUrl;
+      return CustomerServiceBookingPage(
+        embedded: true,
+        defaultAddress: defaultAddress,
+        hotlineNumber: _hotlineNumber,
+        hotlineLabel: _hotlineLabel,
+        onCallHotline: () => _makePhoneCall(_hotlineNumber),
+        onOpenChat: _openSupportChatPage,
+        onRequireLogin: widget.isGuest ? _requireLogin : null,
+        catalogItems: _serviceCatalog,
+        baseUrl: baseUrl,
+        onOpenServiceDetail: _openServiceDetailPage,
+        onRefresh: _fetchServiceCatalog,
       );
     }
     if (_currentNavIndex == 3) {
@@ -5363,6 +5560,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         isGuest: widget.isGuest,
         onLogin: () => _openAuthPage(isRegister: false),
         onRegister: () => _openAuthPage(isRegister: true),
+        onRequireLogin: widget.isGuest ? _requireLogin : null,
         companyName: companyName,
         contactName: contactName,
         formattedPhone: formattedPhone,
@@ -5393,15 +5591,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         onChangeAvatar: _showAvatarSourcePicker,
         onCopyCustomerCode: () => _copyCustomerCodeToClipboard(codeDisplay),
         onCallHotline: () => _makePhoneCall(_hotlineNumber),
+        onOpenContact: _showContactOptionsSheet,
         onOpenWarranty: _openWarrantyPage,
         onOpenSupport: _openSupportPage,
-        onOpenNotifications: () {
-          setState(() {
-            _notificationsInitialCategory = 'ALL';
-            _currentNavIndex = 2;
-          });
-          _refreshPortalNotifications();
-        },
+        onOpenNotifications: () => _openNotificationsPage(),
         onChangePassword: () => _showChangePasswordDialog(context),
         onLogout: () => _confirmLogout(context),
       );
@@ -5470,10 +5663,17 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                     child: OutlinedButton(
                       onPressed: () => _openAuthPage(isRegister: true),
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                        foregroundColor: isDark
+                            ? AppColors.brandCyan
+                            : const Color(0xFF1769E0),
+                        side: BorderSide(
+                          color: isDark
+                              ? AppColors.brandCyan
+                              : const Color(0xFF428BF2),
+                          width: 1.3,
                         ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: const StadiumBorder(),
                       ),
                       child: const Text(
                         'Đăng ký',
@@ -5486,12 +5686,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                     child: ElevatedButton(
                       onPressed: () => _openAuthPage(isRegister: false),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.brandNavy,
+                        backgroundColor: const Color(0xFF1769E0),
                         foregroundColor: Colors.white,
+                        elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                        shape: const StadiumBorder(),
                       ),
                       child: const Text(
                         'Đăng nhập',
@@ -5513,10 +5712,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     required String companyName,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary =
-        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
-    final textSecondary =
-        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final pageBg = isDark ? AppColors.backgroundDark : const Color(0xFFF5F9FE);
+    final headingColor =
+        isDark ? AppColors.textPrimaryDark : const Color(0xFF132668);
+    final linkColor =
+        isDark ? AppColors.brandCyan : const Color(0xFF1D6EE3);
     final pendingConfirmCount = _orders.where(_isAwaitingCustomerConfirmation).length +
         _quotations
             .where(
@@ -5528,124 +5728,349 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             )
             .length;
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        if (widget.isGuest) {
+    return ColoredBox(
+      color: pageBg,
+      child: RefreshIndicator(
+        onRefresh: () async {
+          if (widget.isGuest) {
+            await Future.wait([
+              _fetchBanners(),
+              _fetchServiceCatalog(),
+              _fetchSupportConfig(),
+            ]);
+            return;
+          }
           await Future.wait([
+            _fetchOrders(),
+            _fetchQuotations(),
             _fetchBanners(),
+            _fetchServiceCatalog(),
             _fetchSupportConfig(),
+            _fetchAccountProfile(),
+            _fetchPortalNotifications(),
           ]);
-          return;
-        }
-        await Future.wait([
-          _fetchOrders(),
-          _fetchQuotations(),
-          _fetchBanners(),
-          _fetchSupportConfig(),
-          _fetchAccountProfile(),
-          _fetchPortalNotifications(),
-        ]);
-      },
-      color: AppColors.brandBlue,
-      child: ListView(
-        padding: const EdgeInsets.only(top: 16, bottom: 24),
-        children: [
-          // LEFT-ALIGNED GREETING BELOW HEADER
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: InkWell(
-                key: const ValueKey('header_customer_identity'),
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => setState(() => _currentNavIndex = 3),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Chào $companyName,',
-                      key: const ValueKey('header_customer_name'),
-                      style: TextStyle(
-                        fontSize: 17.5,
-                        fontWeight: FontWeight.w800,
-                        color: textPrimary,
-                        height: 1.25,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Chúc bạn một ngày tốt lành',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: textSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
+        },
+        color: AppColors.brandBlue,
+        child: ListView(
+          key: const ValueKey('customer_home_list_view'),
+          padding: const EdgeInsets.fromLTRB(0, 10, 0, 40),
+          children: [
+            // 1. TOP BANNER SLIDER (banner động từ quản trị có slider)
+            KeyedSubtree(
+              key: const ValueKey('home_banner_carousel'),
+              child: AppBannerCarousel(
+                banners: _banners,
+                baseUrl: context.read<AuthProvider>().api.activeBaseUrl,
+                showLoadingPlaceholder: _isLoadingBanners && _banners.isEmpty,
+                horizontalPadding: 16,
+                viewportFraction: 0.92,
+                padEnds: false,
+                slideSpacing: 10,
+                onActionTap: _handleCustomerBannerAction,
               ),
             ),
-          ),
-          const SizedBox(height: 18),
+            const SizedBox(height: 22),
 
-          // 4 ICON-ONLY QUICK FEATURE ACTIONS (Above Banner, Below Greeting)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: _buildHomeFeatureGrid(
-              isDark: isDark,
-              pendingConfirmCount: pendingConfirmCount,
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // PROMOTIONAL BANNER CAROUSEL (Below 4 Quick Feature Actions)
-          KeyedSubtree(
-            key: const ValueKey('home_banner_carousel'),
-            child: AppBannerCarousel(
-              banners: _banners,
-              baseUrl: context.read<AuthProvider>().api.activeBaseUrl,
-              showLoadingPlaceholder: _isLoadingBanners && _banners.isEmpty,
-              horizontalPadding: 16,
-              viewportFraction: 0.90,
-              padEnds: false,
-              onActionTap: _handleCustomerBannerAction,
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // PLAN A MODULES BELOW BANNER
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!widget.isGuest) ...[
-                  // 1. Overview KPI Mini-Card (3 live status counters)
-                  _buildHomeOverviewKpiCard(
+            // 2. DỊCH VỤ NỔI BẬT + GIỚI THIỆU + MODULE TRẠNG THÁI
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Dịch vụ nổi bật',
+                          style: AppTypography.primary(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: headingColor,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        key: const ValueKey('home_tile_more_features'),
+                        onTap: () => _openAllFeaturesPage(pendingConfirmCount),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Xem tất cả',
+                                style: AppTypography.primary(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: linkColor,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                LucideIcons.arrowRight,
+                                size: 15,
+                                color: linkColor,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildHomeFeatureGrid(
                     isDark: isDark,
                     pendingConfirmCount: pendingConfirmCount,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 24),
 
-                  // 2. Action Required (shown when pending quotations or unconfirmed orders exist)
-                  _buildHomeActionRequiredSection(isDark: isDark),
+                  // 3. GIỚI THIỆU VỀ CHÚNG TÔI (Header + Architectural Visual Card)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Giới thiệu về chúng tôi',
+                          style: AppTypography.primary(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: headingColor,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        key: const ValueKey('home_about_learn_more'),
+                        onTap: () => _showAboutUsSheet(isDark: isDark),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Tìm hiểu thêm',
+                                style: AppTypography.primary(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: linkColor,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                LucideIcons.arrowRight,
+                                size: 15,
+                                color: linkColor,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildHomeAboutUsCard(isDark: isDark),
 
-                  // 3. Active Order Spotlight (1 latest order progress card)
-                  _buildHomeActiveOrderSpotlight(isDark: isDark),
-                  const SizedBox(height: 16),
+                  // 4. LIVE CUSTOMER STATUS MODULES (khi khách hàng đã đăng nhập)
+                  if (!widget.isGuest) ...[
+                    const SizedBox(height: 20),
+                    _buildHomeOverviewKpiCard(
+                      isDark: isDark,
+                      pendingConfirmCount: pendingConfirmCount,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildHomeActionRequiredSection(isDark: isDark),
+                    _buildHomeActiveOrderSpotlight(isDark: isDark),
+                  ],
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                // 4. Workshop Address & Quick Directions Card
-                _buildHomeWorkshopQuickCard(isDark: isDark),
+  Widget _buildHomeAboutUsCard({required bool isDark}) {
+    final border = isDark ? AppColors.borderDark : const Color(0xFFE3ECF8);
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        key: const ValueKey('home_about_card'),
+        onTap: () => _showAboutUsSheet(isDark: isDark),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          height: 158,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: border),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF132668).withValues(
+                  alpha: isDark ? 0.22 : 0.08,
+                ),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(17),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  'assets/images/home_about_building.png',
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 64,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          const Color(0xFF0B2352).withValues(alpha: 0.72),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 12,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Inverter Like New',
+                              style: AppTypography.primary(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              _workshopAddress,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.primary(
+                                fontSize: 11.5,
+                                color: Colors.white.withValues(alpha: 0.88),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          LucideIcons.arrowUpRight,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-        ],
+        ),
       ),
+    );
+  }
+
+  void _showAboutUsSheet({required bool isDark}) {
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final textPrimary =
+        isDark ? AppColors.textPrimaryDark : const Color(0xFF132668);
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Container(
+            key: const ValueKey('home_about_sheet'),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(26),
+              ),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppColors.borderDark
+                            : const Color(0xFFD6E0EE),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Giới thiệu về Inverter Like New',
+                    style: AppTypography.primary(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Đơn vị chuyên sâu trong sửa chữa, bảo trì và bảo hành biến tần năng lượng mặt trời & công nghiệp tại Việt Nam với quy trình minh bạch, thiết bị đo kiểm chuẩn hãng và đội ngũ kỹ sư giàu kinh nghiệm.',
+                    style: AppTypography.primary(
+                      fontSize: 13.5,
+                      color: textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _buildHomeWorkshopQuickCard(isDark: isDark),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -5761,13 +6186,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               label: 'Chờ xác nhận',
               count: pendingConfirmCount,
               dotColor: isDark ? const Color(0xFF60A5FA) : AppColors.primary,
-              onTap: () {
-                setState(() {
-                  _notificationsInitialCategory = 'CONFIRMATION';
-                  _currentNavIndex = 2;
-                });
-                _refreshPortalNotifications();
-              },
+              onTap: () => _openNotificationsPage(
+                initialCategory: 'CONFIRMATION',
+              ),
             ),
             VerticalDivider(
               width: 1,
@@ -6699,155 +7120,196 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     required bool isDark,
     required int pendingConfirmCount,
   }) {
-    final iconColor = isDark
-        ? const Color(0xFF60A5FA)
-        : OrderManagerPalette.primaryDark;
-    final labelColor = isDark
-        ? AppColors.textPrimaryDark
-        : OrderManagerPalette.onSurfaceLight;
+    final cardBg = isDark ? AppColors.surfaceDark : const Color(0xFFF0F5FE);
+    final cardBorder = isDark ? AppColors.borderDark : const Color(0xFFE4EEFC);
+    final labelColor =
+        isDark ? AppColors.textPrimaryDark : const Color(0xFF15295E);
 
-    final actions = [
-      (
-        key: const ValueKey('home_tile_create_order'),
-        label: 'Tạo yêu cầu\nsửa chữa',
-        icon: LucideIcons.plusCircle,
-        assetPath: 'assets/icons/tao_yeu_cau_sua_chua.svg' as String?,
-        tintSvg: false,
-        badge: null as String?,
-        onTap: _showNewRequestDialog,
-      ),
-      (
-        key: const ValueKey('home_tile_services'),
-        label: 'Dịch vụ',
-        icon: LucideIcons.wrench,
-        assetPath: 'assets/icons/dich_vu.svg' as String?,
-        tintSvg: true,
-        badge: null as String?,
-        onTap: _openServicesBookingPage,
-      ),
-      (
-        key: const ValueKey('home_tile_warranty'),
-        label: 'Bảo hành',
-        icon: LucideIcons.shieldCheck,
-        assetPath: null as String?,
-        tintSvg: false,
-        badge: null as String?,
-        onTap: _openWarrantyPage,
-      ),
-      (
-        key: const ValueKey('home_tile_more_features'),
-        label: 'Các tính\nnăng khác',
-        icon: LucideIcons.layoutGrid,
-        assetPath: 'assets/icons/chuc_nang_khac.svg' as String?,
-        tintSvg: true,
-        badge: null as String?,
-        onTap: () => _openAllFeaturesPage(pendingConfirmCount),
-      ),
+    const slotKeys = [
+      ValueKey('home_tile_create_order'),
+      ValueKey('home_tile_services'),
+      ValueKey('home_tile_warranty'),
+      ValueKey('home_tile_protection'),
+    ];
+    final catalogSource = _serviceCatalog.isNotEmpty
+        ? _serviceCatalog
+        : ServiceCatalogItem.defaults;
+    final featuredItems = <ServiceCatalogItem>[
+      for (int i = 0; i < 4; i++)
+        i < catalogSource.length
+            ? catalogSource[i]
+            : ServiceCatalogItem.defaults[i],
+    ];
+    final services = [
+      for (int i = 0; i < 4; i++)
+        (
+          key: slotKeys[i],
+          label: featuredItems[i].code == 'repair' &&
+                  featuredItems[i].title == 'Sửa chữa biến tần'
+              ? 'Sửa chữa\nbiến tần'
+              : featuredItems[i].title,
+          icon: featuredItems[i].iconData,
+          onTap: () => _openServiceDetailPage(featuredItems[i]),
+        ),
     ];
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(
-              0xFF172033,
-            ).withValues(alpha: isDark ? 0.16 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    Widget buildCard(
+      ({Key key, String label, IconData icon, VoidCallback onTap}) item,
+    ) {
+      return Expanded(
+        child: Container(
+          height: 118,
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: cardBorder),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF132668).withValues(
+                  alpha: isDark ? 0.20 : 0.045,
+                ),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Row(
-        key: const ValueKey('home_feature_grid'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: actions.map((item) {
-          return Expanded(
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
             child: InkWell(
               key: item.key,
-              borderRadius: BorderRadius.circular(12),
               onTap: item.onTap,
+              borderRadius: BorderRadius.circular(18),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 14,
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? OrderManagerPalette.primary.withValues(
-                                    alpha: 0.16,
-                                  )
-                                : OrderManagerPalette.primaryLight,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Center(
-                            child: _buildFeatureIcon(
-                              assetPath: item.assetPath,
-                              tintSvg: item.tintSvg,
-                              fallbackIcon: item.icon,
-                              fallbackColor: iconColor,
-                              size: 36,
-                              svgSize: 26,
-                              fallbackIconSize: 22,
-                            ),
-                          ),
-                        ),
-                        if (item.badge != null)
-                          Positioned(
-                            top: -2,
-                            right: -8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.error,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                item.badge!,
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                    ShaderMask(
+                      shaderCallback: (bounds) => const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF4CA4FD),
+                          Color(0xFF1668E0),
+                        ],
+                      ).createShader(bounds),
+                      blendMode: BlendMode.srcIn,
+                      child: Icon(
+                        item.icon,
+                        size: 38,
+                        color: Colors.white,
+                      ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     Text(
                       item.label,
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: labelColor,
-                        height: 1.25,
-                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      style: AppTypography.primary(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: labelColor,
+                        height: 1.22,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      key: const ValueKey('home_feature_grid'),
+      children: [
+        Row(
+          children: [
+            buildCard(services[0]),
+            const SizedBox(width: 12),
+            buildCard(services[1]),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            buildCard(services[2]),
+            const SizedBox(width: 12),
+            buildCard(services[3]),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openNotificationsPage({
+    String initialCategory = 'ALL',
+  }) async {
+    if (!_requireLogin('xem thông báo đơn hàng & báo giá')) return;
+    _notificationsInitialCategory = initialCategory;
+    _refreshPortalNotifications();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageCtx) {
+          final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+          return Scaffold(
+            key: const ValueKey('customer_notifications_page'),
+            backgroundColor: isDark
+                ? AppColors.backgroundDark
+                : OrderManagerPalette.surfaceLight,
+            appBar: AppBar(
+              centerTitle: true,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              foregroundColor: SoftNavyHeaderBackground.foregroundColor(isDark),
+              systemOverlayStyle: SoftNavyHeaderBackground.overlayStyle(isDark),
+              flexibleSpace: CustomerProfileView.buildHeaderBackground(isDark),
+              title: const Text(
+                'Thông báo',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            body: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: CustomerProfileView.buildHeaderAmbientTransition(
+                    isDark,
+                  ),
+                ),
+                CustomerNotificationsView(
+                  notifications: _portalNotifications,
+                  unreadCount: _portalUnreadCount,
+                  isLoading: _loadingNotifications,
+                  orders: _orders,
+                  quotations: _quotations,
+                  initialCategory: _notificationsInitialCategory,
+                  onRefresh: () async {
+                    await Future.wait([
+                      _refreshPortalNotifications(),
+                      _fetchOrders(),
+                      _fetchQuotations(),
+                    ]);
+                  },
+                  onMarkAllRead: _markAllPortalNotificationsRead,
+                  onTapNotification: _handlePortalNotificationItemTap,
+                  onOpenOrder: _openOrderDetail,
+                  onOpenQuotation: (q) => _openQuotationModal(q),
+                ),
+              ],
+            ),
           );
-        }).toList(),
+        },
       ),
     );
   }
@@ -6855,6 +7317,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   Future<void> _openServicesBookingPage() async {
     final defaultAddress =
         (_accountProfile?['companyAddress']?.toString() ?? '').trim();
+    final baseUrl = context.read<AuthProvider>().api.activeBaseUrl;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => CustomerServiceBookingPage(
@@ -6864,6 +7327,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           onCallHotline: () => _makePhoneCall(_hotlineNumber),
           onOpenChat: _openSupportChatPage,
           onRequireLogin: widget.isGuest ? _requireLogin : null,
+          catalogItems: _serviceCatalog,
+          baseUrl: baseUrl,
+          onOpenServiceDetail: _openServiceDetailPage,
         ),
       ),
     );
@@ -6890,7 +7356,28 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             action();
           }
 
+          final activeCatalog = _serviceCatalog.isNotEmpty
+              ? _serviceCatalog
+              : ServiceCatalogItem.defaults;
+
           final sections = [
+            (
+              title: 'DỊCH VỤ NỔI BẬT',
+              items: [
+                for (final item in activeCatalog)
+                  (
+                    key: ValueKey('all_features_service_${item.code}'),
+                    label: item.title,
+                    icon: item.iconData,
+                    assetPath: null as String?,
+                    tintSvg: false,
+                    badge: null as String?,
+                    onTap: () => runAfterClose(
+                      () => _openServiceDetailPage(item),
+                    ),
+                  ),
+              ],
+            ),
             (
               title: 'DỊCH VỤ & ĐƠN HÀNG',
               items: [
@@ -6920,6 +7407,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   tintSvg: false,
                   badge: null as String?,
                   onTap: () => runAfterClose(() {
+                    if (!_requireLogin('theo dõi đơn hàng sửa chữa')) return;
                     setState(() => _currentNavIndex = 1);
                   }),
                 ),
@@ -6930,13 +7418,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   assetPath: null as String?,
                   tintSvg: false,
                   badge: pendingConfirmCount > 0 ? 'Mới' : null,
-                  onTap: () => runAfterClose(() {
-                    setState(() {
-                      _notificationsInitialCategory = 'CONFIRMATION';
-                      _currentNavIndex = 2;
-                    });
-                    _refreshPortalNotifications();
-                  }),
+                  onTap: () => runAfterClose(
+                    () => _openNotificationsPage(
+                      initialCategory: 'CONFIRMATION',
+                    ),
+                  ),
                 ),
                 (
                   key: const ValueKey('all_features_tile_warranty'),
@@ -7004,13 +7490,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   badge: _portalUnreadCount > 0
                       ? (_portalUnreadCount > 9 ? '9+' : '$_portalUnreadCount')
                       : null,
-                  onTap: () => runAfterClose(() {
-                    setState(() {
-                      _notificationsInitialCategory = 'ALL';
-                      _currentNavIndex = 2;
-                    });
-                    _refreshPortalNotifications();
-                  }),
+                  onTap: () => runAfterClose(() => _openNotificationsPage()),
                 ),
                 (
                   key: const ValueKey('all_features_tile_profile'),
@@ -7039,9 +7519,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
           return Scaffold(
             key: const ValueKey('customer_all_features_page'),
-            backgroundColor:
-                isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-            appBar: buildSoftNavyAppBar(
+            backgroundColor: CustomerProfileView.pageBackground(isDark),
+            appBar: CustomerProfileView.buildPortalAppBar(
               isDark: isDark,
               centerTitle: true,
               title: const Text(

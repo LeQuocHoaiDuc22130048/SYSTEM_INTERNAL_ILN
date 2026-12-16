@@ -282,29 +282,30 @@ void main() {
     expect(find.text('Chưa có đơn sửa chữa nào'), findsOneWidget);
     expect(find.text('Liên hệ gửi máy mới'), findsOneWidget);
 
-    // Navigate to dedicated Cá nhân page from bottom navbar -> Header shows centered 'Cá nhân' only
+    // Navigate to redesigned Cá nhân page from bottom navbar
     await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('page_header_title')), findsOneWidget);
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
-      'Cá nhân',
-    );
-    expect(find.byKey(const ValueKey('header_warranty_button')), findsNothing);
-    expect(find.byKey(const ValueKey('header_settings_button')), findsNothing);
-
     expect(find.byKey(const ValueKey('customer_profile_page')), findsOneWidget);
-    expect(find.text('ĐỐI TÁC DOANH NGHIỆP'), findsOneWidget);
-    expect(find.text('24/7'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_settings_button')), findsOneWidget);
+    expect(find.text('Khách hàng'), findsOneWidget);
     expect(find.text('Cong Ty Tnhh Tu Dong Hoa Bien Tany'), findsWidgets);
-    expect(find.text('#KH-6f791dd82cd54f6ea4fd1bfe97860701'), findsOneWidget);
-    expect(find.text('Gọi kỹ thuật'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.copy), findsOneWidget);
+    expect(find.text('KH-6f791dd82cd54f6ea4fd1bfe97860701'), findsOneWidget);
+    expect(find.text('Thông tin cá nhân'), findsOneWidget);
+    expect(find.text('Địa chỉ lắp đặt'), findsOneWidget);
+    expect(find.text('Lịch sử dịch vụ'), findsOneWidget);
+    expect(find.text('Hỗ trợ & khiếu nại'), findsOneWidget);
+    expect(find.text('Chính sách & Điều khoản'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('customer_profile_page')),
+        matching: find.text('Liên hệ'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('THÔNG TIN KHÁCH HÀNG'), findsNothing);
     expect(find.text('CÀI ĐẶT ỨNG DỤNG'), findsNothing);
     expect(find.text('BẢO MẬT & TÀI KHOẢN'), findsNothing);
-    expect(find.text('Giao diện ứng dụng'), findsOneWidget);
 
     // Scroll to logout on dedicated profile page and confirm logout
     await tester.dragUntilVisible(
@@ -877,8 +878,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
 
-    // Verify full customer code format (#KH-0667c50aa720) is rendered and copyable
-    expect(find.text('#KH-0667c50aa720'), findsOneWidget);
+    // Verify customer code (KH-0667c50aa720) is rendered and copyable
+    expect(find.text('KH-0667c50aa720'), findsOneWidget);
 
     // Tap copy button on customer code
     await tester.tap(find.byKey(const ValueKey('profile_copy_customer_code')));
@@ -1259,30 +1260,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('all_features_tile_settings')));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('page_header_title'))).data,
-      'Cá nhân',
-    );
     expect(find.byKey(const ValueKey('customer_profile_page')), findsOneWidget);
-    expect(find.text('THÔNG TIN KHÁCH HÀNG'), findsNothing);
-    expect(find.text('CÀI ĐẶT ỨNG DỤNG'), findsNothing);
-    expect(find.text('BẢO MẬT & TÀI KHOẢN'), findsNothing);
+    expect(find.byKey(const ValueKey('profile_settings_sheet')), findsOneWidget);
     expect(find.text('Giao diện ứng dụng'), findsOneWidget);
     expect(themeProvider.themeMode, ThemeMode.system);
     expect(themeProvider.isSystem, isTrue);
 
-    await tester.dragUntilVisible(
-      find.byKey(const ValueKey('customer_theme_mode_selector')),
-      find.byKey(const ValueKey('customer_profile_page')),
-      const Offset(0, -250),
-    );
-    await tester.pumpAndSettle();
-
-    // Switch to Dark mode
+    // Switch to Dark mode inside settings bottom sheet
     await tester.tap(find.byKey(const ValueKey('customer_theme_mode_dark')));
     await tester.pumpAndSettle();
     expect(themeProvider.themeMode, ThemeMode.dark);
     expect(themeProvider.isDark, isTrue);
+
+    // Dismiss settings sheet before switching tabs
+    Navigator.of(
+      tester.element(find.byKey(const ValueKey('profile_settings_sheet'))),
+    ).pop();
+    await tester.pumpAndSettle();
 
     // Verify Home "Xác nhận đơn" action card uses high-contrast brandCyan in dark mode
     await tester.tap(find.byKey(const ValueKey('customer_nav_home')));
@@ -1301,14 +1295,10 @@ void main() {
     );
     expect(confirmCtaText.style?.color, AppColors.brandCyan);
 
-    // Return to Profile -> switch to Light, then back to System and follow OS brightness
+    // Return to Profile -> open settings gear -> switch to Light, then System
     await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
     await tester.pumpAndSettle();
-    await tester.dragUntilVisible(
-      find.byKey(const ValueKey('customer_theme_mode_selector')),
-      find.byKey(const ValueKey('customer_profile_page')),
-      const Offset(0, -250),
-    );
+    await tester.tap(find.byKey(const ValueKey('profile_settings_button')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('customer_theme_mode_light')));
@@ -2708,14 +2698,27 @@ void main() {
       requestedPaths.where((p) => p.startsWith('/api/v1/customer/')),
       isEmpty,
     );
-    expect(find.text('Chào Quý khách,'), findsOneWidget);
+    expect(find.text('Dịch vụ nổi bật'), findsOneWidget);
 
-    // Tapping "Tạo yêu cầu" quick action prompts login sheet
+    // Tapping a featured service opens Chi tiết dịch vụ publicly without login;
+    // tapping "Đặt lịch ngay" inside prompts the login/register modal.
     await tester.tap(find.byKey(const ValueKey('home_tile_create_order')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('customer_service_detail_page')),
+      findsOneWidget,
+    );
+    expect(find.text('Chi tiết dịch vụ'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('service_detail_book_btn')),
+    );
+    await tester.tap(find.byKey(const ValueKey('service_detail_book_btn')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('guest_login_required_sheet')), findsOneWidget);
     expect(find.text('Yêu cầu đăng nhập'), findsOneWidget);
     Navigator.of(tester.element(find.byKey(const ValueKey('guest_login_required_sheet')))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('service_detail_back_btn')));
     await tester.pumpAndSettle();
 
     // Tapping Orders tab shows guest login gate
@@ -2723,10 +2726,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Theo dõi đơn hàng sửa chữa'), findsOneWidget);
 
-    // Tapping Notifications tab shows guest login gate
-    await tester.tap(find.byKey(const ValueKey('customer_nav_notifications')));
+    // Tapping Services tab shows services catalog publicly without login
+    await tester.tap(find.byKey(const ValueKey('customer_nav_services')));
     await tester.pumpAndSettle();
-    expect(find.text('Thông báo tiến độ & báo giá'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('customer_service_booking_page')),
+      findsOneWidget,
+    );
+    expect(find.text('Chọn dịch vụ kỹ thuật'), findsOneWidget);
 
     // Tapping Profile tab shows Login and Register buttons
     await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));

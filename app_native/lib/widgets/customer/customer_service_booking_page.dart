@@ -2,11 +2,43 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/service_catalog_item.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/api_client.dart';
 import '../../utils/auth_provider.dart';
 import '../navigation/soft_navy_header_background.dart';
 import '../repair_orders/order_manager_widgets.dart';
+import 'customer_profile_view.dart';
+import 'customer_service_detail_page.dart';
+
+Future<String?> showCustomerServiceBookingSheet({
+  required BuildContext context,
+  required ServiceCatalogItem service,
+  required String defaultAddress,
+}) {
+  final option = CustomerServiceOption(
+    id: service.code.isNotEmpty ? service.code : service.id,
+    cardKey: 'service_card_${service.code}',
+    title: service.title,
+    category: service.processingTime,
+    summary: service.description.isNotEmpty
+        ? service.description
+        : service.subtitle,
+    highlights: service.highlights,
+    icon: service.iconData,
+    accentColor: AppColors.brandBlue,
+    scopeHint: 'VD: Model biến tần, công suất, tình trạng hiện tại...',
+  );
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _ServiceBookingSheet(
+      service: option,
+      defaultAddress: defaultAddress.trim(),
+    ),
+  );
+}
 
 class CustomerServiceOption {
   const CustomerServiceOption({
@@ -41,6 +73,11 @@ class CustomerServiceBookingPage extends StatefulWidget {
     required this.onCallHotline,
     required this.onOpenChat,
     this.onRequireLogin,
+    this.catalogItems,
+    this.baseUrl = '',
+    this.onOpenServiceDetail,
+    this.embedded = false,
+    this.onRefresh,
   });
 
   final String defaultAddress;
@@ -49,6 +86,11 @@ class CustomerServiceBookingPage extends StatefulWidget {
   final VoidCallback onCallHotline;
   final VoidCallback onOpenChat;
   final bool Function(String featureName)? onRequireLogin;
+  final List<ServiceCatalogItem>? catalogItems;
+  final String baseUrl;
+  final void Function(ServiceCatalogItem service)? onOpenServiceDetail;
+  final bool embedded;
+  final Future<void> Function()? onRefresh;
 
   static const List<CustomerServiceOption> services = [
     CustomerServiceOption(
@@ -124,6 +166,74 @@ class CustomerServiceBookingPage extends StatefulWidget {
 
 class _CustomerServiceBookingPageState
     extends State<CustomerServiceBookingPage> {
+  List<CustomerServiceOption> get _resolvedServices {
+    final items = widget.catalogItems;
+    if (items == null || items.isEmpty) {
+      return CustomerServiceBookingPage.services;
+    }
+    const accents = <String, Color>{
+      'wrench': AppColors.brandNavy,
+      'settings': AppColors.brandBlue,
+      'shield': Color(0xFF059669),
+      'headset': Color(0xFFD97706),
+    };
+    return items.map((item) {
+      final safeCode = item.code.isNotEmpty ? item.code : item.id;
+      return CustomerServiceOption(
+        id: safeCode,
+        cardKey: 'service_card_$safeCode',
+        title: item.title,
+        category: item.processingTime,
+        summary: item.description.isNotEmpty
+            ? item.description
+            : item.subtitle,
+        highlights: item.highlights,
+        icon: item.iconData,
+        accentColor: accents[item.iconKey.toLowerCase()] ?? AppColors.brandBlue,
+        scopeHint: 'VD: Model biến tần, công suất, tình trạng hiện tại...',
+      );
+    }).toList();
+  }
+
+  ServiceCatalogItem _toCatalogItem(CustomerServiceOption service) {
+    final items = widget.catalogItems;
+    if (items != null) {
+      for (final item in items) {
+        if (item.code == service.id || item.id == service.id) {
+          return item;
+        }
+      }
+    }
+    return ServiceCatalogItem(
+      id: service.id,
+      code: service.id,
+      title: service.title,
+      subtitle: service.category,
+      description: service.summary,
+      highlights: service.highlights,
+      processingTime: 'Trong 24 - 48 giờ',
+      iconKey: 'wrench',
+    );
+  }
+
+  void _openServiceDetail(CustomerServiceOption service) {
+    final catalogItem = _toCatalogItem(service);
+    if (widget.onOpenServiceDetail != null) {
+      widget.onOpenServiceDetail!(catalogItem);
+      return;
+    }
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CustomerServiceDetailPage(
+          service: catalogItem,
+          baseUrl: widget.baseUrl,
+          onBookNow: () => _openBookingSheet(service),
+          onContactConsult: widget.onCallHotline,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openBookingSheet(CustomerServiceOption service) async {
     if (widget.onRequireLogin != null &&
         !widget.onRequireLogin!('đặt lịch ${service.title}')) {
@@ -293,7 +403,7 @@ class _CustomerServiceBookingPageState
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => _openBookingSheet(service),
+          onTap: () => _openServiceDetail(service),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -406,6 +516,28 @@ class _CustomerServiceBookingPageState
                 Row(
                   children: [
                     Expanded(
+                      child: OutlinedButton(
+                        key: ValueKey('${service.cardKey}_detail_btn'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: accent,
+                          side: BorderSide(color: border),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: () => _openServiceDetail(service),
+                        child: const Text(
+                          'Xem chi tiết',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
                       child: ElevatedButton.icon(
                         key: ValueKey('${service.cardKey}_book_btn'),
                         style: ElevatedButton.styleFrom(
@@ -420,7 +552,7 @@ class _CustomerServiceBookingPageState
                         onPressed: () => _openBookingSheet(service),
                         icon: const Icon(LucideIcons.calendarCheck, size: 15),
                         label: const Text(
-                          'Đặt lịch dịch vụ',
+                          'Đặt lịch',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -538,14 +670,65 @@ class _CustomerServiceBookingPageState
     final textSecondary =
         isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
 
+    final listView = ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: [
+        Text(
+          'Chọn dịch vụ kỹ thuật',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: textPrimary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Chọn gói dịch vụ phù hợp để xem chi tiết hoặc đặt lịch khảo sát, sửa chữa, bảo trì trực tiếp cùng đội kỹ sư LikeNew.',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: textSecondary,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 14),
+        for (final service in _resolvedServices) ...[
+          _buildServiceCard(service, isDark),
+          const SizedBox(height: 12),
+        ],
+        const SizedBox(height: 4),
+        _buildConsultFooterCard(isDark),
+      ],
+    );
+
+    final content = widget.onRefresh != null
+        ? RefreshIndicator(
+            onRefresh: widget.onRefresh!,
+            color: AppColors.brandBlue,
+            child: listView,
+          )
+        : listView;
+
+    if (widget.embedded) {
+      return KeyedSubtree(
+        key: const ValueKey('customer_service_booking_page'),
+        child: content,
+      );
+    }
+
     return Scaffold(
       key: const ValueKey('customer_service_booking_page'),
       backgroundColor: isDark
           ? AppColors.backgroundDark
           : OrderManagerPalette.surfaceLight,
-      appBar: buildSoftNavyAppBar(
-        isDark: isDark,
+      appBar: AppBar(
         centerTitle: true,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: SoftNavyHeaderBackground.foregroundColor(isDark),
+        systemOverlayStyle: SoftNavyHeaderBackground.overlayStyle(isDark),
+        flexibleSpace: CustomerProfileView.buildHeaderBackground(isDark),
         title: const Text(
           'Đặt dịch vụ',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
@@ -557,37 +740,9 @@ class _CustomerServiceBookingPageState
             top: 0,
             left: 0,
             right: 0,
-            child: SoftNavyHeaderAmbientTransition(isDark: isDark),
+            child: CustomerProfileView.buildHeaderAmbientTransition(isDark),
           ),
-          ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-            children: [
-              Text(
-                'Chọn dịch vụ kỹ thuật',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: textPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Chọn gói dịch vụ phù hợp để đặt lịch khảo sát, sửa chữa hoặc bảo trì trực tiếp cùng đội kỹ sư LikeNew.',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: textSecondary,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 14),
-              for (final service in CustomerServiceBookingPage.services) ...[
-                _buildServiceCard(service, isDark),
-                const SizedBox(height: 12),
-              ],
-              const SizedBox(height: 4),
-              _buildConsultFooterCard(isDark),
-            ],
-          ),
+          content,
         ],
       ),
     );

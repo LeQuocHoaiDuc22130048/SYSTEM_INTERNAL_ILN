@@ -46,7 +46,14 @@ class AppBannerCarousel extends StatefulWidget {
 
 class _AppBannerCarouselState extends State<AppBannerCarousel>
     with WidgetsBindingObserver {
-  static const int _kInitialVirtualPage = 10080;
+  // Keep initial virtual page small enough that `page * itemExtent` stays well
+  // below 2^18 px, ensuring IEEE-754 double ULP (< 6e-11) remains strictly
+  // below Flutter's `precisionErrorTolerance` (1e-10) in
+  // `RenderSliverFixedExtentBoxAdaptor.performLayout` when `viewportFraction < 1`.
+  // 120 is divisible by 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 60.
+  static const int _kInitialVirtualPage = 120;
+  static const int _kMinSafeVirtualPage = 24;
+  static const int _kMaxSafeVirtualPage = 360;
 
   late final PageController _bannerController;
   int _currentBannerIndex = 0;
@@ -104,14 +111,37 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
       }
       final currentPage =
           _bannerController.page?.round() ?? _kInitialVirtualPage;
+      final recenteredPage = _recenterVirtualPageIfNeeded(
+        currentPage,
+        bannerCount,
+      );
       _bannerController.animateToPage(
-        currentPage + 1,
+        recenteredPage + 1,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : AppMotion.banner,
         curve: AppMotion.curve,
       );
     });
+  }
+
+  /// Silently jumps back near [_kInitialVirtualPage] (preserving modulo index)
+  /// if virtual page drifts far enough that scrollOffset could lose double precision.
+  int _recenterVirtualPageIfNeeded(int currentPage, int bannerCount) {
+    if (bannerCount <= 1 ||
+        !_bannerController.hasClients ||
+        _bannerController.positions.length != 1) {
+      return currentPage;
+    }
+    if (currentPage >= _kMinSafeVirtualPage &&
+        currentPage <= _kMaxSafeVirtualPage) {
+      return currentPage;
+    }
+    final realIndex = _toRealBannerIndex(currentPage, bannerCount);
+    final alignedBase =
+        (_kInitialVirtualPage ~/ bannerCount) * bannerCount + realIndex;
+    _bannerController.jumpToPage(alignedBase);
+    return alignedBase;
   }
 
   void _stopBannerAutoPlay() {
@@ -293,6 +323,12 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
               if (notification is ScrollStartNotification) {
                 _stopBannerAutoPlay();
               } else if (notification is ScrollEndNotification) {
+                final page = _bannerController.hasClients
+                    ? _bannerController.page?.round()
+                    : null;
+                if (page != null) {
+                  _recenterVirtualPageIfNeeded(page, banners.length);
+                }
                 _startBannerAutoPlay(banners.length);
               }
               return false;
@@ -321,12 +357,15 @@ class _AppBannerCarouselState extends State<AppBannerCarousel>
                       )
                     : EdgeInsets.symmetric(horizontal: horizontalPad);
                 return Padding(
-                  key: ValueKey('banner-slide-${banners[realIndex].id}'),
+                  key: ValueKey('banner-virtual-slide-$index'),
                   padding: slidePadding,
-                  child: _buildBannerCard(
-                    banners[realIndex],
-                    _currentBannerIndex,
-                    banners.length,
+                  child: KeyedSubtree(
+                    key: ValueKey('banner-slide-${banners[realIndex].id}'),
+                    child: _buildBannerCard(
+                      banners[realIndex],
+                      _currentBannerIndex,
+                      banners.length,
+                    ),
                   ),
                 );
               },

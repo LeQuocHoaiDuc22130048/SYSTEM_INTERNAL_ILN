@@ -1,4 +1,4 @@
-.banner-canvas { aspect-ratio: 2 / 1; width: 100%; position: relative; overflow: hidden; border-radius: 16px; container-type: inline-size; }
+.banner-canvas { aspect-ratio: 12 / 5; width: 100%; position: relative; overflow: hidden; border-radius: 16px; container-type: inline-size; }
 .banner-canvas.show-grid::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(#ffffff22 1px, transparent 1px), linear-gradient(90deg, #ffffff22 1px, transparent 1px); background-size: 2% 4%; }
 .banner-canvas.show-grid::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent calc(50% - .5px), #38bdf8 50%, transparent calc(50% + .5px)), linear-gradient(transparent calc(50% - .5px), #38bdf8 50%, transparent calc(50% + .5px)); }
 .canvas-node { position: absolute; box-sizing: border-box; line-height: 1.2; overflow: hidden; min-width: 0; }

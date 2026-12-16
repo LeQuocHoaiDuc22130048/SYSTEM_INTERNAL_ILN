@@ -21,9 +21,9 @@ export interface CropRatio {
 }
 
 export const CROP_RATIOS: CropRatio[] = [
-  { label: '2 : 1', subLabel: 'Chuẩn App (720x360)', ratio: 2 / 1, outputWidth: 1440, outputHeight: 720 },
+  { label: '2.4 : 1', subLabel: 'Chuẩn App (1200×500)', ratio: 12 / 5, outputWidth: 1200, outputHeight: 500 },
+  { label: '2.4 : 1 HD', subLabel: 'Sắc nét @3x (1440×600)', ratio: 12 / 5, outputWidth: 1440, outputHeight: 600 },
   { label: '16 : 9', subLabel: 'Màn ảnh rộng', ratio: 16 / 9, outputWidth: 1280, outputHeight: 720 },
-  { label: '3 : 2', subLabel: 'Tiêu chuẩn', ratio: 3 / 2, outputWidth: 1200, outputHeight: 800 },
   { label: '1 : 1', subLabel: 'Vuông', ratio: 1 / 1, outputWidth: 800, outputHeight: 800 },
 ];
 

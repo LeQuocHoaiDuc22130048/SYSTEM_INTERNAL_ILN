@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   X,
   Image as ImageIcon,
+  Layers,
   PanelLeftClose,
   PanelLeftOpen,
   MapPin,
@@ -39,6 +40,7 @@ export type SidebarTab =
   | 'devices'
   | 'updates'
   | 'banners'
+  | 'services'
   | 'orders'
   | 'quotations'
   | 'customers'
@@ -93,7 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Xác định nhóm cha tương ứng với tab
   const getGroupByTab = (tab: SidebarTab): GroupKey | null => {
     if (tab === 'monthly' || tab === 'daily' || tab === 'schedule') return 'attendance';
-    if (tab === 'devices' || tab === 'updates' || tab === 'banners') return 'device';
+    if (tab === 'devices' || tab === 'updates' || tab === 'banners' || tab === 'services') return 'device';
     if (tab === 'orders' || tab === 'quotations') return 'orders';
     if (tab === 'customers' || tab === 'customer-requests') return 'customers';
     if (tab === 'warehouse' || tab === 'locations') return 'warehouse';
@@ -135,7 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // Kiểm tra nhóm nào có chứa tab đang active
   const isAttendanceActive = activeTab === 'monthly' || activeTab === 'daily' || activeTab === 'schedule';
-  const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners';
+  const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners' || activeTab === 'services';
   const isOrdersGroupActive = activeTab === 'orders' || activeTab === 'quotations';
   const isCustomersGroupActive = activeTab === 'customers' || activeTab === 'customer-requests';
   const isWarehouseGroupActive = activeTab === 'warehouse' || activeTab === 'locations';
@@ -355,6 +357,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span>Banner ứng dụng</span>
                 </button>
               )}
+              {canAccessTab(currentUser, 'services') && (
+                <button
+                  className={`menu-item ${activeTab === 'services' ? 'active' : ''}`}
+                  onClick={() => handleTabClick('services')}
+                  style={{ display: canAccessTab(currentUser, 'services') ? undefined : 'none' }}
+                >
+                  <Layers size={16} className="item-icon" />
+                  <span>Chi tiết dịch vụ</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -392,6 +404,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <ImageIcon size={15} />
                     <span>Banner ứng dụng</span>
+                  </button>
+                )}
+                {canAccessTab(currentUser, 'services') && (
+                  <button
+                    className={`flyout-item ${activeTab === 'services' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('services')}
+                    style={{ display: canAccessTab(currentUser, 'services') ? undefined : 'none' }}
+                  >
+                    <Layers size={15} />
+                    <span>Chi tiết dịch vụ</span>
                   </button>
                 )}
               </div>

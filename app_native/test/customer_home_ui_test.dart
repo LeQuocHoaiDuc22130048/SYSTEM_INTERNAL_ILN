@@ -1,0 +1,345 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:system_inverter_likenew/app/theme_provider.dart';
+import 'package:system_inverter_likenew/screens/customer_portal_mobile_page.dart';
+import 'package:system_inverter_likenew/theme/app_theme.dart';
+import 'package:system_inverter_likenew/utils/api_client.dart';
+import 'package:system_inverter_likenew/utils/auth_provider.dart';
+import 'package:system_inverter_likenew/utils/chat_provider.dart';
+import 'package:system_inverter_likenew/utils/network_provider.dart';
+import 'package:system_inverter_likenew/utils/notification_provider.dart';
+
+void main() {
+  test('resolution-aware @1x, @2x, @3x About Us building PNGs exist', () {
+    for (final file in const [
+      'assets/images/home_about_building.png',
+      'assets/images/2.0x/home_about_building.png',
+      'assets/images/3.0x/home_about_building.png',
+    ]) {
+      expect(
+        File(file).existsSync(),
+        isTrue,
+        reason: 'Missing home asset: $file',
+      );
+    }
+  });
+
+  testWidgets(
+    'Redesigned Home screen matches mockup layout while keeping bottom navbar intact',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final apiClient = ApiClient(
+        baseUrl: 'https://test.api',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/banners') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          if (request.url.path == '/api/v1/portal/repair-workflow/steps') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          return http.Response(jsonEncode({}), 200);
+        }),
+      );
+      final auth = AuthProvider(apiClient: apiClient);
+      final notifications = NotificationProvider(api: apiClient);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: notifications),
+            ChangeNotifierProvider(
+              create: (_) => ChatProvider(
+                api: apiClient,
+                notificationProvider: notifications,
+              ),
+            ),
+            ChangeNotifierProvider(create: (_) => NetworkProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CustomerPortalMobilePage(
+              isGuest: true,
+              onLogout: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Header: left brand lockup (using app theme primary color) + right notification bell
+      expect(find.byKey(const ValueKey('home_app_bar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_header_logo')), findsOneWidget);
+      final inverterText = tester.widget<Text>(find.text('Inverter'));
+      final likeNewText = tester.widget<Text>(find.text('Like New'));
+      expect(inverterText.style?.color, AppTheme.lightTheme.colorScheme.primary);
+      expect(likeNewText.style?.color, AppTheme.lightTheme.colorScheme.primary);
+      expect(
+        find.byKey(const ValueKey('home_header_notification_button')),
+        findsOneWidget,
+      );
+
+      // 2. Top Slider Banner Carousel (sits directly at top above Dịch vụ nổi bật)
+      expect(find.byKey(const ValueKey('home_banner_carousel')), findsOneWidget);
+      final carouselRect = tester.getRect(
+        find.byKey(const ValueKey('home_banner_carousel')),
+      );
+      final servicesHeaderRect = tester.getRect(find.text('Dịch vụ nổi bật'));
+      expect(carouselRect.bottom, lessThan(servicesHeaderRect.top));
+
+      // 3. Dịch vụ nổi bật (2x2 soft rounded cards)
+      expect(find.text('Dịch vụ nổi bật'), findsOneWidget);
+      expect(find.text('Xem tất cả'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_feature_grid')), findsOneWidget);
+      expect(find.text('Sửa chữa\nbiến tần'), findsOneWidget);
+      expect(find.text('Bảo trì định kỳ'), findsOneWidget);
+      expect(find.text('Bảo hành điện tử'), findsOneWidget);
+      expect(find.text('Bảo vệ thiết bị'), findsOneWidget);
+
+      // 4. Giới thiệu về chúng tôi
+      expect(find.text('Giới thiệu về chúng tôi'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_about_card')), findsOneWidget);
+
+      // 5. Bottom navbar has Dịch vụ instead of Thông báo
+      expect(find.byKey(const ValueKey('customer_nav_home')), findsOneWidget);
+      expect(find.byKey(const ValueKey('customer_nav_orders')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('customer_nav_contact')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('customer_nav_services')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('customer_nav_notifications')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('customer_nav_profile')),
+        findsOneWidget,
+      );
+
+      // 6. Scrolling down and tapping Giới thiệu về chúng tôi opens About Us & Workshop sheet
+      await tester.drag(
+        find.byKey(const ValueKey('customer_home_list_view')),
+        const Offset(0, -240),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home_about_card')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home_about_sheet')), findsOneWidget);
+      expect(find.text('Giới thiệu về Inverter Like New'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'When dynamic slider banners exist, AppBannerCarousel renders at the top above Dịch vụ nổi bật',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final apiClient = ApiClient(
+        baseUrl: 'https://test.api',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/banners') {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 'b-1',
+                  'title': 'Ưu đãi bảo trì biến tần',
+                  'subtitle': 'Giảm 20% tháng này',
+                  'active': true,
+                },
+                {
+                  'id': 'b-2',
+                  'title': 'Kiểm tra miễn phí',
+                  'subtitle': 'Hỗ trợ kỹ thuật 24/7',
+                  'active': true,
+                },
+              ]),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          if (request.url.path == '/api/v1/portal/repair-workflow/steps') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          return http.Response(jsonEncode({}), 200);
+        }),
+      );
+      final auth = AuthProvider(apiClient: apiClient);
+      final notifications = NotificationProvider(api: apiClient);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: notifications),
+            ChangeNotifierProvider(
+              create: (_) => ChatProvider(
+                api: apiClient,
+                notificationProvider: notifications,
+              ),
+            ),
+            ChangeNotifierProvider(create: (_) => NetworkProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CustomerPortalMobilePage(
+              isGuest: true,
+              onLogout: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Slider carousel occupies the top banner slot above Dịch vụ nổi bật
+      expect(find.byKey(const ValueKey('home_banner_carousel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_hero_banner')), findsNothing);
+      expect(find.text('Ưu đãi bảo trì biến tần'), findsOneWidget);
+
+      final carouselRect = tester.getRect(
+        find.byKey(const ValueKey('home_banner_carousel')),
+      );
+      final servicesHeaderRect = tester.getRect(find.text('Dịch vụ nổi bật'));
+      expect(carouselRect.bottom, lessThan(servicesHeaderRect.top));
+    },
+  );
+
+  testWidgets(
+    'Guest accessing auth-required features consistently triggers Login/Register modal',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final apiClient = ApiClient(
+        baseUrl: 'https://test.api',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/banners') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          if (request.url.path == '/api/v1/portal/repair-workflow/steps') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          return http.Response(jsonEncode({}), 200);
+        }),
+      );
+      final auth = AuthProvider(apiClient: apiClient);
+      final notifications = NotificationProvider(api: apiClient);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: notifications),
+            ChangeNotifierProvider(
+              create: (_) => ChatProvider(
+                api: apiClient,
+                notificationProvider: notifications,
+              ),
+            ),
+            ChangeNotifierProvider(create: (_) => NetworkProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CustomerPortalMobilePage(
+              isGuest: true,
+              onLogout: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> expectAndDismissGuestModal() async {
+        expect(
+          find.byKey(const ValueKey('guest_login_required_sheet')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('guest_sheet_login_btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('guest_sheet_register_btn')),
+          findsOneWidget,
+        );
+        Navigator.of(
+          tester.element(find.byKey(const ValueKey('guest_login_required_sheet'))),
+        ).pop();
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Home header notification bell
+      await tester.tap(
+        find.byKey(const ValueKey('home_header_notification_button')),
+      );
+      await tester.pumpAndSettle();
+      await expectAndDismissGuestModal();
+
+      // 2. Home services open Chi tiết dịch vụ publicly without login;
+      //    tapping "Đặt lịch ngay" inside detail page triggers login/register modal,
+      //    while "Liên hệ tư vấn" works publicly.
+      for (final tileKey in const [
+        ValueKey('home_tile_create_order'),
+        ValueKey('home_tile_services'),
+        ValueKey('home_tile_warranty'),
+        ValueKey('home_tile_protection'),
+      ]) {
+        await tester.tap(find.byKey(tileKey));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('customer_service_detail_page')),
+          findsOneWidget,
+        );
+        expect(find.text('Chi tiết dịch vụ'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('guest_login_required_sheet')),
+          findsNothing,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('service_detail_book_btn')),
+        );
+        await tester.tap(find.byKey(const ValueKey('service_detail_book_btn')));
+        await tester.pumpAndSettle();
+        await expectAndDismissGuestModal();
+
+        await tester.tap(find.byKey(const ValueKey('service_detail_back_btn')));
+        await tester.pumpAndSettle();
+      }
+
+      // 3. Switch to Profile tab -> Thông tin cá nhân, Địa chỉ lắp đặt, Lịch sử dịch vụ
+      await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('profile_edit_button')));
+      await tester.pumpAndSettle();
+      await expectAndDismissGuestModal();
+
+      await tester.tap(find.byKey(const ValueKey('profile_address_row')));
+      await tester.pumpAndSettle();
+      await expectAndDismissGuestModal();
+
+      await tester.tap(find.byKey(const ValueKey('profile_warranty_card')));
+      await tester.pumpAndSettle();
+      await expectAndDismissGuestModal();
+    },
+  );
+}
