@@ -1,11 +1,13 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Search, Shield, UserCheck, RefreshCw, ChevronLeft, ChevronRight,
+  Search, Shield, UserCheck, UserPlus, RefreshCw, ChevronLeft, ChevronRight,
   ShieldAlert, Users, User, Lock, KeyRound, Key,
 } from '@/components/icons';
 import { PermissionModal } from './PermissionModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
+import { CreateSystemAccountModal } from './CreateSystemAccountModal';
+import { canCreateSystemAccount } from '../utils/systemAccountUtils';
 import type { UserInfo } from '../mockData';
 import {
   INTERNAL_ROLE_LABELS, ROLE_LABELS, ROLE_COLORS, PERMISSION_LABELS, ROLE_DEFAULT_PERMISSIONS,
@@ -71,12 +73,14 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const isSuperAdmin = currentUser?.role?.toUpperCase() === 'SUPER_ADMIN';
+  const canCreateAccount = canCreateSystemAccount(currentUser?.role);
   const canManagePermissions = hasPermission(currentUser, 'PERMISSION_VIEW');
   const canManageSecurity = hasPermission(currentUser, 'EMPLOYEE_STATUS_UPDATE');
 
   // Modal state
   const [permModalUser, setPermModalUser] = useState<{ id: string; fullName: string; role: string } | null>(null);
   const [resetPwdUser, setResetPwdUser] = useState<UserRecord | null>(null);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const fetchUsers = useCallback(async (kw: string, pg: number) => {
     setLoading(true);
@@ -204,6 +208,17 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
         >
           <RefreshCw size={15} />
         </button>
+        {canCreateAccount && (
+          <button
+            type="button"
+            className="accounts-create-btn"
+            onClick={() => setIsCreateModalOpen(true)}
+            id="accounts-create-btn"
+          >
+            <UserPlus size={15} />
+            <span>Tạo tài khoản</span>
+          </button>
+        )}
       </div>
 
       {/* Stats */}
@@ -531,6 +546,19 @@ export const AccountsTab: React.FC<AccountsTabProps> = ({ showToast, currentUser
           user={resetPwdUser}
           onClose={() => setResetPwdUser(null)}
           onSuccess={() => fetchUsers(keyword, page)}
+          showToast={showToast}
+        />
+      )}
+
+      {/* Create System Account Modal — SUPER_ADMIN / ADMIN */}
+      {isCreateModalOpen && (
+        <CreateSystemAccountModal
+          actorRole={currentUser?.role}
+          onClose={() => setIsCreateModalOpen(false)}
+          onSuccess={() => {
+            setPage(0);
+            fetchUsers(keyword, 0);
+          }}
           showToast={showToast}
         />
       )}

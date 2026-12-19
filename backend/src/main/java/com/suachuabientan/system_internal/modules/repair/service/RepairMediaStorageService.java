@@ -38,7 +38,7 @@ public class RepairMediaStorageService {
     public RepairMediaStorageService(
             MinioClient minioClient,
             @Value("${app.repair.minio.bucket:repair-media}") String bucket,
-            @Value("${app.repair.max-file-size:52428800}") long maxFileSize) {
+            @Value("${app.repair.max-file-size:157286400}") long maxFileSize) {
         this.minioClient = minioClient;
         this.bucket = bucket;
         this.maxFileSize = maxFileSize;
@@ -49,16 +49,43 @@ public class RepairMediaStorageService {
         this.mediaLifecycleService = mediaLifecycleService;
     }
 
+    public RepairMediaType resolveStatusMediaType(MultipartFile file, RepairMediaType requestedType) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Vui lòng chọn tệp ảnh hoặc video hợp lệ", 400);
+        }
+        if (requestedType != null) {
+            if (requestedType != RepairMediaType.IMAGE && requestedType != RepairMediaType.VIDEO) {
+                throw new BusinessException("Chỉ hỗ trợ tải lên ảnh hoặc video khi cập nhật trạng thái", 400);
+            }
+            return requestedType;
+        }
+        String originalName = StringUtils.cleanPath(
+                StringUtils.hasText(file.getOriginalFilename()) ? file.getOriginalFilename() : "");
+        String extension = extensionOf(originalName);
+        String normalizedContentType = file.getContentType() == null
+                ? ""
+                : file.getContentType().toLowerCase(Locale.ROOT);
+
+        if (normalizedContentType.startsWith("video/") || VIDEO_EXTENSIONS.contains(extension)) {
+            return RepairMediaType.VIDEO;
+        }
+        if (normalizedContentType.startsWith("image/") || IMAGE_EXTENSIONS.contains(extension)) {
+            return RepairMediaType.IMAGE;
+        }
+        throw new BusinessException("Chỉ hỗ trợ tải lên tệp hình ảnh hoặc video khi cập nhật trạng thái", 400);
+    }
+
     public StoredMedia store(MultipartFile file, RepairMediaType mediaType) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Tep tai len khong duoc de trong");
         }
         if (file.getSize() > maxFileSize
                 || (mediaType == RepairMediaType.IMAGE && file.getSize() > MAX_IMAGE_BYTES)) {
+            long maxMb = Math.max(1L, maxFileSize / (1024L * 1024L));
             throw new BusinessException(mediaType == RepairMediaType.IMAGE
-                    ? "Anh khong duoc vuot qua 10 MB"
-                    : mediaType == RepairMediaType.VIDEO ? "Video khong duoc vuot qua 50 MB"
-                    : "Tai lieu khong duoc vuot qua 50 MB");
+                    ? "Ảnh không được vượt quá 10 MB"
+                    : mediaType == RepairMediaType.VIDEO ? "Video không được vượt quá " + maxMb + " MB"
+                    : "Tài liệu không được vượt quá " + maxMb + " MB");
         }
 
         String originalName = StringUtils.cleanPath(

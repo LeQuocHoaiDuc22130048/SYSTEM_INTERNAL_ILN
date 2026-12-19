@@ -64,6 +64,14 @@ class _CustomerPickerSheetState extends State<CustomerPickerSheet> {
 
   Future<void> _fetchCustomers() async {
     if (!mounted) return;
+    if (!context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      setState(() {
+        _customers = [];
+        _isLoading = false;
+        _error = 'Bạn chưa được cấp quyền xem danh bạ khách hàng.';
+      });
+      return;
+    }
     setState(() {
       _isLoading = true;
       _error = null;

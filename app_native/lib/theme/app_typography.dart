@@ -83,6 +83,7 @@ class AppTypography {
     Color? color,
     double? height,
     double? letterSpacing,
+    TextLeadingDistribution? leadingDistribution,
   }) {
     final base = TextStyle(
       fontSize: fontSize,
@@ -90,6 +91,9 @@ class AppTypography {
       color: color,
       height: height,
       letterSpacing: letterSpacing,
+      leadingDistribution:
+          leadingDistribution ??
+          (height != null ? TextLeadingDistribution.even : null),
       fontFamilyFallback: _primaryFallback,
     );
     if (!_shouldUseGoogleFonts) {

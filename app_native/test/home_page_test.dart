@@ -918,7 +918,7 @@ void main() {
 
       // Initially on Home page
       expect(find.text('Xin chào, Hoai Duc 👋'), findsOneWidget);
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsNothing);
+      expect(find.byKey(const ValueKey('employee_profile_view')), findsNothing);
 
       // Tap Tab 3 "Cá nhân" in the Stitch bottom nav
       final profileTabFinder = find.text('Cá nhân');
@@ -928,8 +928,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1000));
 
       // Now synchronized and switched to Profile page
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('employee_profile_view')),
+        findsOneWidget,
+      );
       expect(find.text('Hoai Duc'), findsWidgets);
 
       // Tap Tab 1 "Trang chủ" in the Stitch bottom nav
@@ -941,13 +943,16 @@ void main() {
 
       // Switched back to Home page
       expect(find.text('Xin chào, Hoai Duc 👋'), findsOneWidget);
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsNothing);
+      expect(find.byKey(const ValueKey('employee_profile_view')), findsNothing);
 
       // Switch to Profile again and test Profile's top bar back button
       await tester.tap(find.text('Cá nhân'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1000));
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('employee_profile_view')),
+        findsOneWidget,
+      );
 
       final backButtonFinder = find.byIcon(LucideIcons.chevronLeft);
       expect(backButtonFinder, findsOneWidget);
@@ -957,7 +962,7 @@ void main() {
 
       // Returned to Home page via top bar back button
       expect(find.text('Xin chào, Hoai Duc 👋'), findsOneWidget);
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsNothing);
+      expect(find.byKey(const ValueKey('employee_profile_view')), findsNothing);
     },
   );
 
@@ -1019,7 +1024,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1000));
 
       // Directly in Profile
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('employee_profile_view')),
+        findsOneWidget,
+      );
       expect(find.text('Xin chào, Hoai Duc 👋'), findsNothing);
 
       // Tap Tab 1 "Trang chủ" in the Stitch bottom nav
@@ -1029,7 +1037,10 @@ void main() {
 
       // Switched to Home
       expect(find.text('Xin chào, Hoai Duc 👋'), findsOneWidget);
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('employee_profile_view')),
+        findsNothing,
+      );
     },
   );
 
@@ -1192,7 +1203,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1000));
 
     // Verify it opened ProfilePage
-    expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('employee_profile_view')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -1289,7 +1303,10 @@ void main() {
 
       // Complete transition to Profile
       await tester.pump(const Duration(milliseconds: 800));
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('employee_profile_view')),
+        findsOneWidget,
+      );
 
       // Tap top bar back button to navigate backwards to Home
       final backButton = find.byIcon(LucideIcons.chevronLeft);
@@ -1313,7 +1330,10 @@ void main() {
       // Complete reverse transition to Home
       await tester.pump(const Duration(milliseconds: 800));
       expect(find.text('Xin chào, Hoai Duc 👋'), findsOneWidget);
-      expect(find.text('THÔNG TIN TÀI KHOẢN'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('employee_profile_view')),
+        findsNothing,
+      );
     },
   );
 

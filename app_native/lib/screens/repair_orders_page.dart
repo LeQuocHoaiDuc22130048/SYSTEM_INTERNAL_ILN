@@ -1554,6 +1554,14 @@ class _OrderDetailSheet extends StatelessWidget {
     BuildContext context,
     RepairOrder order,
   ) async {
+    if (!context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bạn chưa được cấp quyền xem danh bạ khách hàng.'),
+        ),
+      );
+      return;
+    }
     final picked = await showCustomerPickerSheet(context);
     if (picked == null || !context.mounted) return;
 
@@ -2475,8 +2483,13 @@ String _orderStatusCode(RepairOrderStatus status) => switch (status) {
 class _PendingStatusPhoto {
   final Uint8List bytes;
   final String filename;
+  final bool isVideo;
 
-  const _PendingStatusPhoto({required this.bytes, required this.filename});
+  const _PendingStatusPhoto({
+    required this.bytes,
+    required this.filename,
+    this.isVideo = false,
+  });
 }
 
 class _OrderStatusSheet extends StatefulWidget {
@@ -2548,20 +2561,32 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
     super.dispose();
   }
 
+  static const int _maxStatusImageBytes = 10 * 1024 * 1024;
+  static const int _maxStatusVideoBytes = 150 * 1024 * 1024;
+
   Future<void> _pickPhoto(ImageSource source) async {
     if (_saving) return;
     try {
       if (source == ImageSource.gallery) {
         final files = await _picker.pickMultiImage(imageQuality: 85);
         if (files.isEmpty || !mounted) return;
+        String? sizeError;
         for (final file in files) {
           final bytes = await file.readAsBytes();
           if (bytes.isEmpty) continue;
+          if (bytes.length > _maxStatusImageBytes) {
+            sizeError = 'Ảnh "${file.name}" vượt quá giới hạn 10 MB';
+            continue;
+          }
           _pendingPhotos.add(
             _PendingStatusPhoto(bytes: bytes, filename: file.name),
           );
         }
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {
+            if (sizeError != null) _error = sizeError;
+          });
+        }
       } else {
         final file = await _picker.pickImage(
           source: ImageSource.camera,
@@ -2570,7 +2595,12 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
         if (file == null || !mounted) return;
         final bytes = await file.readAsBytes();
         if (bytes.isEmpty || !mounted) return;
+        if (bytes.length > _maxStatusImageBytes) {
+          setState(() => _error = 'Ảnh "${file.name}" vượt quá giới hạn 10 MB');
+          return;
+        }
         setState(() {
+          _error = null;
           _pendingPhotos.add(
             _PendingStatusPhoto(bytes: bytes, filename: file.name),
           );
@@ -2579,6 +2609,59 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'Không thể chọn ảnh: $e');
+    }
+  }
+
+  Future<void> _pickVideo() async {
+    if (_saving) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('Quay video mới'),
+              onTap: () => Navigator.pop(sheetCtx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.video_library_outlined),
+              title: const Text('Chọn video từ thư viện'),
+              onTap: () => Navigator.pop(sheetCtx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    try {
+      final file = await _picker.pickVideo(
+        source: source,
+        maxDuration: const Duration(minutes: 5),
+      );
+      if (file == null || !mounted) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || !mounted) return;
+      if (bytes.length > _maxStatusVideoBytes) {
+        setState(
+          () => _error = 'Video "${file.name}" vượt quá giới hạn 150 MB',
+        );
+        return;
+      }
+      setState(() {
+        _error = null;
+        _pendingPhotos.add(
+          _PendingStatusPhoto(
+            bytes: bytes,
+            filename: file.name,
+            isVideo: true,
+          ),
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Không thể chọn video: $e');
     }
   }
 
@@ -2600,6 +2683,7 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
           bytes: photo.bytes,
           filename: photo.filename,
           caption: chosenStep?.name,
+          isVideo: photo.isVideo,
         );
         uploadedIds.add(mediaId);
       }
@@ -2894,43 +2978,90 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Ảnh trạng thái (${_pendingPhotos.length})',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  'Ảnh / Video trạng thái (${_pendingPhotos.length})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
                                 ),
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: _saving
-                                        ? null
-                                        : () => _pickPhoto(ImageSource.camera),
-                                    icon: const Icon(
-                                      Icons.camera_alt_outlined,
-                                      size: 16,
+                                Wrap(
+                                  spacing: 2,
+                                  runSpacing: 2,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: _saving
+                                          ? null
+                                          : () => _pickPhoto(ImageSource.camera),
+                                      icon: const Icon(
+                                        Icons.camera_alt_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Chụp ảnh'),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
                                     ),
-                                    label: const Text('Chụp ảnh'),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: _saving
-                                        ? null
-                                        : () => _pickPhoto(ImageSource.gallery),
-                                    icon: const Icon(
-                                      Icons.photo_library_outlined,
-                                      size: 16,
+                                    TextButton.icon(
+                                      onPressed: _saving
+                                          ? null
+                                          : () =>
+                                                _pickPhoto(ImageSource.gallery),
+                                      icon: const Icon(
+                                        Icons.photo_library_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Thư viện'),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
                                     ),
-                                    label: const Text('Thư viện'),
-                                  ),
-                                ],
-                              ),
-                            ],
+                                    TextButton.icon(
+                                      key: const ValueKey(
+                                        'status-pick-video-btn',
+                                      ),
+                                      onPressed: _saving ? null : _pickVideo,
+                                      icon: const Icon(
+                                        Icons.videocam_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Video'),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(height: 6),
                           if (_pendingPhotos.isNotEmpty)
                             SizedBox(
                               height: 86,
@@ -2941,16 +3072,50 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
                                     const SizedBox(width: 8),
                                 itemBuilder: (context, idx) {
                                   final photo = _pendingPhotos[idx];
+                                  final sizeMb =
+                                      (photo.bytes.length / (1024 * 1024))
+                                          .toStringAsFixed(1);
                                   return Stack(
                                     children: [
                                       ClipRRect(
                                         borderRadius: BorderRadius.circular(10),
-                                        child: Image.memory(
-                                          photo.bytes,
-                                          width: 82,
-                                          height: 82,
-                                          fit: BoxFit.cover,
-                                        ),
+                                        child: photo.isVideo
+                                            ? Container(
+                                                width: 82,
+                                                height: 82,
+                                                color: const Color(0xFF0F172A),
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons
+                                                          .play_circle_fill_rounded,
+                                                      color: Colors.white,
+                                                      size: 28,
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      'VIDEO • ${sizeMb}MB',
+                                                      style: const TextStyle(
+                                                        color: Colors.white70,
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ],
+                                                ),
+                                              )
+                                            : Image.memory(
+                                                photo.bytes,
+                                                width: 82,
+                                                height: 82,
+                                                fit: BoxFit.cover,
+                                              ),
                                       ),
                                       Positioned(
                                         top: 2,
@@ -2979,6 +3144,16 @@ class _OrderStatusSheetState extends State<_OrderStatusSheet> {
                                     ],
                                   );
                                 },
+                              ),
+                            )
+                          else
+                            Text(
+                              'Hỗ trợ ảnh (≤ 10 MB) và video (≤ 150 MB).',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
                               ),
                             ),
                           if (_error != null) ...[
@@ -5557,21 +5732,22 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
                                               ],
                                             ),
                                           ),
-                                          TextButton(
-                                            onPressed: () async {
-                                              final picked =
-                                                  await showCustomerPickerSheet(
-                                                    context,
+                                          if (context.watch<AuthProvider>().can(AppPermission.viewCustomers))
+                                            TextButton(
+                                              onPressed: () async {
+                                                final picked =
+                                                    await showCustomerPickerSheet(
+                                                      context,
+                                                    );
+                                                if (picked != null) {
+                                                  setState(
+                                                    () => _selectedCustomer =
+                                                        picked,
                                                   );
-                                              if (picked != null) {
-                                                setState(
-                                                  () => _selectedCustomer =
-                                                      picked,
-                                                );
-                                              }
-                                            },
-                                            child: const Text('Đổi'),
-                                          ),
+                                                }
+                                              },
+                                              child: const Text('Đổi'),
+                                            ),
                                           IconButton(
                                             icon: const Icon(
                                               Icons.close,
@@ -5614,52 +5790,54 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
                                   ),
                                 ),
                               ] else ...[
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton.icon(
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: AppColors.primary,
-                                          side: const BorderSide(
-                                            color: AppColors.primary,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              10,
+                                if (context.watch<AuthProvider>().can(AppPermission.viewCustomers)) ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: AppColors.primary,
+                                            side: const BorderSide(
+                                              color: AppColors.primary,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(
+                                                10,
+                                              ),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 10,
                                             ),
                                           ),
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 10,
+                                          icon: const Icon(
+                                            LucideIcons.userCheck,
+                                            size: 16,
                                           ),
-                                        ),
-                                        icon: const Icon(
-                                          LucideIcons.userCheck,
-                                          size: 16,
-                                        ),
-                                        label: const Text(
-                                          'Chọn từ danh bạ khách hàng',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.bold,
+                                          label: const Text(
+                                            'Chọn từ danh bạ khách hàng',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
+                                          onPressed: () async {
+                                            final picked =
+                                                await showCustomerPickerSheet(
+                                                  context,
+                                                );
+                                            if (picked != null) {
+                                              setState(() {
+                                                _selectedCustomer = picked;
+                                                _isManualCustomer = false;
+                                              });
+                                            }
+                                          },
                                         ),
-                                        onPressed: () async {
-                                          final picked =
-                                              await showCustomerPickerSheet(
-                                                context,
-                                              );
-                                          if (picked != null) {
-                                            setState(() {
-                                              _selectedCustomer = picked;
-                                              _isManualCustomer = false;
-                                            });
-                                          }
-                                        },
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                                 _buildTextField(
                                   context,
                                   controller: _customerNameController,

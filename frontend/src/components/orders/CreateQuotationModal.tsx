@@ -26,6 +26,7 @@ import {
   updateRepairQuotation,
 } from '../../utils/quotationApi';
 import { formatVnd } from '../../utils/quotationHelpers';
+import { usePermissionCheck } from '../../utils/permissionContext';
 
 export interface PinnedQuotationOrder {
   id: string;
@@ -536,9 +537,12 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
     loadPendingOrdersForCustomer,
   ]);
 
+  const canAction = usePermissionCheck();
+  const canViewCustomers = canAction('CUSTOMER_VIEW');
+
   // Search customers when in standalone picker mode
   useEffect(() => {
-    if (!isOpen || isEditMode || pinnedOrder || customerId) return;
+    if (!isOpen || isEditMode || pinnedOrder || customerId || !canViewCustomers) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setSearchingCustomers(true);
@@ -552,7 +556,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isOpen, isEditMode, pinnedOrder, customerId, customerSearch]);
+  }, [isOpen, isEditMode, pinnedOrder, customerId, customerSearch, canViewCustomers]);
 
   const handleSelectCustomer = (customer: Customer) => {
     setCustomerId(customer.id);

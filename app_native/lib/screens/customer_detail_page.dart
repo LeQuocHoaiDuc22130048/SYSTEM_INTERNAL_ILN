@@ -163,6 +163,9 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   }
 
   Future<void> _loadFeedbacks() async {
+    if (!context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      return;
+    }
     setState(() => _isLoadingFeedbacks = true);
     try {
       final api = context.read<AuthProvider>().api;
@@ -2210,6 +2213,37 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthProvider>();
+    if (!auth.can(AppPermission.viewCustomers)) {
+      return Scaffold(
+        backgroundColor: isDark
+            ? AppColors.backgroundDark
+            : CustomerCrmPalette.backgroundLight,
+        appBar: buildSoftNavyAppBar(
+          isDark: isDark,
+          centerTitle: false,
+          titleSpacing: 0,
+          showBottomBorder: false,
+          leading: const AppBackButton(),
+          title: Text(
+            'Hồ sơ khách hàng',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: SoftNavyHeaderBackground.foregroundColor(isDark),
+            ),
+          ),
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Bạn chưa được cấp quyền xem hồ sơ khách hàng.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
     final canManage = auth.can(AppPermission.manageCustomers);
 
     return Scaffold(

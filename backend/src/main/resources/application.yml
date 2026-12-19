@@ -112,7 +112,7 @@ app:
       secret-key: ${MINIO_PASSWORD:minioadmin}
       bucket: ${MINIO_MESSAGE_BUCKET:message-media}
   repair:
-    max-file-size: ${REPAIR_MEDIA_MAX_FILE_SIZE:52428800}
+    max-file-size: ${REPAIR_MEDIA_MAX_FILE_SIZE:157286400}
     minio:
       bucket: ${MINIO_REPAIR_BUCKET:repair-media}
   media-cleanup:

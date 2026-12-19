@@ -31,7 +31,7 @@ public class CustomerRepairRequestController {
 
     @Operation(summary = "Danh sách yêu cầu sửa chữa mới từ khách hàng")
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('CUSTOMER_VIEW', 'REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Page<CustomerRepairRequestResponse>>> search(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) CustomerRepairRequestStatus status,
@@ -45,21 +45,21 @@ public class CustomerRepairRequestController {
 
     @Operation(summary = "Thống kê số lượng yêu cầu sửa chữa theo trạng thái")
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyAuthority('CUSTOMER_VIEW', 'REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Long>>> getSummary() {
         return ResponseEntity.ok(ApiResponse.success(requestService.getSummary()));
     }
 
     @Operation(summary = "Chi tiết một yêu cầu sửa chữa từ khách hàng")
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('CUSTOMER_VIEW', 'REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_VIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<CustomerRepairRequestResponse>> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success(requestService.getById(id)));
     }
 
     @Operation(summary = "Duyệt (tạo đơn sửa chữa) hoặc từ chối yêu cầu sửa chữa của khách hàng")
     @PostMapping("/{id}/review")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER') or hasAuthority('CUSTOMER_MANAGE')")
+    @PreAuthorize("hasAuthority('CUSTOMER_UPDATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<CustomerRepairRequestResponse>> review(
             @PathVariable UUID id,
             @Valid @RequestBody ReviewCustomerRepairRequestDto request,

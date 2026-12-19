@@ -4,6 +4,7 @@ package com.suachuabientan.system_internal.modules.auth.controller;
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.request.AdminResetPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswordRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ForgotPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.LoginRequest;
@@ -146,6 +147,16 @@ public class AuthController {
     }
 
     // ── Quản lý tài khoản & phân quyền — chỉ ADMIN+ ─────────────────────
+
+    @Operation(summary = "Tạo tài khoản hệ thống (nhân viên công ty) — kích hoạt ngay (ACTIVE)")
+    @PostMapping("/users")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
+    public ResponseEntity<ApiResponse<UserResponse>> createSystemUser(
+            @Valid @RequestBody CreateSystemUserRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.status(201).body(ApiResponse.created(
+                authService.createSystemUser(request, userDetails.getUserId())));
+    }
 
     @Operation(summary = "Danh sách tất cả user (có filter) — chỉ ADMIN+")
     @GetMapping("/users")

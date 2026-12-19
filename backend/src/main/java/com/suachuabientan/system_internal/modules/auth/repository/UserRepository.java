@@ -32,6 +32,8 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     Optional<UserEntity> findByIdAndIsDeletedFalse(UUID id);
 
+    boolean existsByUsername(String username);
+
     boolean existsByUsernameAndIsDeletedFalse(String username);
 
     boolean existsByEmployeeCodeAndIsDeletedFalse(String employeeCode);

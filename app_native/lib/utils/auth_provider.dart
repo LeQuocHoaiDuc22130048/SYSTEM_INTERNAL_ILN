@@ -17,6 +17,44 @@ class AuthProvider extends ChangeNotifier {
           apiClient ?? ApiClient(secureStorage: const FlutterSecureStorage()) {
     tablets = AttendanceDeviceService(api);
     api.onSessionExpired = _expireSession;
+    api.onForbidden = _handleForbiddenResponse;
+    api.onUserInfoRefreshed = _applyRefreshedUserInfo;
+  }
+
+  DateTime? _lastForbiddenSyncAt;
+
+  void _handleForbiddenResponse() {
+    if (!isAuthenticated || _isLoadingProfile) return;
+    final now = DateTime.now();
+    if (_lastForbiddenSyncAt != null &&
+        now.difference(_lastForbiddenSyncAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastForbiddenSyncAt = now;
+    unawaited(loadMe());
+  }
+
+  void _applyRefreshedUserInfo(Map<String, dynamic> userInfo) {
+    final refreshed = User.fromLoginJson(userInfo);
+    if (_currentUser == null) {
+      _currentUser = refreshed;
+    } else {
+      _currentUser = _currentUser!.copyWith(
+        name: refreshed.name.isNotEmpty ? refreshed.name : _currentUser!.name,
+        role: refreshed.role,
+        status: refreshed.status,
+        avatar: refreshed.avatar ?? _currentUser!.avatar,
+        department: refreshed.department ?? _currentUser!.department,
+        permissions: refreshed.permissions ?? _currentUser!.permissions,
+      );
+    }
+    notifyListeners();
+    _secureStorage.write(
+      key: _userCacheKey,
+      value: jsonEncode(_currentUser!.toJson()),
+    ).catchError((e) {
+      _log('Error saving refreshed user permissions: $e');
+    });
   }
 
   late final AttendanceDeviceService tablets;
@@ -281,14 +319,29 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _log('Loading current user profile');
-      final data = await api.get('/api/v1/employees/me');
-      final authData = await api.get('/api/v1/auth/me');
-      if (data is Map<String, dynamic> && authData is Map<String, dynamic>) {
-        data['permissions'] = authData['permissions'];
-        data['role'] = authData['role'];
+      dynamic authData;
+      dynamic employeeData;
+      Object? authError;
+      Object? employeeError;
+
+      try {
+        authData = await api.get('/api/v1/auth/me');
+      } catch (e) {
+        authError = e;
       }
-      if (data is Map<String, dynamic>) {
-        final loadedUser = User.fromJson(data);
+
+      try {
+        employeeData = await api.get('/api/v1/employees/me');
+      } catch (e) {
+        employeeError = e;
+      }
+
+      if (employeeData is Map<String, dynamic>) {
+        if (authData is Map<String, dynamic>) {
+          employeeData['permissions'] = authData['permissions'];
+          employeeData['role'] = authData['role'];
+        }
+        final loadedUser = User.fromJson(employeeData);
         _currentUser = loadedUser.permissions == null && _currentUser != null
             ? User(
                 id: loadedUser.id,
@@ -311,6 +364,17 @@ class AuthProvider extends ChangeNotifier {
         );
         _log('Profile loaded for username=${_currentUser?.username}');
         notifyListeners();
+      } else if (authData is Map<String, dynamic>) {
+        _applyRefreshedUserInfo(authData);
+        _log('Auth permissions refreshed for username=${_currentUser?.username}');
+      } else {
+        final error = authError ?? employeeError;
+        if (error is ApiException) {
+          _profileError = error.message;
+        } else {
+          _profileError = 'Không thể tải thông tin hồ sơ. Vui lòng thử lại.';
+        }
+        _log('Profile load failed; keeping login user info');
       }
     } on ApiException catch (error) {
       _log('Profile load failed; keeping login user info');

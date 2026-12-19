@@ -58,7 +58,10 @@ class BannerCanvas extends StatelessWidget {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final scale = constraints.maxWidth / 360;
+              final scale = math.min(
+                constraints.maxWidth / 360,
+                constraints.maxHeight / 180,
+              );
               return Stack(
                 children: [
                   for (final entry in design.nodes.entries)
@@ -127,7 +130,13 @@ class BannerCanvas extends StatelessWidget {
       width: rawWidth,
       height: resolvedHeight,
       child: ClipRect(
-        child: _element(id, node, scale),
+        child: _element(
+          id,
+          node,
+          scale,
+          boxWidth: rawWidth,
+          boxHeight: resolvedHeight,
+        ),
       ),
     );
   }
@@ -161,7 +170,13 @@ class BannerCanvas extends StatelessWidget {
     return cleaned;
   }
 
-  Widget _element(String id, BannerCanvasNode node, double scale) {
+  Widget _element(
+    String id,
+    BannerCanvasNode node,
+    double scale, {
+    required double boxWidth,
+    required double boxHeight,
+  }) {
     if (id == 'mascot') {
       return Transform(
         alignment: Alignment.center,
@@ -187,7 +202,8 @@ class BannerCanvas extends StatelessWidget {
                 (node.number('fontWeight', 400, 100, 900) / 100).round() - 1
               ],
         color: isSubtitle ? Colors.white.withValues(alpha: 0.96) : color,
-        height: 1.2,
+        height: isSubtitle ? 1.25 : 1.2,
+        leadingDistribution: TextLeadingDistribution.even,
         shadows: isSubtitle
             ? const [
                 Shadow(
@@ -284,6 +300,42 @@ class BannerCanvas extends StatelessWidget {
     };
     final lines = _text(id).split('\n');
     final lineColors = node.style['lineColors'];
+
+    TextSpan buildSpan(TextStyle resolvedStyle) => TextSpan(
+      style: resolvedStyle,
+      children: [
+        for (var index = 0; index < lines.length; index++)
+          TextSpan(
+            text: '${index == 0 ? '' : '\n'}${lines[index]}',
+            style: TextStyle(
+              color: lineColors is List && index < lineColors.length
+                  ? BannerCanvasNode.color(lineColors[index]) ?? color
+                  : (isSubtitle
+                        ? Colors.white.withValues(alpha: 0.96)
+                        : color),
+            ),
+          ),
+      ],
+    );
+
+    var fittedStyle = style;
+    int? resolvedMaxLines;
+    if (isSubtitle) {
+      final lineHeight =
+          (fittedStyle.fontSize ?? 11) * (fittedStyle.height ?? 1.25);
+      resolvedMaxLines = lineHeight > 0 && boxHeight > 0
+          ? (boxHeight / lineHeight).floor().clamp(1, 2)
+          : 1;
+    } else if (boxWidth > 0 && boxHeight > 0) {
+      fittedStyle = _fitStyleToBox(
+        baseStyle: style,
+        buildSpan: buildSpan,
+        align: align,
+        maxWidth: boxWidth,
+        maxHeight: boxHeight,
+      );
+    }
+
     return Container(
       decoration: decoration,
       alignment: verticalAlignment,
@@ -291,27 +343,45 @@ class BannerCanvas extends StatelessWidget {
         width: double.infinity,
         child: RichText(
           textAlign: align,
-          maxLines: isSubtitle ? 1 : null,
+          maxLines: resolvedMaxLines,
           overflow: isSubtitle ? TextOverflow.ellipsis : TextOverflow.clip,
           textScaler: TextScaler.noScaling,
-          text: TextSpan(
-            style: style,
-            children: [
-              for (var index = 0; index < lines.length; index++)
-                TextSpan(
-                  text: '${index == 0 ? '' : '\n'}${lines[index]}',
-                  style: TextStyle(
-                    color: lineColors is List && index < lineColors.length
-                        ? BannerCanvasNode.color(lineColors[index]) ?? color
-                        : (isSubtitle
-                              ? Colors.white.withValues(alpha: 0.96)
-                              : color),
-                  ),
-                ),
-            ],
-          ),
+          text: buildSpan(fittedStyle),
         ),
       ),
     );
+  }
+
+  /// Tự động co nhẹ `fontSize` khi tiêu đề/badge nhiều dòng vượt quá chiều cao khung
+  /// của banner (ví dụ tỷ lệ 2.4:1 gọn hơn 2.0:1) để không bị cắt ngang dòng chữ.
+  TextStyle _fitStyleToBox({
+    required TextStyle baseStyle,
+    required TextSpan Function(TextStyle) buildSpan,
+    required TextAlign align,
+    required double maxWidth,
+    required double maxHeight,
+  }) {
+    var fontSize = baseStyle.fontSize ?? 12.0;
+    const minFontSize = 8.0;
+    var candidate = baseStyle;
+
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final painter = TextPainter(
+        text: buildSpan(candidate),
+        textAlign: align,
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+      )..layout(maxWidth: maxWidth);
+
+      if (painter.height <= maxHeight + 0.5 || fontSize <= minFontSize) {
+        return candidate;
+      }
+
+      final ratio = (maxHeight / painter.height).clamp(0.5, 0.96);
+      fontSize = math.max(minFontSize, fontSize * ratio * 0.97);
+      candidate = baseStyle.copyWith(fontSize: fontSize);
+    }
+
+    return candidate;
   }
 }

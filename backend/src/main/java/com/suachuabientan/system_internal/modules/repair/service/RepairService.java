@@ -459,24 +459,35 @@ public class RepairService {
     @Transactional
     public RepairOrderResponse.ImageInfo uploadStatusMedia(
             UUID orderId, MultipartFile file, String caption, CustomUserDetails userDetails) {
+        return uploadStatusMedia(orderId, file, null, caption, userDetails);
+    }
+
+    @Transactional
+    public RepairOrderResponse.ImageInfo uploadStatusMedia(
+            UUID orderId,
+            MultipartFile file,
+            RepairMediaType requestedType,
+            String caption,
+            CustomUserDetails userDetails) {
         RepairOrder order = findOrderById(orderId);
         if (userDetails != null && !userDetails.isManagerOrAbove()) {
             UUID userId = userDetails.getUserId();
             if (!userId.equals(order.getReceivedBy()) && !userId.equals(order.getAssignedTo()) &&
                     (order.getAssignees() == null || !order.getAssignees().contains(userId))) {
-                throw new BusinessException("Bạn không có quyền tải ảnh trạng thái cho đơn hàng này", 403);
+                throw new BusinessException("Bạn không có quyền tải ảnh hoặc video trạng thái cho đơn hàng này", 403);
             }
         }
         if (file == null || file.isEmpty()) {
-            throw new BusinessException("Vui lòng chọn tệp ảnh hợp lệ", 400);
+            throw new BusinessException("Vui lòng chọn tệp ảnh hoặc video hợp lệ", 400);
         }
         UUID uploadedBy = userDetails != null ? userDetails.getUserId() : null;
-        RepairMediaStorageService.StoredMedia storedMedia = repairMediaStorageService.store(file, RepairMediaType.IMAGE);
+        RepairMediaType resolvedType = repairMediaStorageService.resolveStatusMediaType(file, requestedType);
+        RepairMediaStorageService.StoredMedia storedMedia = repairMediaStorageService.store(file, resolvedType);
 
         RepairImage media = RepairImage.builder()
                 .orderId(orderId)
                 .imageUrl(storedMedia.publicUrl())
-                .mediaType(RepairMediaType.IMAGE)
+                .mediaType(resolvedType)
                 .caption(caption != null && !caption.isBlank() ? caption.strip() : null)
                 .uploadedBy(uploadedBy)
                 .uploadedAt(Instant.now())

@@ -1,6 +1,8 @@
 import '../widgets/permission_gate.dart';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_colors.dart';
 import '../models/user.dart';
@@ -56,6 +58,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final wide = MediaQuery.sizeOf(context).width > 760;
     final backend = context.watch<BackendDataProvider>();
+    final auth = context.watch<AuthProvider>();
+    final canCreateAccount = auth.isAdminOrAbove;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -103,17 +107,44 @@ class _EmployeesPageState extends State<EmployeesPage> {
                           ],
                         ),
                       ),
-                      ElevatedButton.icon(
-                        onPressed: () =>
-                            context.read<BackendDataProvider>().loadEmployees(),
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('Tải lại'),
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (canCreateAccount) ...[
+                            ElevatedButton.icon(
+                              onPressed: () => _showCreateAccountSheet(auth.role),
+                              icon: const Icon(Icons.person_add_alt_1, size: 18),
+                              label: const Text('Tạo tài khoản'),
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              onPressed: () => context
+                                  .read<BackendDataProvider>()
+                                  .loadEmployees(),
+                              icon: const Icon(Icons.refresh, size: 20),
+                              tooltip: 'Tải lại',
+                            ),
+                          ] else
+                            ElevatedButton.icon(
+                              onPressed: () => context
+                                  .read<BackendDataProvider>()
+                                  .loadEmployees(),
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: const Text('Tải lại'),
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -418,6 +449,77 @@ class _EmployeesPageState extends State<EmployeesPage> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _EmployeeDetailSheet(user: user),
+    );
+  }
+
+  Future<void> _showCreateAccountSheet(UserRole actorRole) async {
+    final result = await showModalBottomSheet<({User user, String password})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _AddEmployeeSheet(actorRole: actorRole),
+    );
+    if (result == null || !mounted) return;
+
+    final created = result.user;
+    final plainPassword = result.password;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Đã tạo tài khoản cho ${created.name}'),
+        backgroundColor: AppColors.success,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    final handoverText = [
+      'Thông tin tài khoản hệ thống — ${created.name}',
+      if (created.employeeId.isNotEmpty) '- Mã NV: ${created.employeeId}',
+      '- Vai trò: ${created.roleLabel}',
+      '- Tên đăng nhập: ${created.username}',
+      '- Mật khẩu ban đầu: $plainPassword',
+    ].join('\n');
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Tạo tài khoản thành công'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Họ tên: ${created.name}'),
+              if (created.employeeId.isNotEmpty)
+                Text('Mã nhân viên: ${created.employeeId}'),
+              Text('Vai trò: ${created.roleLabel}'),
+              const SizedBox(height: 8),
+              SelectableText('Tên đăng nhập: ${created.username}'),
+              SelectableText('Mật khẩu: $plainPassword'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: handoverText));
+              if (dialogCtx.mounted) {
+                ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                  const SnackBar(
+                    content: Text('Đã sao chép thông tin đăng nhập'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Sao chép'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -730,7 +832,9 @@ class _EmployeeDetailSheet extends StatelessWidget {
 }
 
 class _AddEmployeeSheet extends StatefulWidget {
-  const _AddEmployeeSheet();
+  final UserRole actorRole;
+
+  const _AddEmployeeSheet({required this.actorRole});
 
   @override
   State<_AddEmployeeSheet> createState() => _AddEmployeeSheetState();
@@ -738,17 +842,138 @@ class _AddEmployeeSheet extends StatefulWidget {
 
 class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
   final _formKey = GlobalKey<FormState>();
+  final _fullNameCtrl = TextEditingController();
+  final _usernameCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _confirmPasswordCtrl = TextEditingController();
+  final _departmentCtrl = TextEditingController();
+  final _employeeCodeCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
+
   UserRole _selectedRole = UserRole.employee;
+  bool _showPassword = false;
   bool _isLoading = false;
+  String? _submitError;
+
+  List<UserRole> get _allowedRoles {
+    if (widget.actorRole == UserRole.superAdmin) {
+      return UserRole.values
+          .where((role) => role != UserRole.customer)
+          .toList();
+    }
+    if (widget.actorRole == UserRole.admin) {
+      return UserRole.values
+          .where(
+            (role) =>
+                role != UserRole.customer &&
+                role != UserRole.superAdmin &&
+                role != UserRole.admin,
+          )
+          .toList();
+    }
+    return const [];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final roles = _allowedRoles;
+    if (roles.isNotEmpty && !roles.contains(_selectedRole)) {
+      _selectedRole = roles.first;
+    }
+  }
+
+  @override
+  void dispose() {
+    _fullNameCtrl.dispose();
+    _usernameCtrl.dispose();
+    _passwordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
+    _departmentCtrl.dispose();
+    _employeeCodeCtrl.dispose();
+    _phoneCtrl.dispose();
+    _addressCtrl.dispose();
+    super.dispose();
+  }
+
+  void _generateStrongPassword() {
+    const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lowers = 'abcdefghijkmnpqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '@#\$';
+    const all = '$uppers$lowers$digits';
+    final rand = Random.secure();
+
+    final chars = <String>[
+      uppers[rand.nextInt(uppers.length)],
+      lowers[rand.nextInt(lowers.length)],
+      digits[rand.nextInt(digits.length)],
+      symbols[rand.nextInt(symbols.length)],
+    ];
+    while (chars.length < 10) {
+      chars.add(all[rand.nextInt(all.length)]);
+    }
+    chars.shuffle(rand);
+    final pwd = chars.join();
+
+    setState(() {
+      _passwordCtrl.text = pwd;
+      _confirmPasswordCtrl.text = pwd;
+      _showPassword = true;
+      _submitError = null;
+    });
+  }
+
+  Future<void> _handleSubmit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isLoading = true;
+      _submitError = null;
+    });
+
+    final navigator = Navigator.of(context);
+    final plainPassword = _passwordCtrl.text;
+
+    try {
+      final cleanedPhone = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+      final created = await context
+          .read<BackendDataProvider>()
+          .createSystemAccount(
+            username: _usernameCtrl.text.trim(),
+            password: plainPassword,
+            fullName: _fullNameCtrl.text.trim(),
+            role: _selectedRole,
+            department: _departmentCtrl.text.trim(),
+            phone: cleanedPhone,
+            address: _addressCtrl.text.trim(),
+            employeeCode: _employeeCodeCtrl.text.trim(),
+          );
+
+      if (!mounted) return;
+      navigator.pop((user: created, password: plainPassword));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitError = e.toString().replaceFirst('ApiException: ', '');
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final allowedRoles = _allowedRoles;
 
     return _KeyboardBottomPadding(
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
         ),
         decoration: BoxDecoration(
           color: isDark ? AppColors.surfaceDark : Colors.white,
@@ -771,7 +996,7 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Thêm nhân viên mới',
+                          'Tạo tài khoản hệ thống',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -780,39 +1005,185 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
                                 : AppColors.textPrimaryLight,
                           ),
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Cấp tài khoản cho nhân sự công ty (kích hoạt ngay)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (_submitError != null) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.error.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppColors.error.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              _submitError!,
+                              style: const TextStyle(
+                                color: AppColors.error,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         _buildTextField(
                           context,
-                          label: 'Họ và tên',
+                          controller: _fullNameCtrl,
+                          label: 'Họ và tên *',
                           hint: 'Nhập họ và tên đầy đủ',
                           icon: Icons.person_outline,
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Vui lòng nhập họ và tên';
+                            }
+                            return null;
+                          },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                         _buildTextField(
                           context,
-                          label: 'Email',
-                          hint: 'example@techfix.com',
-                          icon: Icons.email_outlined,
-                          keyboardType: TextInputType.emailAddress,
+                          controller: _usernameCtrl,
+                          label: 'Tên đăng nhập *',
+                          hint: 'VD: nv.nguyenvana',
+                          icon: Icons.alternate_email,
+                          validator: (value) {
+                            final v = value?.trim() ?? '';
+                            if (v.isEmpty) {
+                              return 'Vui lòng nhập tên đăng nhập';
+                            }
+                            if (v.length < 4 || v.length > 50) {
+                              return 'Tên đăng nhập từ 4–50 ký tự';
+                            }
+                            if (!RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(v)) {
+                              return 'Chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới';
+                            }
+                            return null;
+                          },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                'Mật khẩu *',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? AppColors.textPrimaryDark
+                                      : AppColors.textPrimaryLight,
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _isLoading
+                                    ? null
+                                    : _generateStrongPassword,
+                                icon: const Icon(Icons.casino_outlined, size: 16),
+                                label: const Text('Tạo ngẫu nhiên'),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          controller: _passwordCtrl,
+                          obscureText: !_showPassword,
+                          style: const TextStyle(fontSize: 14),
+                          decoration: InputDecoration(
+                            hintText: 'Tối thiểu 8 ký tự (hoa, thường, số)',
+                            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(
+                                () => _showPassword = !_showPassword,
+                              ),
+                              icon: Icon(
+                                _showPassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 20,
+                              ),
+                            ),
+                            filled: true,
+                            fillColor: isDark
+                                ? AppColors.surfaceDark
+                                : const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: isDark
+                                    ? AppColors.borderDark
+                                    : AppColors.borderLight,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: isDark
+                                    ? AppColors.borderDark
+                                    : AppColors.borderLight,
+                              ),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                          ),
+                          validator: (value) {
+                            final v = value ?? '';
+                            if (v.isEmpty) return 'Vui lòng nhập mật khẩu';
+                            if (!RegExp(
+                              r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$',
+                            ).hasMatch(v)) {
+                              return 'Tối thiểu 8 ký tự, có chữ hoa, thường và số';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
                         _buildTextField(
                           context,
-                          label: 'Số điện thoại',
-                          hint: '0901 234 567',
-                          icon: Icons.phone_outlined,
-                          keyboardType: TextInputType.phone,
+                          controller: _confirmPasswordCtrl,
+                          label: 'Xác nhận mật khẩu *',
+                          hint: 'Nhập lại mật khẩu',
+                          icon: Icons.lock_reset_outlined,
+                          obscureText: !_showPassword,
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Vui lòng xác nhận mật khẩu';
+                            }
+                            if (value != _passwordCtrl.text) {
+                              return 'Mật khẩu xác nhận không khớp';
+                            }
+                            return null;
+                          },
                         ),
-                        const SizedBox(height: 16),
-                        _buildTextField(
-                          context,
-                          label: 'Phòng ban',
-                          hint: 'Kỹ thuật, Kế toán...',
-                          icon: Icons.business_center_outlined,
-                        ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                         Text(
-                          'Vai trò',
+                          'Vai trò hệ thống *',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
@@ -824,9 +1195,8 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
-                          children: UserRole.values
-                              .where((role) => role != UserRole.customer)
-                              .map((role) {
+                          runSpacing: 6,
+                          children: allowedRoles.map((role) {
                             final isSelected = _selectedRole == role;
                             return ChoiceChip(
                               label: Text(_getRoleLabel(role)),
@@ -848,35 +1218,56 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
                             );
                           }).toList(),
                         ),
-                        const SizedBox(height: 32),
+                        const SizedBox(height: 14),
+                        _buildTextField(
+                          context,
+                          controller: _departmentCtrl,
+                          label: 'Phòng ban',
+                          hint: 'Kỹ thuật, Kho, Kế toán...',
+                          icon: Icons.business_center_outlined,
+                        ),
+                        const SizedBox(height: 14),
+                        _buildTextField(
+                          context,
+                          controller: _employeeCodeCtrl,
+                          label: 'Mã nhân viên',
+                          hint: 'Để trống để tự động sinh theo phòng ban',
+                          icon: Icons.badge_outlined,
+                        ),
+                        const SizedBox(height: 14),
+                        _buildTextField(
+                          context,
+                          controller: _phoneCtrl,
+                          label: 'Số điện thoại',
+                          hint: '0901234567',
+                          icon: Icons.phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          validator: (value) {
+                            if (value != null && value.trim().isNotEmpty) {
+                              final cleaned = value.replaceAll(
+                                RegExp(r'\D'),
+                                '',
+                              );
+                              if (!RegExp(r'^[0-9]{10,11}$').hasMatch(cleaned)) {
+                                return 'Số điện thoại phải có 10–11 chữ số';
+                              }
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        _buildTextField(
+                          context,
+                          controller: _addressCtrl,
+                          label: 'Địa chỉ',
+                          hint: 'Địa chỉ liên hệ (không bắt buộc)',
+                          icon: Icons.location_on_outlined,
+                        ),
+                        const SizedBox(height: 24),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
-                            onPressed: _isLoading
-                                ? null
-                                : () async {
-                                    if (_formKey.currentState!.validate()) {
-                                      final navigator = Navigator.of(context);
-                                      final messenger = ScaffoldMessenger.of(
-                                        context,
-                                      );
-                                      setState(() => _isLoading = true);
-                                      await Future.delayed(
-                                        const Duration(milliseconds: 1500),
-                                      );
-                                      if (mounted) {
-                                        navigator.pop();
-                                        messenger.showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Thêm nhân viên thành công!',
-                                            ),
-                                            backgroundColor: AppColors.success,
-                                          ),
-                                        );
-                                      }
-                                    }
-                                  },
+                            onPressed: _isLoading ? null : _handleSubmit,
                             style: ElevatedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 16),
                             ),
@@ -910,10 +1301,13 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
 
   Widget _buildTextField(
     BuildContext context, {
+    required TextEditingController controller,
     required String label,
     required String hint,
     required IconData icon,
     TextInputType? keyboardType,
+    bool obscureText = false,
+    String? Function(String?)? validator,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -932,7 +1326,9 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
         ),
         const SizedBox(height: 8),
         TextFormField(
+          controller: controller,
           keyboardType: keyboardType,
+          obscureText: obscureText,
           style: const TextStyle(fontSize: 14),
           decoration: InputDecoration(
             hintText: hint,
@@ -953,15 +1349,10 @@ class _AddEmployeeSheetState extends State<_AddEmployeeSheet> {
             ),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
-              vertical: 16,
+              vertical: 14,
             ),
           ),
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return 'Trường này không được để trống';
-            }
-            return null;
-          },
+          validator: validator,
         ),
       ],
     );

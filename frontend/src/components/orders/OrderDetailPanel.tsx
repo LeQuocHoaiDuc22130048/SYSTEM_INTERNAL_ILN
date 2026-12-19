@@ -20,6 +20,7 @@ import type { UserInfo } from '../../mockData';
 import type { Customer } from '../../types/customer';
 import { hasPermission } from '../../utils/permissions';
 import { getCustomers, linkRepairOrderCustomer } from '../../utils/customerApi';
+import { isVideoMediaItem } from '../../utils/statusMediaUtils';
 import { OrderCustomerPublishSection } from './OrderCustomerPublishSection';
 import { OrderQuotationSection } from './OrderQuotationSection';
 
@@ -71,7 +72,8 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
 }) => {
   const canAction = usePermissionCheck();
   const statusMeta = getStatusMeta(selectedOrder);
-  const canManageCustomers = hasPermission(currentUser ?? null, 'CUSTOMER_MANAGE');
+  const canViewCustomers = hasPermission(currentUser ?? null, 'CUSTOMER_VIEW');
+  const canManageCustomers = canViewCustomers && hasPermission(currentUser ?? null, 'CUSTOMER_MANAGE');
 
   const mainSteps = React.useMemo(
     () => workflowSteps.filter((s) => s.stepType !== 'TERMINAL'),
@@ -109,7 +111,7 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   const [linkError, setLinkError] = useState('');
 
   useEffect(() => {
-    if (!isLinkModalOpen) return;
+    if (!isLinkModalOpen || !canViewCustomers) return;
     const timer = setTimeout(async () => {
       setSearchingCust(true);
       const res = await getCustomers({
@@ -123,7 +125,7 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
       setSearchingCust(false);
     }, 300);
     return () => clearTimeout(timer);
-  }, [isLinkModalOpen, searchCustKeyword]);
+  }, [isLinkModalOpen, canViewCustomers, searchCustKeyword]);
 
   const handleOpenLinkModal = () => {
     setSearchCustKeyword('');
@@ -570,12 +572,13 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                         <div className="timeline-media-thumbs">
                           {event.media.map((m) => {
                             const orderIdx = selectedOrder.images.findIndex((img) => img.id === m.id);
+                            const isVideo = isVideoMediaItem(m);
                             return (
                               <button
                                 key={m.id}
                                 type="button"
                                 className="timeline-media-thumb-btn"
-                                title={m.caption || 'Xem ảnh trạng thái'}
+                                title={m.caption || (isVideo ? 'Xem video trạng thái' : 'Xem ảnh trạng thái')}
                                 onClick={() => {
                                   if (orderIdx >= 0) {
                                     handleOpenMediaPreview(orderIdx);
@@ -584,7 +587,16 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                                   }
                                 }}
                               >
-                                <img src={m.imageUrl} alt={m.caption || badgeText} />
+                                {isVideo ? (
+                                  <>
+                                    <video src={m.imageUrl} muted preload="metadata" playsInline />
+                                    <span className="timeline-video-play-overlay">
+                                      <Play size={18} />
+                                    </span>
+                                  </>
+                                ) : (
+                                  <img src={m.imageUrl} alt={m.caption || badgeText} />
+                                )}
                               </button>
                             );
                           })}

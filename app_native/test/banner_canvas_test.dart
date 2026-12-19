@@ -168,4 +168,70 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('multi-line Vietnamese title auto-fits inside compact 2.4:1 banner without clipping', (
+    tester,
+  ) async {
+    final compactDesign = jsonEncode({
+      'version': 1,
+      'nodes': {
+        'badge': {'x': 5, 'y': 8, 'width': 58, 'height': 16, 'verticalAlign': 'center', 'align': 'center'},
+        'title': {'x': 5, 'y': 28, 'width': 62, 'height': 23, 'fontSize': 18, 'fontWeight': 800},
+        'subtitle': {'x': 5, 'y': 53, 'width': 62, 'height': 26, 'fontSize': 11},
+      },
+    });
+    final banner = AppBanner(
+      id: 'compact-title',
+      badgeText: 'MIỄN PHÍ 100%',
+      title: 'Kiểm Tra Lỗi Biến Tần Miễn Phí',
+      subtitle: 'Chẩn đoán lỗi IGBT, nguồn xung & báo giá minh bạch',
+      designJson: compactDesign,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 360,
+              height: 150, // 2.4:1 compact ratio
+              child: BannerCanvas(
+                banner: banner,
+                design: banner.canvasDesign!,
+                baseUrl: '',
+                mascot: const SizedBox.shrink(),
+                onTap: () {},
+                onButtonTap: (_) {},
+                textStyle: (_, style) => style,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final titleBox = find.byKey(const ValueKey('canvas-title'));
+    final titleSize = tester.getSize(titleBox);
+    final titleRich = tester.widget<RichText>(
+      find.descendant(of: titleBox, matching: find.byType(RichText)),
+    );
+    final painter = TextPainter(
+      text: titleRich.text,
+      textAlign: titleRich.textAlign,
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout(maxWidth: titleSize.width);
+
+    expect(painter.height, lessThanOrEqualTo(titleSize.height + 0.5));
+
+    final subtitleRich = tester.widget<RichText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('canvas-subtitle')),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(subtitleRich.maxLines, 2);
+    expect(tester.takeException(), isNull);
+  });
 }

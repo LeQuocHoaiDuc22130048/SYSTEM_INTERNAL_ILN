@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:system_inverter_likenew/screens/profile_page.dart';
+import 'package:system_inverter_likenew/theme/app_theme.dart';
 import 'package:system_inverter_likenew/utils/api_client.dart';
 import 'package:system_inverter_likenew/utils/auth_provider.dart';
 import 'package:system_inverter_likenew/utils/notification_provider.dart';
@@ -113,16 +114,35 @@ void main() {
     await tester.pumpWidget(createProfileScreen(auth: auth));
     await tester.pumpAndSettle();
 
-    // 1. Top bar
-    expect(find.text('Hồ sơ của tôi'), findsOneWidget);
-
-    // 2. Hero Section
+    // 1. Curved ice-blue hero header synced with CustomerProfileView
+    expect(
+      find.byKey(const ValueKey('employee_profile_curved_header')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('profile_settings_button')),
+      findsOneWidget,
+    );
+    expect(find.text('Nhân viên'), findsOneWidget);
     expect(find.text('Alex Carter'), findsOneWidget);
-    expect(find.text('@alexcarter'), findsOneWidget);
-    expect(find.text('Chỉnh sửa hồ sơ'), findsOneWidget);
+    expect(find.text('NV-0089'), findsOneWidget);
 
-    // 3. Section 1: Thông tin tài khoản
-    expect(find.text('THÔNG TIN TÀI KHOẢN'), findsOneWidget);
+    // 2. Floating white menu cards
+    expect(find.text('Thông tin cá nhân'), findsOneWidget);
+    expect(find.text('Chỉnh sửa hồ sơ'), findsOneWidget);
+    expect(find.text('Đổi mật khẩu'), findsOneWidget);
+    expect(find.text('Kiểm tra cập nhật'), findsOneWidget);
+    expect(find.text('Chính sách & Điều khoản'), findsOneWidget);
+    expect(find.text('Xóa tài khoản'), findsOneWidget);
+    expect(find.text('Đăng xuất'), findsOneWidget);
+
+    // 3. Test interaction: Tap 'Thông tin cá nhân' opens detail sheet with all employee fields
+    await tester.tap(find.byKey(const ValueKey('profile_info_row')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('employee_profile_info_sheet')),
+      findsOneWidget,
+    );
     expect(find.text('Tên đăng nhập'), findsOneWidget);
     expect(find.text('alexcarter'), findsOneWidget);
     expect(find.text('Số điện thoại'), findsOneWidget);
@@ -131,49 +151,99 @@ void main() {
     expect(find.text('Kỹ thuật Inverter'), findsOneWidget);
     expect(find.text('Mã nhân viên / Vai trò'), findsOneWidget);
     expect(find.text('NV-0089 (Nhân viên)'), findsOneWidget);
+    Navigator.of(
+      tester.element(find.byKey(const ValueKey('employee_profile_info_sheet'))),
+    ).pop();
+    await tester.pumpAndSettle();
 
-    // 4. Section 2: Cài đặt & Hệ thống
-    expect(find.text('CÀI ĐẶT & HỆ THỐNG'), findsOneWidget);
-    expect(find.text('Cài đặt tài khoản'), findsOneWidget);
-    expect(find.text('Đổi mật khẩu'), findsOneWidget);
-    expect(find.text('Kiểm tra cập nhật'), findsOneWidget);
-    expect(find.text('Chính sách bảo mật'), findsOneWidget);
+    // 4. Test interaction: Tap settings gear icon opens settings bottom sheet
+    await tester.tap(find.byKey(const ValueKey('profile_settings_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('profile_settings_sheet')), findsOneWidget);
+    expect(find.text('Cài đặt ứng dụng'), findsOneWidget);
+    Navigator.of(
+      tester.element(find.byKey(const ValueKey('profile_settings_sheet'))),
+    ).pop();
+    await tester.pumpAndSettle();
 
-    // 5. Section 3: Bảo mật & Tài khoản
-    expect(find.text('BẢO MẬT & TÀI KHOẢN'), findsOneWidget);
-    expect(find.text('Đăng xuất'), findsOneWidget);
-    expect(find.text('Xóa tài khoản'), findsOneWidget);
-
-    // 6. Test interaction: Tap 'Chỉnh sửa hồ sơ' opens dialog
-    await tester.tap(find.text('Chỉnh sửa hồ sơ'));
+    // 5. Test interaction: Tap 'Chỉnh sửa hồ sơ' opens dialog
+    await tester.tap(find.byKey(const ValueKey('profile_edit_row')));
     await tester.pumpAndSettle();
     expect(find.text('Lưu thay đổi'), findsOneWidget);
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
 
-    // 7. Test interaction: Tap 'Đổi mật khẩu' opens dialog
-    await tester.tap(find.text('Đổi mật khẩu'));
+    // 6. Test interaction: Tap 'Đổi mật khẩu' opens dialog
+    await tester.tap(find.byKey(const ValueKey('profile_password_row')));
     await tester.pumpAndSettle();
     expect(find.text('Mật khẩu hiện tại'), findsOneWidget);
     expect(find.text('Mật khẩu mới'), findsOneWidget);
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
 
-    // 8. Test interaction: Tap 'Đăng xuất' opens confirmation dialog
-    await tester.scrollUntilVisible(find.text('Đăng xuất'), 100);
-    await tester.tap(find.text('Đăng xuất'));
+    // 7. Test interaction: Tap 'Đăng xuất' pill opens confirmation dialog
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('profile_logout_button')),
+      100,
+    );
+    await tester.tap(find.byKey(const ValueKey('profile_logout_button')));
     await tester.pumpAndSettle();
     expect(find.text('Bạn có chắc chắn muốn đăng xuất khỏi tài khoản?'), findsOneWidget);
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
 
-    // 9. Test interaction: Tap 'Xóa tài khoản' opens warning dialog
-    await tester.scrollUntilVisible(find.text('Xóa tài khoản'), 100);
-    await tester.tap(find.text('Xóa tài khoản'));
+    // 8. Test interaction: Tap 'Xóa tài khoản' opens warning dialog
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('profile_delete_row')),
+      -100,
+    );
+    await tester.tap(find.byKey(const ValueKey('profile_delete_row')));
     await tester.pumpAndSettle();
     expect(find.text('CẢNH BÁO BẢO MẬT & DỮ LIỆU:'), findsOneWidget);
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('AppTheme ElevatedButton does not clip text in 46px height buttons even at 1.4x scale', (
+    tester,
+  ) async {
+    for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+      for (final scale in [1.0, 1.4]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 380,
+                    height: 46,
+                    child: ElevatedButton(
+                      onPressed: () {},
+                      style: ElevatedButton.styleFrom(shape: const StadiumBorder()),
+                      child: const Text(
+                        'Chỉnh sửa hồ sơ',
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final buttonRect = tester.getRect(find.byType(ElevatedButton));
+        final textRect = tester.getRect(find.text('Chỉnh sửa hồ sơ'));
+        expect(buttonRect.height, 46.0);
+        expect(textRect.height, greaterThanOrEqualTo(15.0 * scale));
+        expect(textRect.top, greaterThanOrEqualTo(buttonRect.top + 4));
+        expect(textRect.bottom, lessThanOrEqualTo(buttonRect.bottom - 4));
+      }
+    }
   });
 }

@@ -106,6 +106,10 @@ enum AppPermission {
   updateOwnProfile,
   viewCustomers,
   manageCustomers,
+  manageCustomerAccounts,
+  publishRepairCustomerUpdates,
+  manageRepairQuotations,
+  manageNotifications,
 }
 
 extension AppPermissionBackendCode on AppPermission {
@@ -300,6 +304,14 @@ extension AppPermissionBackendCode on AppPermission {
         return 'CUSTOMER_VIEW';
       case AppPermission.manageCustomers:
         return 'CUSTOMER_MANAGE';
+      case AppPermission.manageCustomerAccounts:
+        return 'CUSTOMER_ACCOUNT_MANAGE';
+      case AppPermission.publishRepairCustomerUpdates:
+        return 'REPAIR_CUSTOMER_PUBLISH';
+      case AppPermission.manageRepairQuotations:
+        return 'REPAIR_QUOTATION_MANAGE';
+      case AppPermission.manageNotifications:
+        return 'NOTIFICATION_MANAGE';
       case AppPermission.viewWarehouse:
         return 'WAREHOUSE_VIEW';
       case AppPermission.manageWarehouse:

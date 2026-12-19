@@ -24,14 +24,14 @@ public class PortalSupportAdminController {
 
     @Operation(summary = "Lấy cấu hình kênh hỗ trợ Hotline, Zalo hiện tại")
     @GetMapping
-    @PreAuthorize("hasAuthority('CUSTOMER_ACCOUNTS_MANAGE') or hasRole('ADMIN') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_ACCOUNT_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<PortalSupportConfigResponse>> getSupportConfig() {
         return ResponseEntity.ok(ApiResponse.success(service.getSupportConfig()));
     }
 
     @Operation(summary = "Cập nhật cấu hình kênh hỗ trợ Hotline, Zalo cho Cổng Khách Hàng")
     @PutMapping
-    @PreAuthorize("hasAuthority('CUSTOMER_ACCOUNTS_MANAGE') or hasRole('ADMIN') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_ACCOUNT_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<PortalSupportConfigResponse>> updateSupportConfig(
             @Valid @RequestBody UpdatePortalSupportConfigRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {

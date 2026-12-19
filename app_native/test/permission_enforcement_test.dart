@@ -23,4 +23,9 @@ void main() {
     });
     expect(user.can(AppPermission.manageCustomers), true);
   });
+  test('EMPLOYEE role defaults do not grant customer view or management', () {
+    expect(UserRole.employee.can(AppPermission.viewCustomers), false);
+    expect(UserRole.employee.can(AppPermission.manageCustomers), false);
+    expect(UserRole.employee.can(AppPermission.createCustomers), false);
+  });
 }

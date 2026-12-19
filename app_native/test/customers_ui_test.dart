@@ -41,6 +41,31 @@ class _TestAuth extends AuthProvider {
   bool canAny(Iterable<AppPermission> permissions) => true;
 }
 
+class _DeniedAuth extends AuthProvider {
+  _DeniedAuth(ApiClient api) : super(apiClient: api);
+
+  @override
+  bool get isAuthenticated => true;
+
+  @override
+  User get currentUser => User(
+    id: 'emp-1',
+    name: 'Employee User',
+    email: 'emp@test.local',
+    employeeId: 'NV02',
+    role: UserRole.employee,
+    status: UserStatus.active,
+    permissions: const {AppPermission.viewRepairOrders},
+  );
+
+  @override
+  bool can(AppPermission permission) => currentUser.can(permission);
+
+  @override
+  bool canAny(Iterable<AppPermission> permissions) =>
+      permissions.any(can);
+}
+
 class _TestBackend extends BackendDataProvider {
   _TestBackend(ApiClient api, {this.customers = const [], this.orders = const []})
     : super(api: api);
@@ -481,6 +506,30 @@ void main() {
       expect(find.text('Sổ bảo hành điện tử'), findsOneWidget);
 
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'CustomersPage blocks rendering customer list when CUSTOMER_VIEW is not granted',
+    (tester) async {
+      final api = buildApi();
+      final auth = _DeniedAuth(api);
+      final backend = _TestBackend(api, customers: [sampleCustomer]);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<BackendDataProvider>.value(value: backend),
+          ],
+          child: const MaterialApp(home: CustomersPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bạn chưa được cấp quyền xem danh sách khách hàng.'), findsOneWidget);
+      expect(find.text(sampleCustomer.customerName), findsNothing);
+      expect(find.byKey(const ValueKey('customers-fab-add')), findsNothing);
     },
   );
 }

@@ -107,18 +107,28 @@ async function doRefreshToken(): Promise<string | null> {
   return null;
 }
 
+let lastForbiddenSyncAt = 0;
+
 /**
- * Thiết lập interceptor cho window.fetch toàn cục để tự động refresh token khi gặp lỗi 401 (Unauthorized).
- * Không refresh khi gặp 403 (Forbidden) vì 403 là lỗi thiếu quyền, việc refresh token cùng tài khoản sẽ gây vòng lặp vô hạn.
+ * Thiết lập interceptor cho window.fetch toàn cục để tự động refresh token khi gặp lỗi 401 (Unauthorized),
+ * đồng thời đồng bộ lại danh sách quyền ngay lập tức khi nhận 403 (Forbidden) để tránh UI hiển thị quyền cũ.
  */
 export function setupFetchInterceptor() {
   const originalFetch = window.fetch;
   window.fetch = async function (input, init) {
     const response = await originalFetch(input, init);
+    const url = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : (input as Request).url);
+
+    if (response.status === 403 && !url.includes('/api/v1/auth/')) {
+      const now = Date.now();
+      if (now - lastForbiddenSyncAt > 2000) {
+        lastForbiddenSyncAt = now;
+        window.dispatchEvent(new Event('permissions-updated'));
+      }
+      return response;
+    }
 
     if (response.status === 401) {
-      const url = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : (input as Request).url);
-      
       // Không tự động refresh đối với các API auth cơ bản (login, refresh, logout) để tránh lặp vô hạn
       if (url.includes('/api/v1/auth/refresh') || url.includes('/api/v1/auth/login') || url.includes('/api/v1/auth/logout')) {
         return response;

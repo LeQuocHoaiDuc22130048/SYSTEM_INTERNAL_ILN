@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import '../models/app_permission.dart';
 import '../theme/app_colors.dart';
 import '../utils/api_client.dart';
 import '../utils/auth_provider.dart';
@@ -37,7 +38,11 @@ class _CustomerServiceHubPageState extends State<CustomerServiceHubPage>
       vsync: this,
       initialIndex: widget.initialTabIndex.clamp(0, 1),
     );
-    _loadRequests();
+    if (context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      _loadRequests();
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -48,6 +53,15 @@ class _CustomerServiceHubPageState extends State<CustomerServiceHubPage>
   }
 
   Future<void> _loadRequests() async {
+    if (!context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      if (!mounted) return;
+      setState(() {
+        _requests = [];
+        _loading = false;
+        _error = 'Bạn chưa được cấp quyền xem yêu cầu và đánh giá khách hàng.';
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -217,6 +231,31 @@ class _CustomerServiceHubPageState extends State<CustomerServiceHubPage>
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    if (!auth.can(AppPermission.viewCustomers)) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF0F172A),
+          elevation: 0.5,
+          title: const Text(
+            'Yêu cầu & Đánh giá KH',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Bạn chưa được cấp quyền xem yêu cầu và đánh giá khách hàng.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
     final pendingCount =
         _requests.where((r) => r['status'] == 'PENDING').length;
 
@@ -282,7 +321,7 @@ class _CustomerServiceHubPageState extends State<CustomerServiceHubPage>
 
   Widget _buildRepairRequestsTab() {
     final auth = context.watch<AuthProvider>();
-    final canReview = auth.isManagerOrAbove;
+    final canReview = auth.can(AppPermission.updateCustomers);
 
     final filtered = _requests.where((r) {
       if (_statusFilter == 'URGENT') {

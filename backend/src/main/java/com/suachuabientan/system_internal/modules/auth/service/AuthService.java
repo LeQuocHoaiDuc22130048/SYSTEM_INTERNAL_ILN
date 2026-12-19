@@ -14,6 +14,7 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserRegistrationRe
 import com.suachuabientan.system_internal.modules.auth.dto.request.AdminResetPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ApproveUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswordRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ForgotPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.LoginRequest;
@@ -464,6 +465,92 @@ public class AuthService {
     // ── User management ───────────────────────────────────────────────────
 
     /**
+     * Tạo tài khoản hệ thống cho người dùng nội bộ (nhân viên công ty) — kích hoạt ngay (ACTIVE).
+     * Chỉ SUPER_ADMIN và ADMIN được thực hiện; chỉ SUPER_ADMIN được tạo vai trò ADMIN / SUPER_ADMIN.
+     */
+    @Transactional
+    public UserResponse createSystemUser(CreateSystemUserRequest request, UUID performedByUserId) {
+        UserEntity actor = userRepository.findByIdAndIsDeletedFalse(performedByUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người thực hiện"));
+
+        if (actor.getRole() != UserRole.SUPER_ADMIN && actor.getRole() != UserRole.ADMIN) {
+            throw new BusinessException("Bạn không có quyền tạo tài khoản hệ thống", 403);
+        }
+
+        UserRole targetRole;
+        try {
+            targetRole = UserRole.valueOf(request.role().trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("Vai trò không hợp lệ: " + request.role(), 400);
+        }
+
+        if (targetRole == UserRole.CUSTOMER) {
+            throw new BusinessException(
+                    "Không thể tạo tài khoản khách hàng (CUSTOMER) tại đây. Vui lòng sử dụng mục quản lý khách hàng.",
+                    400
+            );
+        }
+
+        if (actor.getRole() != UserRole.SUPER_ADMIN
+                && (targetRole == UserRole.SUPER_ADMIN || targetRole == UserRole.ADMIN)) {
+            throw new BusinessException(
+                    "Chỉ SUPER_ADMIN mới có quyền tạo tài khoản với vai trò " + targetRole.name(),
+                    403
+            );
+        }
+
+        String username = request.username().trim();
+        if (userRepository.existsByUsername(username)) {
+            throw new BusinessException("Tên đăng nhập '" + username + "' đã tồn tại", 409);
+        }
+
+        String fullName = request.fullName().trim();
+        String department = trimToNull(request.department());
+        String phone = trimToNull(request.phone());
+        String address = trimToNull(request.address());
+        String customEmployeeCode = trimToNull(request.employeeCode());
+
+        String employeeCode;
+        if (customEmployeeCode != null) {
+            if (userRepository.existsByEmployeeCode(customEmployeeCode)) {
+                throw new BusinessException("Mã nhân viên '" + customEmployeeCode + "' đã tồn tại", 409);
+            }
+            employeeCode = customEmployeeCode;
+        } else {
+            employeeCode = employeeCodeGenerator.generate(department);
+        }
+
+        UserEntity user = UserEntity.builder()
+                .username(username)
+                .passwordHash(passwordEncoder.encode(request.password()))
+                .fullName(fullName)
+                .employeeCode(employeeCode)
+                .department(department)
+                .phone(phone)
+                .address(address)
+                .role(targetRole)
+                .status(UserStatus.ACTIVE)
+                .approvedBy(performedByUserId)
+                .approvedAt(Instant.now())
+                .faceEnrolled(false)
+                .build();
+
+        UserEntity saved = userRepository.saveAndFlush(user);
+        rbacService.ensurePrimaryRoleAssigned(saved.getId(), targetRole);
+
+        log.info("Tạo tài khoản hệ thống thành công: userId={}, username={}, employeeCode={}, role={}, by={}",
+                saved.getId(), saved.getUsername(), employeeCode, targetRole, performedByUserId);
+        return userMapper.toResponse(saved);
+    }
+
+    private String trimToNull(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        return value.trim();
+    }
+
+    /**
      * Danh sách tất cả user (có filter keyword) — chỉ ADMIN+ mới được xem.
      */
     @Transactional(readOnly = true)
@@ -540,6 +627,8 @@ public class AuthService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng: " + targetUserId));
 
         return rbacService.getUserPermissionDetails(targetUserId).stream()
+                .filter(row -> target.getRole() == UserRole.CUSTOMER
+                        || !"CUSTOMER_PORTAL_VIEW".equals(row.get("code")))
                 .map(row -> {
                     boolean fromRole = Boolean.TRUE.equals(row.get("from_role"));
                     Boolean overrideGranted = (Boolean) row.get("override_granted");
@@ -586,6 +675,10 @@ public class AuthService {
 
         if (target.getRole() == UserRole.SUPER_ADMIN) {
             throw new BusinessException("Không thể thay đổi quyền của SUPER_ADMIN", 403);
+        }
+        if (target.getRole() != UserRole.CUSTOMER
+                && Boolean.TRUE.equals(overrides.get("CUSTOMER_PORTAL_VIEW"))) {
+            throw new BusinessException("Quyền CUSTOMER_PORTAL_VIEW chỉ áp dụng cho tài khoản khách hàng", 400);
         }
         UserEntity actor = userRepository.findByIdAndIsDeletedFalse(performedByUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người thực hiện"));

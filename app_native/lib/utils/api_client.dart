@@ -44,10 +44,14 @@ class ApiClient {
   final FlutterSecureStorage? _secureStorage;
   final String? _customBaseUrl;
   VoidCallback? onSessionExpired;
+  VoidCallback? onForbidden;
+  void Function(Map<String, dynamic> userInfo)? onUserInfoRefreshed;
 
   ApiClient({
     http.Client? client,
     this.onSessionExpired,
+    this.onForbidden,
+    this.onUserInfoRefreshed,
     FlutterSecureStorage? secureStorage,
     String? baseUrl,
   }) : _client = client ?? http.Client(),
@@ -208,6 +212,7 @@ class ApiClient {
     required String filename,
     required Uint8List bytes,
     String? contentType,
+    Duration? timeout,
   }) async {
     return _send(
       method: 'POST',
@@ -231,7 +236,7 @@ class ApiClient {
           );
         return http.Response.fromStream(await _client.send(request));
       },
-      timeout: const Duration(seconds: 60),
+      timeout: timeout ?? const Duration(seconds: 60),
     );
   }
 
@@ -369,7 +374,15 @@ class ApiClient {
     );
 
     if (finalResponse.statusCode < 200 || finalResponse.statusCode >= 300) {
-      if ((finalResponse.statusCode == 401 ||
+      final isExplicitPermissionDenied =
+          finalResponse.statusCode == 403 &&
+          decoded is Map<String, dynamic> &&
+          message != null &&
+          message.isNotEmpty;
+
+      if (isExplicitPermissionDenied) {
+        onForbidden?.call();
+      } else if ((finalResponse.statusCode == 401 ||
               finalResponse.statusCode == 403) &&
           path != '/api/v1/auth/refresh' &&
           refreshToken != null) {
@@ -390,6 +403,9 @@ class ApiClient {
                 return decodedRetry['data'];
               }
               return decodedRetry;
+            }
+            if (finalResponse.statusCode == 403) {
+              onForbidden?.call();
             }
           } catch (e) {
             _log('Retry failed: $e');
@@ -447,6 +463,10 @@ class ApiClient {
           if (data is Map<String, dynamic>) {
             accessToken = data['accessToken']?.toString();
             refreshToken = data['refreshToken']?.toString();
+            final userInfo = data['userInfo'];
+            if (userInfo is Map<String, dynamic>) {
+              onUserInfoRefreshed?.call(userInfo);
+            }
             _log('Token refresh successful!');
             completer.complete(TokenRefreshResult.success);
             return TokenRefreshResult.success;

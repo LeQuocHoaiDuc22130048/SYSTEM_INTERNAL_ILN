@@ -13,6 +13,7 @@ import '../navigation/main_tabs.dart';
 import '../navigation/navigation_config.dart';
 import '../navigation/notification_navigation_resolver.dart';
 import '../utils/auth_provider.dart';
+import '../utils/backend_data_provider.dart';
 import '../utils/chat_provider.dart';
 import '../utils/notification_provider.dart';
 import '../utils/update_provider.dart';
@@ -258,11 +259,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     return false;
   }
 
-  List<Widget> get _visiblePages {
-    return List<Widget>.generate(
-      _pages.length,
-      (index) => _pages[index] ?? const SizedBox.shrink(),
-    );
+  List<Widget> _buildVisiblePages(AuthProvider auth) {
+    return List<Widget>.generate(_pages.length, (index) {
+      if (!canAccessMainTab(auth, index)) {
+        _pages[index] = null;
+        return const SizedBox.shrink();
+      }
+      return _pages[index] ?? const SizedBox.shrink();
+    });
   }
 
   void _returnToLogin({String? warning}) {
@@ -282,6 +286,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     final auth = context.read<AuthProvider>();
     await context.read<NotificationProvider>().prepareForLogout();
     await auth.logout();
+    if (mounted) {
+      try {
+        context.read<BackendDataProvider>().clear();
+      } catch (_) {}
+    }
     _returnToLogin(warning: auth.logoutWarning);
   }
 
@@ -375,7 +384,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       SmoothTabStack(
         index: _currentIndex,
         isForward: _contentForward,
-        children: _visiblePages,
+        children: _buildVisiblePages(auth),
       ),
       auth,
     );

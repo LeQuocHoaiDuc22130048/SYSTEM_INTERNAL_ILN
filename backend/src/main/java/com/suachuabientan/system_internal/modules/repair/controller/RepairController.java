@@ -124,16 +124,17 @@ public class RepairController {
                 repairService.updateStatus(id, request, userDetails)));
     }
 
-    @Operation(summary = "Tải ảnh đính kèm khi cập nhật trạng thái đơn sửa chữa")
+    @Operation(summary = "Tải ảnh hoặc video đính kèm khi cập nhật trạng thái đơn sửa chữa")
     @PostMapping(value = "/{id}/status-media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyAuthority('REPAIR_STATUS_UPDATE', 'REPAIR_MEDIA_UPLOAD') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairOrderResponse.ImageInfo>> uploadStatusMedia(
             @PathVariable UUID id,
             @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) RepairMediaType type,
             @RequestParam(required = false) String caption,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.status(201).body(ApiResponse.created(
-                repairService.uploadStatusMedia(id, file, caption, userDetails)));
+                repairService.uploadStatusMedia(id, file, type, caption, userDetails)));
     }
 
     // ── Sắp xếp ưu tiên ──────────────────────────────────────

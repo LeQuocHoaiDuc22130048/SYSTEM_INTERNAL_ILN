@@ -77,6 +77,7 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
     return (
       url.endsWith('.mp4') ||
       url.endsWith('.mov') ||
+      url.endsWith('.m4v') ||
       url.endsWith('.webm') ||
       url.endsWith('.avi') ||
       url.endsWith('.mkv') ||

@@ -1428,18 +1428,25 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                             const url = m.fileUrl || m.mediaUrl || '';
                             const isVid =
                               m.mediaType?.toUpperCase() === 'VIDEO' ||
-                              /\.(mp4|mov|webm|avi)$/i.test(url);
+                              /\.(mp4|mov|m4v|webm|avi|mkv|3gp)$/i.test(url);
                             return (
                               <button
                                 key={m.id}
                                 type="button"
                                 className="portal-timeline-media-thumb"
-                                title={m.caption || 'Xem ảnh trạng thái'}
+                                title={m.caption || (isVid ? 'Xem video trạng thái' : 'Xem ảnh trạng thái')}
                                 onClick={() =>
                                   setPreviewMedia({ url, caption: m.caption, isVideo: isVid })
                                 }
                               >
-                                <img src={url} alt={m.caption || upd.title} loading="lazy" />
+                                {isVid ? (
+                                  <div className="portal-video-thumb-container">
+                                    <video src={url} muted preload="metadata" playsInline />
+                                    <div className="portal-video-play-badge">▶</div>
+                                  </div>
+                                ) : (
+                                  <img src={url} alt={m.caption || upd.title} loading="lazy" />
+                                )}
                                 {m.caption && (
                                   <span className="portal-timeline-media-cap">{m.caption}</span>
                                 )}

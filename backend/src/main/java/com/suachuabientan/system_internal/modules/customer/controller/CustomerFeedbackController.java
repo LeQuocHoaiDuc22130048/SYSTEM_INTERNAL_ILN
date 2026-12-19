@@ -45,7 +45,7 @@ public class CustomerFeedbackController {
 
     @Operation(summary = "Kỹ sư / CSKH trả lời và cập nhật tiến độ giải quyết")
     @PutMapping("/{id}/reply")
-    @PreAuthorize("hasAuthority('CUSTOMER_MANAGE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_UPDATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<CustomerFeedbackResponse>> replyFeedback(
             @PathVariable UUID id,
             @Valid @RequestBody ReplyCustomerFeedbackRequest request,
@@ -61,7 +61,7 @@ public class CustomerFeedbackController {
 
     @Operation(summary = "Cập nhật trạng thái xử lý phản hồi")
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAuthority('CUSTOMER_MANAGE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_UPDATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<CustomerFeedbackResponse>> updateStatus(
             @PathVariable UUID id,
             @RequestBody Map<String, String> body) {

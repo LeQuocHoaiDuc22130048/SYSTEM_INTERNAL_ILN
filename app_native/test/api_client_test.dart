@@ -209,5 +209,39 @@ void main() {
         );
       },
     );
+
+    test(
+      'TC5: Explicit 403 permission denied triggers onForbidden without refreshing token',
+      () async {
+        int refreshCount = 0;
+        int forbiddenCount = 0;
+        final mockClient = MockClient((request) async {
+          if (request.url.path == '/api/v1/auth/refresh') {
+            refreshCount++;
+            return http.Response(jsonEncode({'data': {}}), 200);
+          }
+          return http.Response(
+            jsonEncode({'code': 403, 'message': 'Bạn không có quyền thực hiện thao tác này'}),
+            403,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        });
+
+        final apiClient = ApiClient(
+          client: mockClient,
+          baseUrl: 'https://test.api.local',
+          onForbidden: () => forbiddenCount++,
+        );
+        apiClient.accessToken = 'valid_token';
+        apiClient.refreshToken = 'valid_refresh';
+
+        await expectLater(
+          apiClient.get('/api/v1/customers'),
+          throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 403)),
+        );
+        expect(forbiddenCount, 1);
+        expect(refreshCount, 0);
+      },
+    );
   });
 }

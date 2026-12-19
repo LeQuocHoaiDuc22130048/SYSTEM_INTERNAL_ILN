@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Camera,
   ImagePlus,
+  Play,
 } from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { isManagerOrAbove as _isManagerOrAbove, hasPermission } from '../utils/permissions';
@@ -24,6 +25,7 @@ import { DEFAULT_WORKFLOW_STEPS, type RepairWorkflowStep } from '../types/workfl
 import type { Customer } from '../types/customer';
 import { getCustomers, createCustomer } from '../utils/customerApi';
 import { getRepairWorkflowSteps, uploadRepairStatusMedia } from '../utils/workflowApi';
+import { STATUS_MEDIA_ACCEPT, validateStatusMediaFile } from '../utils/statusMediaUtils';
 import { normalizeCustomerName } from '../utils/customerNameHelper';
 import { OrderListPanel } from './orders/OrderListPanel';
 import { OrderDetailPanel } from './orders/OrderDetailPanel';
@@ -34,10 +36,11 @@ import './OrdersTab.css';
 export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) => {
   const canAction = usePermissionCheck();
   const isManager = React.useMemo(() => _isManagerOrAbove(currentUser ?? null), [currentUser]);
+  const canViewCustomers = React.useMemo(() => hasPermission(currentUser ?? null, 'CUSTOMER_VIEW'), [currentUser]);
   const canManageCustomers = React.useMemo(() => hasPermission(currentUser ?? null, 'CUSTOMER_CREATE'), [currentUser]);
   const canManageWorkflow = React.useMemo(
-    () => isManager || hasPermission(currentUser ?? null, 'REPAIR_MANAGE'),
-    [isManager, currentUser]
+    () => hasPermission(currentUser ?? null, 'REPAIR_UPDATE'),
+    [currentUser]
   );
 
   // Workflow steps state
@@ -70,7 +73,14 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const [isAssignModalOpen, setIsAssignModalOpen] = useState<boolean>(false);
 
   // Customer Picker in Create Order
-  const [customerMode, setCustomerMode] = useState<'SELECT' | 'MANUAL'>('SELECT');
+  const [customerMode, setCustomerMode] = useState<'SELECT' | 'MANUAL'>(() => (canViewCustomers ? 'SELECT' : 'MANUAL'));
+  useEffect(() => {
+    if (!canViewCustomers && customerMode === 'SELECT') {
+      setCustomerMode('MANUAL');
+      setSelectedCustomer(null);
+      setCustomerOptions([]);
+    }
+  }, [canViewCustomers, customerMode]);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [customerSearch, setCustomerSearch] = useState<string>('');
   const [customerOptions, setCustomerOptions] = useState<Customer[]>([]);
@@ -91,7 +101,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const [newStatus, setNewStatus] = useState<string>('');
   const [selectedWorkflowStepId, setSelectedWorkflowStepId] = useState<string>('');
   const [statusNote, setStatusNote] = useState<string>('');
-  const [statusPhotos, setStatusPhotos] = useState<{ id: string; file: File; previewUrl: string; caption: string }[]>([]);
+  const [statusPhotos, setStatusPhotos] = useState<
+    { id: string; file: File; previewUrl: string; caption: string; mediaType: 'IMAGE' | 'VIDEO' }[]
+  >([]);
   const [updatingStatus, setUpdatingStatus] = useState<boolean>(false);
 
   const [selectedTechs, setSelectedTechs] = useState<string[]>([]);
@@ -378,7 +390,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
 
   // Debounce searching active customers for Create Order picker
   useEffect(() => {
-    if (!isCreateModalOpen || customerMode !== 'SELECT') return;
+    if (!isCreateModalOpen || !canViewCustomers || customerMode !== 'SELECT') return;
     const timer = setTimeout(async () => {
       setIsSearchingCustomers(true);
       const res = await getCustomers({
@@ -392,7 +404,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       setIsSearchingCustomers(false);
     }, 300);
     return () => clearTimeout(timer);
-  }, [isCreateModalOpen, customerMode, customerSearch]);
+  }, [isCreateModalOpen, canViewCustomers, customerMode, customerSearch]);
 
   // Quick create customer
   const handleQuickCreateCustomer = async (e: React.FormEvent) => {
@@ -581,11 +593,12 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const handleSelectStatusPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    const added: { id: string; file: File; previewUrl: string; caption: string }[] = [];
+    const added: { id: string; file: File; previewUrl: string; caption: string; mediaType: 'IMAGE' | 'VIDEO' }[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(file.name)) {
-        showToast(`Bỏ qua "${file.name}": chỉ hỗ trợ tệp hình ảnh`);
+      const check = validateStatusMediaFile(file);
+      if (!check.ok) {
+        showToast(check.error);
         continue;
       }
       added.push({
@@ -593,6 +606,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
         file,
         previewUrl: URL.createObjectURL(file),
         caption: '',
+        mediaType: check.mediaType,
       });
     }
     if (added.length > 0) {
@@ -623,16 +637,17 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
 
     setUpdatingStatus(true);
     try {
-      // 1. Tải các ảnh đính kèm của lần cập nhật trạng thái này (nếu có)
+      // 1. Tải các ảnh/video đính kèm của lần cập nhật trạng thái này (nếu có)
       const uploadedMediaIds: string[] = [];
       for (const item of statusPhotos) {
         const uploadRes = await uploadRepairStatusMedia(
           selectedOrder.id,
           item.file,
-          item.caption.trim() || chosenStep?.name || undefined
+          item.caption.trim() || chosenStep?.name || undefined,
+          item.mediaType
         );
         if (!uploadRes.success || !uploadRes.data?.id) {
-          showToast(uploadRes.message || `Không thể tải lên ảnh "${item.file.name}"`);
+          showToast(uploadRes.message || `Không thể tải lên tệp "${item.file.name}"`);
           setUpdatingStatus(false);
           return;
         }
@@ -987,24 +1002,26 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
               </div>
 
               <div className="customer-picker-container" style={{ marginBottom: '16px' }}>
-                <div className="customer-picker-mode-switch">
-                  <button
-                    type="button"
-                    className={`customer-picker-mode-btn ${customerMode === 'SELECT' ? 'active' : ''}`}
-                    onClick={() => setCustomerMode('SELECT')}
-                  >
-                    Chọn hồ sơ khách hàng (Khuyên dùng)
-                  </button>
-                  <button
-                    type="button"
-                    className={`customer-picker-mode-btn ${customerMode === 'MANUAL' ? 'active' : ''}`}
-                    onClick={() => setCustomerMode('MANUAL')}
-                  >
-                    Nhập thủ công (Không liên kết)
-                  </button>
-                </div>
+                {canViewCustomers && (
+                  <div className="customer-picker-mode-switch">
+                    <button
+                      type="button"
+                      className={`customer-picker-mode-btn ${customerMode === 'SELECT' ? 'active' : ''}`}
+                      onClick={() => setCustomerMode('SELECT')}
+                    >
+                      Chọn hồ sơ khách hàng (Khuyên dùng)
+                    </button>
+                    <button
+                      type="button"
+                      className={`customer-picker-mode-btn ${customerMode === 'MANUAL' ? 'active' : ''}`}
+                      onClick={() => setCustomerMode('MANUAL')}
+                    >
+                      Nhập thủ công (Không liên kết)
+                    </button>
+                  </div>
+                )}
 
-                {customerMode === 'SELECT' ? (
+                {canViewCustomers && customerMode === 'SELECT' ? (
                   selectedCustomer ? (
                     <div className="customer-selected-card">
                       <div className="customer-selected-info">
@@ -1518,19 +1535,19 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                 />
               </div>
 
-              {/* Status Update Photos */}
+              {/* Status Update Photos & Videos */}
               <div className="form-group">
                 <div className="status-photo-header-row">
                   <label style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <Camera size={14} />
-                    Ảnh trạng thái cập nhật ({statusPhotos.length})
+                    Ảnh / Video trạng thái ({statusPhotos.length})
                   </label>
                   <label className="status-photo-add-btn">
                     <ImagePlus size={14} />
-                    <span>Thêm ảnh</span>
+                    <span>Thêm ảnh / video</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={STATUS_MEDIA_ACCEPT}
                       multiple
                       disabled={updatingStatus}
                       onChange={handleSelectStatusPhotos}
@@ -1542,13 +1559,22 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                     {statusPhotos.map((item) => (
                       <div key={item.id} className="status-photo-preview-card">
                         <div className="status-photo-thumb-box">
-                          <img src={item.previewUrl} alt={item.file.name} />
+                          {item.mediaType === 'VIDEO' ? (
+                            <>
+                              <video src={item.previewUrl} muted preload="metadata" playsInline />
+                              <span className="status-video-badge">
+                                <Play size={10} /> VIDEO
+                              </span>
+                            </>
+                          ) : (
+                            <img src={item.previewUrl} alt={item.file.name} />
+                          )}
                           <button
                             type="button"
                             className="status-photo-remove-btn"
                             disabled={updatingStatus}
                             onClick={() => handleRemoveStatusPhoto(item.id)}
-                            title="Gỡ ảnh này"
+                            title={item.mediaType === 'VIDEO' ? 'Gỡ video này' : 'Gỡ ảnh này'}
                           >
                             <X size={12} />
                           </button>
@@ -1556,7 +1582,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                         <input
                           type="text"
                           className="status-photo-caption-input"
-                          placeholder="Chú thích ảnh (tùy chọn)..."
+                          placeholder={item.mediaType === 'VIDEO' ? 'Chú thích video (tùy chọn)...' : 'Chú thích ảnh (tùy chọn)...'}
                           value={item.caption}
                           disabled={updatingStatus}
                           onChange={(e) => {
@@ -1571,7 +1597,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                   </div>
                 ) : (
                   <p className="status-photo-empty-hint">
-                    Đính kèm ảnh chụp thực tế tại bước này để lưu vào nhật ký và hiển thị trực tiếp cho khách hàng.
+                    Đính kèm ảnh (tối đa 10 MB) hoặc video (tối đa 150 MB) tại bước này để lưu vào nhật ký và hiển thị trực tiếp cho khách hàng.
                   </p>
                 )}
               </div>

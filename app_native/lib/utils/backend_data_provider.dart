@@ -259,6 +259,7 @@ class BackendDataProvider extends ChangeNotifier {
       fields: {'type': isVideo ? 'VIDEO' : 'IMAGE'},
       filename: filename,
       bytes: bytes,
+      timeout: isVideo ? const Duration(minutes: 5) : const Duration(seconds: 60),
     );
   }
 
@@ -315,20 +316,23 @@ class BackendDataProvider extends ChangeNotifier {
     required Uint8List bytes,
     required String filename,
     String? caption,
+    bool isVideo = false,
   }) async {
     final data = await api.postMultipart(
       '/api/v1/repair-orders/$orderId/status-media',
       fields: {
+        'type': isVideo ? 'VIDEO' : 'IMAGE',
         if (caption != null && caption.trim().isNotEmpty)
           'caption': caption.trim(),
       },
       filename: filename,
       bytes: bytes,
+      timeout: isVideo ? const Duration(minutes: 5) : const Duration(seconds: 60),
     );
     if (data is Map<String, dynamic> && data['id'] != null) {
       return data['id'].toString();
     }
-    throw StateError('Không nhận được mã ảnh sau khi tải lên');
+    throw StateError('Không nhận được mã tệp sau khi tải lên');
   }
 
   Future<void> updateRepairOrderStatus(
@@ -507,6 +511,45 @@ class BackendDataProvider extends ChangeNotifier {
     );
     fieldWorkRevision++;
     notifyListeners();
+  }
+
+  Future<User> createSystemAccount({
+    required String username,
+    required String password,
+    required String fullName,
+    required UserRole role,
+    String? department,
+    String? phone,
+    String? address,
+    String? employeeCode,
+  }) async {
+    final trimmedDepartment = department?.trim();
+    final trimmedPhone = phone?.trim();
+    final trimmedAddress = address?.trim();
+    final trimmedEmployeeCode = employeeCode?.trim();
+
+    final data = await api.post(
+      '/api/v1/auth/users',
+      body: {
+        'username': username.trim(),
+        'password': password,
+        'fullName': fullName.trim(),
+        'role': role.backendCode,
+        if (trimmedDepartment != null && trimmedDepartment.isNotEmpty)
+          'department': trimmedDepartment,
+        if (trimmedPhone != null && trimmedPhone.isNotEmpty)
+          'phone': trimmedPhone,
+        if (trimmedAddress != null && trimmedAddress.isNotEmpty)
+          'address': trimmedAddress,
+        if (trimmedEmployeeCode != null && trimmedEmployeeCode.isNotEmpty)
+          'employeeCode': trimmedEmployeeCode,
+      },
+    );
+    final created = User.fromJson(
+      data is Map<String, dynamic> ? data : const <String, dynamic>{},
+    );
+    await loadEmployees();
+    return created;
   }
 
   Future<void> updateEmployee(String id, Map<String, dynamic> data) async {

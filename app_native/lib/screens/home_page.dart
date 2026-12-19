@@ -81,6 +81,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      final auth = context.read<AuthProvider>();
+      if (auth.isAuthenticated && !auth.isLoadingProfile) {
+        unawaited(auth.loadMe());
+      }
       final backend = context.read<BackendDataProvider>();
       if (!backend.isLoadingBanners) unawaited(backend.loadBanners());
     }
@@ -170,9 +174,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'label': 'Đi công trình',
       'tooltip': 'Báo cáo đi công trình',
       'icon': LucideIcons.briefcase,
-      'bgColor': OrderManagerPalette.pendingBgLight,
-      'textColor': OrderManagerPalette.pendingFgLight,
-      'borderColor': Color(0xFFFDE68A),
+      'bgColor': Color(0xFFEBF3FF),
+      'textColor': Color(0xFF1D6CE6),
+      'borderColor': Color(0xFFBFDBFE),
     },
   ];
 
@@ -245,8 +249,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         key: const ValueKey('home_tab_view'),
         child: RefreshIndicator(
           onRefresh: () async {
+            final backend = context.read<BackendDataProvider>();
+            if (!auth.isLoadingProfile) {
+              await auth.loadMe();
+            }
+            if (!mounted) return;
             if (!auth.isAttendanceAccount) {
-              await context.read<BackendDataProvider>().loadAll(
+              await backend.loadAll(
                 isManagerOrAbove: auth.isManagerOrAbove,
               );
             }
@@ -562,82 +571,84 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.surfaceDark : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? AppColors.borderDark : AppColors.borderLight,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(
-                  0xFF172033,
-                ).withValues(alpha: isDark ? 0.18 : 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: categories.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            mainAxisExtent: 68 + MediaQuery.textScalerOf(context).scale(32),
           ),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: categories.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 10,
-              mainAxisExtent: 64 + MediaQuery.textScalerOf(context).scale(26),
-            ),
-            itemBuilder: (context, index) {
-              final cat = categories[index];
-              final tabIndex = (cat['tabIndex'] as int?) ?? MainTabs.dashboard;
-              final label = cat['label']?.toString() ?? '';
-              final tooltip = cat['tooltip']?.toString() ?? label;
-              final baseBgColor =
-                  cat['bgColor'] as Color? ?? OrderManagerPalette.primaryLight;
-              final baseTextColor =
-                  cat['textColor'] as Color? ?? OrderManagerPalette.primaryDark;
-              final iconData = cat['icon'] is IconData
-                  ? cat['icon'] as IconData
-                  : null;
-              final iconText = cat['icon'] is String
-                  ? cat['icon'] as String
-                  : null;
-              final catId = cat['id']?.toString() ?? '';
+          itemBuilder: (context, index) {
+            final cat = categories[index];
+            final tabIndex = (cat['tabIndex'] as int?) ?? MainTabs.dashboard;
+            final label = cat['label']?.toString() ?? '';
+            final tooltip = cat['tooltip']?.toString() ?? label;
+            final iconData = cat['icon'] is IconData
+                ? cat['icon'] as IconData
+                : null;
+            final iconText = cat['icon'] is String
+                ? cat['icon'] as String
+                : null;
+            final catId = cat['id']?.toString() ?? '';
 
-              final effectiveColor = isDark
-                  ? _getDarkCategoryTone(baseTextColor)
-                  : baseTextColor;
-              final iconBgColor = isDark
-                  ? effectiveColor.withValues(alpha: 0.16)
-                  : baseBgColor;
+            final effectiveColor = isDark
+                ? const Color(0xFF60A5FA)
+                : const Color(0xFF1D6CE6);
+            final iconBgColor = isDark
+                ? effectiveColor.withValues(alpha: 0.16)
+                : const Color(0xFFEBF3FF);
 
-              return Tooltip(
-                message: tooltip,
-                child: InteractiveBounce(
-                  key: ValueKey('category-$catId'),
-                  scaleDown: 0.94,
-                  onTap: () {
-                    if (catId == 'field_work') {
-                      showFieldWorkBottomSheet(context, isDark: isDark);
-                      return;
-                    }
-                    final auth = context.read<AuthProvider>();
-                    if (!canAccessMainTab(auth, tabIndex)) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Bạn không có quyền truy cập chức năng $label.',
-                          ),
-                          duration: const Duration(seconds: 2),
+            return Tooltip(
+              message: tooltip,
+              child: InteractiveBounce(
+                key: ValueKey('category-$catId'),
+                scaleDown: 0.94,
+                onTap: () {
+                  if (catId == 'field_work') {
+                    showFieldWorkBottomSheet(context, isDark: isDark);
+                    return;
+                  }
+                  final auth = context.read<AuthProvider>();
+                  if (!canAccessMainTab(auth, tabIndex)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Bạn không có quyền truy cập chức năng $label.',
                         ),
-                      );
-                      return;
-                    }
-                    _navigateToTab(tabIndex);
-                  },
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                    return;
+                  }
+                  _navigateToTab(tabIndex);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.surfaceDark : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.borderDark
+                          : const Color(0xFFEDF2FA),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (isDark
+                                ? Colors.black
+                                : const Color(0xFF1D4ED8))
+                            .withValues(alpha: isDark ? 0.22 : 0.06),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -645,11 +656,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         clipBehavior: Clip.none,
                         children: [
                           Container(
-                            width: 44,
-                            height: 44,
+                            width: 42,
+                            height: 42,
                             decoration: BoxDecoration(
                               color: iconBgColor,
-                              borderRadius: BorderRadius.circular(12),
+                              shape: BoxShape.circle,
                             ),
                             child: Center(
                               child: iconData != null
@@ -666,8 +677,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ),
                           if (catId == 'messages' && unreadChats > 0)
                             Positioned(
-                              top: -4,
-                              right: -4,
+                              top: -2,
+                              right: -2,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 5,
@@ -703,21 +714,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: AppTypography.primary(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                           color: isDark
                               ? AppColors.textPrimaryDark
-                              : OrderManagerPalette.onSurfaceLight,
-                          height: 1.15,
+                              : const Color(0xFF1E293B),
+                          height: 1.18,
                         ),
                       ),
                     ],
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ],
     );
@@ -967,26 +978,5 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         const SizedBox(height: 4),
       ],
     );
-  }
-
-  Color _getDarkCategoryTone(Color c) {
-    if (c.toARGB32() == OrderManagerPalette.primaryDark.toARGB32() ||
-        c.toARGB32() == const Color(0xFF2563EB).toARGB32()) {
-      return const Color(0xFF60A5FA);
-    }
-    if (c.toARGB32() == OrderManagerPalette.pendingFgLight.toARGB32() ||
-        c.toARGB32() == const Color(0xFFD97706).toARGB32()) {
-      return const Color(0xFFFBBF24);
-    }
-    if (c.toARGB32() == const Color(0xFF059669).toARGB32()) {
-      return const Color(0xFF34D399);
-    }
-    if (c.toARGB32() == const Color(0xFF4F46E5).toARGB32()) {
-      return const Color(0xFF818CF8);
-    }
-    if (c.toARGB32() == const Color(0xFF7C3AED).toARGB32()) {
-      return const Color(0xFFA78BFA);
-    }
-    return c;
   }
 }

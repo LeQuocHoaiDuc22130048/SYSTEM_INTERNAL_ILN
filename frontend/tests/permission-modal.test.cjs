@@ -1,4 +1,4 @@
-﻿const { test } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
@@ -9,8 +9,9 @@ const compiled = ts.transpileModule(source + '\nexport { overrideToState, stateT
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
 }).outputText;
 const mod = { exports: {} };
+const iconProxy = new Proxy({}, { get: () => () => null });
 new Function('require', 'module', 'exports', compiled)(
-  name => name.startsWith('.') ? {} : require(name), mod, mod.exports,
+  name => name.startsWith('@/') ? iconProxy : name.startsWith('.') ? {} : require(name), mod, mod.exports,
 );
 const { overrideToState, stateToOverride } = mod.exports;
 
@@ -61,6 +62,7 @@ function openModal({ role = 'EMPLOYEE', canUpdate = true } = {}) {
   const module = { exports: {} };
   new Function('require', 'module', 'exports', compiled)(name => {
     if (name === 'react') return hooks;
+    if (name.startsWith('@/')) return iconProxy;
     if (name.endsWith('/permissionContext')) return { usePermissionCheck: () => () => canUpdate };
     if (name.endsWith('/permissions')) return { PERMISSION_LABELS: {} };
     return name.startsWith('.') ? {} : require(name);

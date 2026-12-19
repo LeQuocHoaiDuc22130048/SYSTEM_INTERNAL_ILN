@@ -1,11 +1,12 @@
-import '../widgets/permission_gate.dart';
-import '../models/app_permission.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../app/app_routes.dart';
 import '../app/theme_provider.dart';
+import '../models/app_permission.dart';
 import '../models/user.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
@@ -13,12 +14,10 @@ import '../utils/api_client.dart';
 import '../utils/auth_provider.dart';
 import '../utils/notification_provider.dart';
 import '../utils/update_provider.dart';
-import '../widgets/navigation/app_back_button.dart';
-import '../widgets/navigation/mobile_navigation_bar.dart';
-import '../widgets/navigation/soft_navy_header_background.dart';
-import '../widgets/repair_orders/order_manager_widgets.dart';
 import '../widgets/app_quick_actions.dart';
-import 'package:image_picker/image_picker.dart';
+import '../widgets/customer/customer_profile_view.dart';
+import '../widgets/navigation/mobile_navigation_bar.dart';
+import '../widgets/permission_gate.dart';
 import 'media_cleanup_admin_page.dart';
 import 'privacy_policy_page.dart';
 
@@ -45,6 +44,41 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   bool _isUploadingAvatar = false;
 
+  static const Color _navyHeading = Color(0xFF132668);
+  static const Color _navyMenuText = Color(0xFF1A2B52);
+  static const Color _navyMenuIcon = Color(0xFF283C6E);
+  static const Color _mutedCode = Color(0xFF6B7C9D);
+  static const Color _accentBlue = Color(0xFF1769E0);
+  static const Color _outlineBlue = Color(0xFF428BF2);
+
+  ThemeProvider? _maybeReadThemeProvider(BuildContext context) {
+    try {
+      return Provider.of<ThemeProvider?>(context);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _copyEmployeeCode(String code) {
+    Clipboard.setData(ClipboardData(text: code));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Đã sao chép mã nhân viên "$code".',
+          style: AppTypography.primary(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
+        ),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: _navyHeading,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -54,51 +88,208 @@ class _ProfilePageState extends State<ProfilePage> {
     final initials = _initials(name);
     final updateProvider = context.watch<UpdateProvider>();
     final currentVersion = updateProvider.currentVersion;
+    final themeProvider = _maybeReadThemeProvider(context);
+
+    final pageBg = CustomerProfileView.pageBackground(isDark);
+    final cardBg = isDark ? AppColors.surfaceDark : Colors.white;
+    final cardBorder = isDark ? AppColors.borderDark : const Color(0xFFEBF1FA);
+    final menuTextColor = isDark ? AppColors.textPrimaryDark : _navyMenuText;
+    final menuIconColor = isDark ? AppColors.brandCyan : _navyMenuIcon;
+    final chevronColor =
+        isDark ? AppColors.textSecondaryDark : const Color(0xFF8C9BB8);
+    final dangerColor =
+        isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+
+    final roleDisplay = (user != null && user.roleLabel.isNotEmpty)
+        ? user.roleLabel
+        : 'Nhân viên';
+    final codeDisplay = user != null
+        ? (user.employeeId.isNotEmpty ? user.employeeId : '@${user.username}')
+        : '-';
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : OrderManagerPalette.surfaceLight,
-      body: SafeArea(
+      key: const ValueKey('employee_profile_view'),
+      backgroundColor: pageBg,
+      body: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 32),
         child: Column(
           children: [
-            // Top Navigation Bar matching Stitch & Soft Navy Header
-            if (!widget.hideTopBar) _buildTopBar(isDark, user),
+            // 1. Header cong mềm xanh băng nhạt đồng bộ 100% Trang cá nhân khách hàng
+            _buildCurvedHeroHeader(
+              isDark: isDark,
+              user: user,
+              name: name,
+              initials: initials,
+              roleDisplay: roleDisplay,
+              codeDisplay: codeDisplay,
+              currentVersion: currentVersion,
+              themeProvider: themeProvider,
+            ),
 
-            // Scrollable Profile Content
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 32),
-                child: Column(
-                  children: [
-                    // Hero Section with Stitch blue top banner & overlapping avatar
-                    _buildHeroSection(isDark, user, name, initials),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-                      child: Column(
-                        children: [
-                          // Section 1: Thông tin tài khoản
-                          _buildSectionHeader(isDark, 'THÔNG TIN TÀI KHOẢN'),
-                          const SizedBox(height: 8),
-                          _buildAccountInfoCard(isDark, user),
-                          const SizedBox(height: 18),
+            // 2. Danh sách thẻ menu nổi bo tròn màu trắng
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              child: Column(
+                children: [
+                  _buildMenuCard(
+                    key: const ValueKey('profile_info_row'),
+                    icon: LucideIcons.user,
+                    label: 'Thông tin cá nhân',
+                    cardBg: cardBg,
+                    cardBorder: cardBorder,
+                    textColor: menuTextColor,
+                    iconColor: menuIconColor,
+                    chevronColor: chevronColor,
+                    isDark: isDark,
+                    onTap: () => _showEmployeeInfoSheet(user),
+                  ),
+                  PermissionGate(
+                    permission: AppPermission.updateOwnProfile,
+                    child: _buildMenuCard(
+                      key: const ValueKey('profile_edit_row'),
+                      icon: LucideIcons.userCog,
+                      label: 'Chỉnh sửa hồ sơ',
+                      cardBg: cardBg,
+                      cardBorder: cardBorder,
+                      textColor: menuTextColor,
+                      iconColor: menuIconColor,
+                      chevronColor: chevronColor,
+                      isDark: isDark,
+                      onTap: user == null
+                          ? () {}
+                          : () => _showAccountSettings(user),
+                    ),
+                  ),
+                  _buildMenuCard(
+                    key: const ValueKey('profile_password_row'),
+                    icon: LucideIcons.lockKeyhole,
+                    label: 'Đổi mật khẩu',
+                    cardBg: cardBg,
+                    cardBorder: cardBorder,
+                    textColor: menuTextColor,
+                    iconColor: menuIconColor,
+                    chevronColor: chevronColor,
+                    isDark: isDark,
+                    onTap: _showChangePassword,
+                  ),
+                  if (themeProvider != null)
+                    _buildMenuCard(
+                      key: const ValueKey('profile_theme_row'),
+                      icon: isDark ? LucideIcons.moon : LucideIcons.sun,
+                      label: 'Giao diện',
+                      trailingText: isDark ? 'Chế độ tối' : 'Chế độ sáng',
+                      cardBg: cardBg,
+                      cardBorder: cardBorder,
+                      textColor: menuTextColor,
+                      iconColor: menuIconColor,
+                      chevronColor: chevronColor,
+                      isDark: isDark,
+                      onTap: () => themeProvider.toggleTheme(),
+                    ),
+                  _buildMenuCard(
+                    key: const ValueKey('profile_update_row'),
+                    icon: LucideIcons.refreshCw,
+                    label: 'Kiểm tra cập nhật',
+                    trailingText: 'v$currentVersion',
+                    cardBg: cardBg,
+                    cardBorder: cardBorder,
+                    textColor: menuTextColor,
+                    iconColor: menuIconColor,
+                    chevronColor: chevronColor,
+                    isDark: isDark,
+                    onTap: () {
+                      context.read<UpdateProvider>().checkForUpdate(
+                        context,
+                        manual: true,
+                      );
+                    },
+                  ),
+                  if (user?.role == UserRole.superAdmin ||
+                      user?.role == UserRole.admin)
+                    _buildMenuCard(
+                      key: const ValueKey('profile_media_cleanup_row'),
+                      icon: LucideIcons.hardDrive,
+                      label: 'Media Cleanup Engine (S3)',
+                      cardBg: cardBg,
+                      cardBorder: cardBorder,
+                      textColor: menuTextColor,
+                      iconColor: menuIconColor,
+                      chevronColor: chevronColor,
+                      isDark: isDark,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const MediaCleanupAdminPage(),
+                          ),
+                        );
+                      },
+                    ),
+                  _buildMenuCard(
+                    key: const ValueKey('profile_policy_row'),
+                    icon: LucideIcons.fileText,
+                    label: 'Chính sách & Điều khoản',
+                    cardBg: cardBg,
+                    cardBorder: cardBorder,
+                    textColor: menuTextColor,
+                    iconColor: menuIconColor,
+                    chevronColor: chevronColor,
+                    isDark: isDark,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const PrivacyPolicyPage(),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildMenuCard(
+                    key: const ValueKey('profile_delete_row'),
+                    icon: LucideIcons.userX,
+                    label: 'Xóa tài khoản',
+                    cardBg: cardBg,
+                    cardBorder: cardBorder,
+                    textColor: dangerColor,
+                    iconColor: dangerColor,
+                    chevronColor: dangerColor.withValues(alpha: 0.7),
+                    isDark: isDark,
+                    marginBottom: 0,
+                    onTap: user == null
+                        ? () {}
+                        : () => _showDeleteAccountDialog(user),
+                  ),
 
-                          // Section 2: Cài đặt & Tiện ích
-                          _buildSectionHeader(isDark, 'CÀI ĐẶT & HỆ THỐNG'),
-                          const SizedBox(height: 8),
-                          _buildSettingsCard(isDark, user, currentVersion),
-                          const SizedBox(height: 18),
+                  const SizedBox(height: 22),
 
-                          // Section 3: Bảo mật & Tài khoản
-                          _buildSectionHeader(isDark, 'BẢO MẬT & TÀI KHOẢN'),
-                          const SizedBox(height: 8),
-                          _buildSecurityActionsCard(isDark, user),
-                        ],
+                  // 3. Nút Đăng xuất dạng pill viền xanh đồng bộ Trang cá nhân khách hàng
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: OutlinedButton(
+                      key: const ValueKey('profile_logout_button'),
+                      onPressed: _handleLogout,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor:
+                            isDark ? AppColors.surfaceDark : Colors.white,
+                        foregroundColor:
+                            isDark ? AppColors.brandCyan : _accentBlue,
+                        side: BorderSide(
+                          color: isDark ? AppColors.brandCyan : _outlineBlue,
+                          width: 1.35,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(
+                        'Đăng xuất',
+                        style: AppTypography.primary(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? AppColors.brandCyan : _accentBlue,
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -123,692 +314,406 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // 1. Top Navigation Bar (Soft Navy seamless header)
-  Widget _buildTopBar(bool isDark, User? user) {
+  Widget _buildCurvedHeroHeader({
+    required bool isDark,
+    required User? user,
+    required String name,
+    required String initials,
+    required String roleDisplay,
+    required String codeDisplay,
+    required String currentVersion,
+    required ThemeProvider? themeProvider,
+  }) {
+    final topPadding =
+        widget.hideTopBar ? 4.0 : MediaQuery.paddingOf(context).top;
     final canPop = Navigator.of(context).canPop();
+    final showBack = !widget.hideTopBar &&
+        (widget.onNavigateToHome != null || canPop);
+    final headingColor = isDark ? AppColors.textPrimaryDark : _navyHeading;
+    final subColor = isDark ? AppColors.textSecondaryDark : _mutedCode;
+    final gearColor = isDark ? AppColors.brandCyan : _accentBlue;
+    final avatarBg = isDark ? const Color(0xFF1C3357) : const Color(0xFFC5DDFD);
+    final avatarIconColor =
+        isDark ? AppColors.brandCyan : const Color(0xFF2374EA);
 
-    return Stack(
-      children: [
-        Positioned.fill(child: SoftNavyHeaderBackground(isDark: isDark)),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              AppBackButton(
-                isDark: isDark,
-                icon: (widget.onNavigateToHome != null || canPop)
-                    ? LucideIcons.chevronLeft
-                    : LucideIcons.house,
-                onPressed: () {
-                  if (widget.onNavigateToHome != null) {
-                    widget.onNavigateToHome!();
-                  } else if (canPop) {
-                    Navigator.of(context).maybePop();
-                  } else {
-                    Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-                  }
-                },
-              ),
-              Text(
-                'Hồ sơ của tôi',
-                style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                  color: isDark
-                      ? AppColors.textPrimaryDark
-                      : OrderManagerPalette.onSurfaceLight,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              PermissionGate(
-                permission: AppPermission.updateOwnProfile,
-                child: InkWell(
-                  onTap: user == null
-                      ? null
-                      : () => _showAccountSettings(user),
-                  borderRadius: BorderRadius.circular(20),
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppColors.surfaceDark.withValues(alpha: 0.9)
-                          : Colors.white.withValues(alpha: 0.9),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isDark
-                            ? AppColors.borderDark
-                            : AppColors.borderLight,
-                      ),
-                    ),
-                    child: Icon(
-                      LucideIcons.settings,
-                      size: 18,
-                      color: isDark
-                          ? AppColors.textPrimaryDark
-                          : OrderManagerPalette.onSurfaceLight,
-                    ),
+    return ClipPath(
+      clipper: _EmployeeCurvedHeaderClipper(),
+      child: Container(
+        key: const ValueKey('employee_profile_curved_header'),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          gradient: CustomerProfileView.headerGradient(isDark),
+        ),
+        child: Stack(
+          children: [
+            // 2 họa tiết tròn sáng cong nhẹ đồng bộ nền Trang cá nhân khách hàng
+            Positioned(
+              left: -60,
+              top: topPadding + 10,
+              child: IgnorePointer(
+                child: Container(
+                  width: 220,
+                  height: 220,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (isDark ? AppColors.brandCyan : Colors.white)
+                        .withValues(alpha: isDark ? 0.05 : 0.34),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // 2. Hero Avatar & Profile Identity (Stitch Account banner + overlapping avatar)
-  Widget _buildHeroSection(
-    bool isDark,
-    User? user,
-    String name,
-    String initials,
-  ) {
-    final cardColor = isDark ? AppColors.surfaceDark : Colors.white;
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: cardColor,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? AppColors.borderDark
-                : OrderManagerPalette.outlineSubtleLight,
-          ),
-        ),
-      ),
-      child: Column(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.bottomCenter,
-            children: [
-              // Top Blue Profile Banner
-              Container(
-                height: 84,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: isDark
-                        ? const [Color(0xFF0F2544), Color(0xFF163B6E)]
-                        : const [
-                            OrderManagerPalette.primaryDark,
-                            OrderManagerPalette.primary,
-                          ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: -48,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    GestureDetector(
-                      onTap: user == null ? null : _showAvatarOptionsSheet,
-                      child: Container(
-                        width: 96,
-                        height: 96,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            colors: [
-                              OrderManagerPalette.primaryDark,
-                              OrderManagerPalette.primary,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: OrderManagerPalette.primaryDark.withValues(
-                                alpha: 0.2,
-                              ),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                          border: Border.all(color: cardColor, width: 4),
-                        ),
-                        child: ClipOval(
-                          child: _isUploadingAvatar
-                              ? const Center(
-                                  child: SizedBox(
-                                    width: 30,
-                                    height: 30,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                )
-                              : (user?.avatar != null &&
-                                        user!.avatar!.isNotEmpty
-                                    ? Image.network(
-                                        context
-                                            .read<AuthProvider>()
-                                            .api
-                                            .resolveUrl(user.avatar!),
-                                        fit: BoxFit.cover,
-                                        errorBuilder:
-                                            (context, error, stackTrace) =>
-                                                _buildInitialsWidget(initials),
-                                      )
-                                    : _buildInitialsWidget(initials)),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 0,
-                      right: 0,
-                      child: PermissionGate(
-                        permission: AppPermission.updateOwnProfile,
-                        child: InkWell(
-                          onTap: user == null ? null : _showAvatarOptionsSheet,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF1E293B)
-                                  : Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isDark
-                                    ? AppColors.borderDark
-                                    : AppColors.borderLight,
-                                width: 1.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.10),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              LucideIcons.camera,
-                              size: 15,
-                              color: isDark
-                                  ? AppColors.textPrimaryDark
-                                  : OrderManagerPalette.primaryDark,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 56),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              name,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: isDark
-                    ? AppColors.textPrimaryDark
-                    : OrderManagerPalette.onSurfaceLight,
-                letterSpacing: -0.25,
               ),
             ),
-          ),
-          const SizedBox(height: 5),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (user != null && user.roleLabel.isNotEmpty) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
+            Positioned(
+              right: -50,
+              bottom: -30,
+              child: IgnorePointer(
+                child: Container(
+                  width: 200,
+                  height: 200,
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? OrderManagerPalette.primary.withValues(alpha: 0.16)
-                        : OrderManagerPalette.primaryLight,
-                    borderRadius: BorderRadius.circular(999),
+                    shape: BoxShape.circle,
+                    color: (isDark
+                            ? AppColors.brandBlue
+                            : const Color(0xFFBFDBFE))
+                        .withValues(alpha: isDark ? 0.08 : 0.25),
                   ),
-                  child: Text(
-                    user.roleLabel,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: isDark
-                          ? const Color(0xFF60A5FA)
-                          : OrderManagerPalette.primaryDark,
+                ),
+              ),
+            ),
+
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, topPadding + 10, 20, 34),
+              child: Column(
+                children: [
+                  // Hàng trên cùng: Nút quay lại (nếu standalone) & Icon cài đặt góc phải
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (showBack)
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const ValueKey('employee_profile_back_btn'),
+                            onTap: () {
+                              if (widget.onNavigateToHome != null) {
+                                widget.onNavigateToHome!();
+                              } else if (canPop) {
+                                Navigator.of(context).maybePop();
+                              } else {
+                                Navigator.of(
+                                  context,
+                                ).pushReplacementNamed(AppRoutes.home);
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(22),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Icon(
+                                LucideIcons.chevronLeft,
+                                size: 24,
+                                color: headingColor,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 40),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          key: const ValueKey('profile_settings_button'),
+                          onTap: () => _showSettingsBottomSheet(
+                            user: user,
+                            currentVersion: currentVersion,
+                            themeProvider: themeProvider,
+                          ),
+                          borderRadius: BorderRadius.circular(22),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.settings,
+                              size: 26,
+                              color: gearColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Avatar tròn ở trung tâm
+                  GestureDetector(
+                    onTap: (_isUploadingAvatar || user == null)
+                        ? null
+                        : _showAvatarOptionsSheet,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 88,
+                          height: 88,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: avatarBg,
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF1D6CE0).withValues(
+                                  alpha: isDark ? 0.16 : 0.10,
+                                ),
+                                blurRadius: 16,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: ClipOval(
+                            child: _isUploadingAvatar
+                                ? Center(
+                                    child: SizedBox(
+                                      width: 26,
+                                      height: 26,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                        color: avatarIconColor,
+                                      ),
+                                    ),
+                                  )
+                                : (user?.avatar != null &&
+                                          user!.avatar!.isNotEmpty
+                                      ? Image.network(
+                                          context
+                                              .read<AuthProvider>()
+                                              .api
+                                              .resolveUrl(user.avatar!),
+                                          width: 88,
+                                          height: 88,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) =>
+                                              _buildInitialsWidget(
+                                                initials,
+                                                avatarIconColor,
+                                              ),
+                                        )
+                                      : _buildInitialsWidget(
+                                          initials,
+                                          avatarIconColor,
+                                        )),
+                          ),
+                        ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: PermissionGate(
+                            permission: AppPermission.updateOwnProfile,
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppColors.surfaceDark
+                                    : Colors.white,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: avatarBg,
+                                  width: 2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.10),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                LucideIcons.camera,
+                                size: 12,
+                                color: avatarIconColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                '@${user?.username ?? 'user'}',
-                style: AppTypography.metric(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: isDark
-                      ? AppColors.textSecondaryDark
-                      : AppColors.textSecondaryLight,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          PermissionGate(
-            permission: AppPermission.updateOwnProfile,
-            child: ElevatedButton(
-              onPressed: user == null ? null : () => _showAccountSettings(user),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: OrderManagerPalette.primaryDark,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 10,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.pencil, size: 14),
-                  SizedBox(width: 6),
+
+                  const SizedBox(height: 14),
+
+                  // Vai trò & Họ tên nhân viên
                   Text(
-                    'Chỉnh sửa hồ sơ',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    roleDisplay,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.primary(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: headingColor,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    name,
+                    key: const ValueKey('employee_profile_name'),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.primary(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: headingColor,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  InkWell(
+                    key: const ValueKey('profile_copy_employee_code'),
+                    onTap: () => _copyEmployeeCode(codeDisplay),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        codeDisplay,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.metric(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: subColor,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 18),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildInitialsWidget(String initials) {
+  Widget _buildInitialsWidget(String initials, [Color iconColor = Colors.white]) {
     return Center(
       child: Text(
         initials,
-        style: const TextStyle(
-          color: Colors.white,
+        style: AppTypography.primary(
+          color: iconColor,
           fontSize: 28,
           fontWeight: FontWeight.w800,
-          letterSpacing: 1,
+          letterSpacing: 0.8,
         ),
       ),
     );
   }
 
-  // 3. Section Header
-  Widget _buildSectionHeader(bool isDark, String title) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: Text(
-          title,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: isDark
-                ? AppColors.textSecondaryDark
-                : const Color(0xFF94A3B8),
-            letterSpacing: 0.8,
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 4. Section 1: Thông tin tài khoản
-  Widget _buildAccountInfoCard(bool isDark, User? user) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(
-              0xFF172033,
-            ).withValues(alpha: isDark ? 0.18 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          children: [
-            _buildInfoRow(
-              icon: LucideIcons.user,
-              iconBg: OrderManagerPalette.primaryLight,
-              iconColor: OrderManagerPalette.primaryDark,
-              title: 'Tên đăng nhập',
-              value: user?.username ?? '-',
-              isDark: isDark,
-              useMetricFont: true,
-            ),
-            _buildDivider(isDark),
-            _buildInfoRow(
-              icon: LucideIcons.phone,
-              iconBg: OrderManagerPalette.completedBgLight,
-              iconColor: OrderManagerPalette.completedFgLight,
-              title: 'Số điện thoại',
-              value: user?.phone ?? '-',
-              isDark: isDark,
-              useMetricFont: true,
-            ),
-            _buildDivider(isDark),
-            _buildInfoRow(
-              icon: LucideIcons.building2,
-              iconBg: OrderManagerPalette.pendingBgLight,
-              iconColor: OrderManagerPalette.pendingFgLight,
-              title: 'Bộ phận',
-              value: user?.department ?? '-',
-              isDark: isDark,
-            ),
-            _buildDivider(isDark),
-            _buildInfoRow(
-              icon: LucideIcons.badgeCheck,
-              iconBg: OrderManagerPalette.primaryLight,
-              iconColor: OrderManagerPalette.primaryDark,
-              title: 'Mã nhân viên / Vai trò',
-              value: user != null
-                  ? '${user.employeeId.isNotEmpty ? user.employeeId : user.username} (${user.roleLabel})'
-                  : '-',
-              isDark: isDark,
-              useMetricFont: true,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 5. Section 2: Cài đặt & Tiện ích
-  Widget _buildSettingsCard(bool isDark, User? user, String currentVersion) {
-    final themeProvider = Provider.of<ThemeProvider?>(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(
-              0xFF172033,
-            ).withValues(alpha: isDark ? 0.18 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          children: [
-            _buildActionRow(
-              icon: LucideIcons.userCog,
-              iconBg: OrderManagerPalette.primaryLight,
-              iconColor: OrderManagerPalette.primaryDark,
-              title: 'Cài đặt tài khoản',
-              subtitle: 'Cập nhật họ tên, điện thoại, bộ phận',
-              isDark: isDark,
-              onTap: user == null ? null : () => _showAccountSettings(user),
-            ),
-            _buildDivider(isDark),
-            _buildActionRow(
-              icon: LucideIcons.lockKeyhole,
-              iconBg: OrderManagerPalette.primaryLight,
-              iconColor: OrderManagerPalette.primaryDark,
-              title: 'Đổi mật khẩu',
-              subtitle: 'Cập nhật mật khẩu bảo vệ tài khoản',
-              isDark: isDark,
-              onTap: _showChangePassword,
-            ),
-            if (themeProvider != null) ...[
-              _buildDivider(isDark),
-              _buildActionRow(
-                icon: isDark ? LucideIcons.moon : LucideIcons.sun,
-                iconBg: OrderManagerPalette.primaryLight,
-                iconColor: OrderManagerPalette.primaryDark,
-                title: 'Giao diện',
-                subtitle: isDark ? 'Chế độ tối' : 'Chế độ sáng',
-                isDark: isDark,
-                onTap: () => themeProvider.toggleTheme(),
-              ),
-            ],
-            _buildDivider(isDark),
-            _buildActionRow(
-              icon: LucideIcons.refreshCw,
-              iconBg: OrderManagerPalette.completedBgLight,
-              iconColor: OrderManagerPalette.completedFgLight,
-              title: 'Kiểm tra cập nhật',
-              subtitle: 'Phiên bản hiện tại: v$currentVersion',
-              isDark: isDark,
-              onTap: () {
-                context.read<UpdateProvider>().checkForUpdate(
-                  context,
-                  manual: true,
-                );
-              },
-            ),
-            _buildDivider(isDark),
-            if (user?.role == UserRole.superAdmin ||
-                user?.role == UserRole.admin) ...[
-              _buildActionRow(
-                icon: LucideIcons.hardDrive,
-                iconBg: OrderManagerPalette.primaryLight,
-                iconColor: OrderManagerPalette.primaryDark,
-                title: 'Media Cleanup Engine (S3)',
-                subtitle: 'Giám sát, Audit Log & dọn dẹp dữ liệu S3/PostgreSQL',
-                isDark: isDark,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const MediaCleanupAdminPage(),
-                    ),
-                  );
-                },
-              ),
-              _buildDivider(isDark),
-            ],
-            _buildActionRow(
-              icon: LucideIcons.fileText,
-              iconBg: OrderManagerPalette.primaryLight,
-              iconColor: OrderManagerPalette.primaryDark,
-              title: 'Chính sách bảo mật',
-              subtitle: 'Quy định quyền riêng tư & bảo vệ dữ liệu',
-              isDark: isDark,
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 6. Section 3: Bảo mật & Thao tác tài khoản
-  Widget _buildSecurityActionsCard(bool isDark, User? user) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(
-              0xFF172033,
-            ).withValues(alpha: isDark ? 0.18 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          children: [
-            _buildActionRow(
-              icon: LucideIcons.logOut,
-              iconBg: OrderManagerPalette.cancelledBgLight,
-              iconColor: OrderManagerPalette.cancelledFgLight,
-              title: 'Đăng xuất',
-              subtitle: 'Đăng xuất khỏi phiên làm việc hiện tại',
-              titleColor: isDark
-                  ? const Color(0xFFF87171)
-                  : OrderManagerPalette.cancelledFgLight,
-              isDark: isDark,
-              onTap: _handleLogout,
-            ),
-            _buildDivider(isDark),
-            _buildActionRow(
-              icon: LucideIcons.userX,
-              iconBg: OrderManagerPalette.cancelledBgLight,
-              iconColor: AppColors.error,
-              title: 'Xóa tài khoản',
-              subtitle: 'Vô hiệu hóa vĩnh viễn tài khoản và dữ liệu',
-              titleColor: isDark ? const Color(0xFFF87171) : AppColors.error,
-              isDark: isDark,
-              onTap: user == null ? null : () => _showDeleteAccountDialog(user),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Helper row for info display
-  Widget _buildInfoRow({
+  Widget _buildMenuCard({
+    required Key key,
     required IconData icon,
-    required Color iconBg,
+    required String label,
+    required Color cardBg,
+    required Color cardBorder,
+    required Color textColor,
     required Color iconColor,
-    required String title,
-    required String value,
+    required Color chevronColor,
     required bool isDark,
-    bool useMetricFont = false,
+    required VoidCallback onTap,
+    String? trailingText,
+    double marginBottom = 10,
   }) {
-    final adaptedIconColor = isDark
-        ? (iconColor == OrderManagerPalette.primaryDark
-              ? const Color(0xFF60A5FA)
-              : iconColor)
-        : iconColor;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? adaptedIconColor.withValues(alpha: 0.16)
-                  : iconBg,
-              borderRadius: BorderRadius.circular(12),
+    return Container(
+      margin: EdgeInsets.only(bottom: marginBottom),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cardBorder),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF132668).withValues(
+              alpha: isDark ? 0.18 : 0.045,
             ),
-            child: Icon(icon, size: 18, color: adaptedIconColor),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            child: Row(
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight,
+                Icon(icon, size: 21, color: iconColor),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: AppTypography.primary(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: useMetricFont
-                      ? AppTypography.metric(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? AppColors.textPrimaryDark
-                              : OrderManagerPalette.onSurfaceLight,
-                        )
-                      : TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? AppColors.textPrimaryDark
-                              : OrderManagerPalette.onSurfaceLight,
-                        ),
+                if (trailingText != null) ...[
+                  Text(
+                    trailingText,
+                    style: AppTypography.primary(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? AppColors.textSecondaryDark
+                          : _mutedCode,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Icon(
+                  LucideIcons.chevronRight,
+                  size: 18,
+                  color: chevronColor,
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  // Helper row for interactive action
-  Widget _buildActionRow({
-    required IconData icon,
-    required Color iconBg,
-    required Color iconColor,
-    required String title,
-    String? subtitle,
-    Color? titleColor,
-    required bool isDark,
-    VoidCallback? onTap,
-  }) {
-    final adaptedIconColor = isDark
-        ? (iconColor == OrderManagerPalette.primaryDark
-              ? const Color(0xFF60A5FA)
-              : iconColor)
-        : iconColor;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+  void _showEmployeeInfoSheet(User? user) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : const Color(0xFFE4ECF7);
+    final textPrimary = isDark ? AppColors.textPrimaryDark : _navyMenuText;
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final iconColor = isDark ? AppColors.brandCyan : _accentBlue;
+
+    Widget buildSheetInfoRow({
+      required IconData icon,
+      required String title,
+      required String value,
+      bool useMetricFont = false,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
         child: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color: isDark
-                    ? adaptedIconColor.withValues(alpha: 0.16)
-                    : iconBg,
-                borderRadius: BorderRadius.circular(12),
+                color: iconColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, size: 18, color: adaptedIconColor),
+              child: Icon(icon, size: 17, color: iconColor),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -817,55 +722,286 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   Text(
                     title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color:
-                          titleColor ??
-                          (isDark
-                              ? AppColors.textPrimaryDark
-                              : OrderManagerPalette.onSurfaceLight),
+                    style: AppTypography.primary(
+                      fontSize: 12,
+                      color: textSecondary,
                     ),
                   ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: 2),
+                  Text(
+                    value,
+                    style: useMetricFont
+                        ? AppTypography.metric(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: textPrimary,
+                          )
+                        : AppTypography.primary(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: textPrimary,
+                          ),
+                  ),
                 ],
               ),
             ),
-            Icon(
-              LucideIcons.chevronRight,
-              size: 16,
-              color:
-                  titleColor ??
-                  (isDark
-                      ? AppColors.textSecondaryDark
-                      : const Color(0xFF94A3B8)),
-            ),
           ],
         ),
-      ),
+      );
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Container(
+            key: const ValueKey('employee_profile_info_sheet'),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: border,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Thông tin cá nhân',
+                  style: AppTypography.primary(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                buildSheetInfoRow(
+                  icon: LucideIcons.user,
+                  title: 'Tên đăng nhập',
+                  value: user?.username ?? '-',
+                  useMetricFont: true,
+                ),
+                Divider(height: 1, color: border),
+                buildSheetInfoRow(
+                  icon: LucideIcons.phone,
+                  title: 'Số điện thoại',
+                  value: (user?.phone?.trim().isNotEmpty == true)
+                      ? user!.phone!
+                      : '-',
+                  useMetricFont: true,
+                ),
+                Divider(height: 1, color: border),
+                buildSheetInfoRow(
+                  icon: LucideIcons.building2,
+                  title: 'Bộ phận',
+                  value: (user?.department?.trim().isNotEmpty == true)
+                      ? user!.department!
+                      : '-',
+                ),
+                Divider(height: 1, color: border),
+                buildSheetInfoRow(
+                  icon: LucideIcons.badgeCheck,
+                  title: 'Mã nhân viên / Vai trò',
+                  value: user != null
+                      ? '${user.employeeId.isNotEmpty ? user.employeeId : user.username} (${user.roleLabel})'
+                      : '-',
+                  useMetricFont: true,
+                ),
+                const SizedBox(height: 16),
+                PermissionGate(
+                  permission: AppPermission.updateOwnProfile,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: user == null
+                          ? null
+                          : () {
+                              Navigator.of(sheetCtx).pop();
+                              _showAccountSettings(user);
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _accentBlue,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(
+                        'Chỉnh sửa hồ sơ',
+                        style: AppTypography.primary(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildDivider(bool isDark) {
-    return Divider(
-      height: 1,
-      thickness: 1,
-      indent: 64,
-      endIndent: 14,
-      color: isDark
-          ? AppColors.borderDark
-          : OrderManagerPalette.outlineSubtleLight,
+  void _showSettingsBottomSheet({
+    required User? user,
+    required String currentVersion,
+    required ThemeProvider? themeProvider,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.surfaceDark : Colors.white;
+    final border = isDark ? AppColors.borderDark : const Color(0xFFE4ECF7);
+    final textPrimary = isDark ? AppColors.textPrimaryDark : _navyMenuText;
+    final textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final accent = isDark ? AppColors.brandCyan : _accentBlue;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Material(
+            key: const ValueKey('profile_settings_sheet'),
+            color: surface,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(24),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: border,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Cài đặt ứng dụng',
+                  style: AppTypography.primary(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (themeProvider != null) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      isDark ? LucideIcons.moon : LucideIcons.sun,
+                      color: accent,
+                    ),
+                    title: Text(
+                      'Giao diện tối',
+                      style: AppTypography.primary(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      isDark ? 'Đang bật chế độ tối' : 'Đang dùng chế độ sáng',
+                      style: AppTypography.primary(
+                        fontSize: 12.5,
+                        color: textSecondary,
+                      ),
+                    ),
+                    trailing: Switch(
+                      value: isDark,
+                      activeThumbColor: accent,
+                      onChanged: (_) => themeProvider.toggleTheme(),
+                    ),
+                  ),
+                  Divider(height: 1, color: border),
+                ],
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(LucideIcons.lockKeyhole, color: accent),
+                  title: Text(
+                    'Đổi mật khẩu',
+                    style: AppTypography.primary(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: textPrimary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    LucideIcons.chevronRight,
+                    size: 18,
+                    color: textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _showChangePassword();
+                  },
+                ),
+                Divider(height: 1, color: border),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(LucideIcons.refreshCw, color: accent),
+                  title: Text(
+                    'Kiểm tra cập nhật',
+                    style: AppTypography.primary(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Phiên bản hiện tại: v$currentVersion',
+                    style: AppTypography.primary(
+                      fontSize: 12.5,
+                      color: textSecondary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    LucideIcons.chevronRight,
+                    size: 18,
+                    color: textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    context.read<UpdateProvider>().checkForUpdate(
+                      context,
+                      manual: true,
+                    );
+                  },
+                ),
+              ],
+            ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1653,4 +1789,25 @@ class _ProfilePageState extends State<ProfilePage> {
     return '${words.first.substring(0, 1)}${words.last.substring(0, 1)}'
         .toUpperCase();
   }
+}
+
+class _EmployeeCurvedHeaderClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    const curveHeight = 26.0;
+    final path = Path()
+      ..lineTo(0, size.height - curveHeight)
+      ..quadraticBezierTo(
+        size.width / 2,
+        size.height + curveHeight,
+        size.width,
+        size.height - curveHeight,
+      )
+      ..lineTo(size.width, 0)
+      ..close();
+    return path;
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }

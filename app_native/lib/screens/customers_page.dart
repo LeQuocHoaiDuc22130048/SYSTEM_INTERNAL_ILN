@@ -43,7 +43,9 @@ class _CustomersPageState extends State<CustomersPage> {
   @override
   void initState() {
     super.initState();
-    _fetchCustomers(reset: true);
+    if (context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      _fetchCustomers(reset: true);
+    }
     _scrollCtrl.addListener(_onScroll);
   }
 
@@ -72,6 +74,16 @@ class _CustomersPageState extends State<CustomersPage> {
   }
 
   Future<void> _fetchCustomers({bool reset = false}) async {
+    if (!context.read<AuthProvider>().can(AppPermission.viewCustomers)) {
+      if (!mounted) return;
+      setState(() {
+        _customers = [];
+        _totalElements = 0;
+        _isLoading = false;
+        _error = 'Bạn không có quyền xem danh sách khách hàng.';
+      });
+      return;
+    }
     if (reset) {
       setState(() {
         _isLoading = true;
@@ -217,6 +229,40 @@ class _CustomersPageState extends State<CustomersPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final auth = context.watch<AuthProvider>();
+    if (!auth.can(AppPermission.viewCustomers)) {
+      return Scaffold(
+        backgroundColor: isDark
+            ? AppColors.backgroundDark
+            : OrderManagerPalette.surfaceLight,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  LucideIcons.shieldOff,
+                  size: 48,
+                  color: isDark ? Colors.white54 : AppColors.textSecondaryLight,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Bạn chưa được cấp quyền xem danh sách khách hàng.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? AppColors.textPrimaryDark
+                        : OrderManagerPalette.onSurfaceLight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final canManage = auth.can(AppPermission.createCustomers);
     final isAllSelected = _statusFilter == null && _typeFilter == null;
 

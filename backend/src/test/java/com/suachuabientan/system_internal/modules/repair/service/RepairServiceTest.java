@@ -593,4 +593,135 @@ class RepairServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals(stepId, statusImg.getWorkflowStepId());
         org.junit.jupiter.api.Assertions.assertEquals("Đã trả hàng", statusImg.getCaption());
     }
+
+    @Test
+    void uploadStatusMediaSupportsVideoAutoDetection() {
+        UUID orderId = UUID.randomUUID();
+        UUID techId = UUID.randomUUID();
+        RepairOrder order = new RepairOrder();
+        order.setId(orderId);
+        order.setAssignedTo(techId);
+
+        var videoFile = new org.springframework.mock.web.MockMultipartFile(
+                "file",
+                "test_run.mp4",
+                "video/mp4",
+                new byte[] {1, 2, 3, 4}
+        );
+
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(repairMediaStorageService.resolveStatusMediaType(videoFile, null))
+                .thenReturn(com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.VIDEO);
+        when(repairMediaStorageService.store(
+                videoFile,
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.VIDEO
+        )).thenReturn(new RepairMediaStorageService.StoredMedia("/api/v1/repair-media/test_run.mp4", "test_run.mp4"));
+        when(repairImageRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
+            com.suachuabientan.system_internal.modules.repair.entity.RepairImage img = inv.getArgument(0);
+            img.setId(UUID.randomUUID());
+            return img;
+        });
+
+        UserEntity tech = UserEntity.builder().role(UserRole.TECHNICIAN).status(UserStatus.ACTIVE).build();
+        tech.setId(techId);
+        var principal = new CustomUserDetails(tech, java.util.Set.of(), java.util.Set.of("REPAIR_STATUS_UPDATE"));
+
+        var result = repairService.uploadStatusMedia(orderId, videoFile, null, "Video chạy thử tải", principal);
+
+        org.junit.jupiter.api.Assertions.assertEquals("VIDEO", result.mediaType());
+        org.junit.jupiter.api.Assertions.assertEquals("/api/v1/repair-media/test_run.mp4", result.imageUrl());
+        org.junit.jupiter.api.Assertions.assertEquals("Video chạy thử tải", result.caption());
+        verify(repairMediaStorageService).store(
+                videoFile,
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.VIDEO
+        );
+    }
+
+    @Test
+    void uploadStatusMediaSupportsImageAutoDetection() {
+        UUID orderId = UUID.randomUUID();
+        UUID techId = UUID.randomUUID();
+        RepairOrder order = new RepairOrder();
+        order.setId(orderId);
+        order.setAssignedTo(techId);
+
+        var imageFile = new org.springframework.mock.web.MockMultipartFile(
+                "file",
+                "board.jpg",
+                "image/jpeg",
+                new byte[] {1, 2, 3}
+        );
+
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(repairMediaStorageService.resolveStatusMediaType(imageFile, null))
+                .thenReturn(com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.IMAGE);
+        when(repairMediaStorageService.store(
+                imageFile,
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.IMAGE
+        )).thenReturn(new RepairMediaStorageService.StoredMedia("/api/v1/repair-media/board.jpg", "board.jpg"));
+        when(repairImageRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
+            com.suachuabientan.system_internal.modules.repair.entity.RepairImage img = inv.getArgument(0);
+            img.setId(UUID.randomUUID());
+            return img;
+        });
+
+        UserEntity tech = UserEntity.builder().role(UserRole.TECHNICIAN).status(UserStatus.ACTIVE).build();
+        tech.setId(techId);
+        var principal = new CustomUserDetails(tech, java.util.Set.of(), java.util.Set.of("REPAIR_STATUS_UPDATE"));
+
+        var result = repairService.uploadStatusMedia(orderId, imageFile, null, "Ảnh bo mạch", principal);
+
+        org.junit.jupiter.api.Assertions.assertEquals("IMAGE", result.mediaType());
+        verify(repairMediaStorageService).store(
+                imageFile,
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.IMAGE
+        );
+    }
+
+    @Test
+    void repairMediaStorageServiceResolveStatusMediaTypeRecognizesVideoImageAndRejectsDocument() {
+        var storage = new RepairMediaStorageService(
+                org.mockito.Mockito.mock(io.minio.MinioClient.class),
+                "repair-media",
+                157286400L
+        );
+
+        var mp4 = new org.springframework.mock.web.MockMultipartFile("file", "clip.mp4", "video/mp4", new byte[] {1});
+        var movNoMime = new org.springframework.mock.web.MockMultipartFile("file", "clip.MOV", "application/octet-stream", new byte[] {1});
+        var jpg = new org.springframework.mock.web.MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[] {1});
+        var pdf = new org.springframework.mock.web.MockMultipartFile("file", "doc.pdf", "application/pdf", new byte[] {1});
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.VIDEO,
+                storage.resolveStatusMediaType(mp4, null)
+        );
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.VIDEO,
+                storage.resolveStatusMediaType(movNoMime, null)
+        );
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.IMAGE,
+                storage.resolveStatusMediaType(jpg, null)
+        );
+        assertThrows(BusinessException.class, () -> storage.resolveStatusMediaType(pdf, null));
+        assertThrows(
+                BusinessException.class,
+                () -> storage.resolveStatusMediaType(
+                        mp4,
+                        com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.DOCUMENT
+                )
+        );
+
+        var oversizedVideo = org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class);
+        when(oversizedVideo.isEmpty()).thenReturn(false);
+        when(oversizedVideo.getSize()).thenReturn(157286401L);
+        BusinessException sizeEx = assertThrows(
+                BusinessException.class,
+                () -> storage.store(
+                        oversizedVideo,
+                        com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType.VIDEO
+                )
+        );
+        org.junit.jupiter.api.Assertions.assertTrue(sizeEx.getMessage().contains("150 MB"));
+    }
 }

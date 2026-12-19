@@ -28,6 +28,7 @@ import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
 import '../widgets/navigation/soft_navy_header_background.dart';
 import '../widgets/repair_orders/order_manager_widgets.dart';
+import '../widgets/video_player_dialog.dart';
 import 'login_page.dart';
 
 class CustomerPortalMobilePage extends StatefulWidget {
@@ -10325,26 +10326,65 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                                                       : '')
                                                                   .toString();
                                                               if (rawUrl.isEmpty) return const SizedBox.shrink();
+                                                              final mediaType = (item is Map ? (item['mediaType'] ?? '') : '').toString().toUpperCase();
+                                                              final itemCaption = (item is Map ? (item['caption'] ?? '') : '').toString().trim();
+                                                              final isVideo = mediaType == 'VIDEO' ||
+                                                                  mediaType.startsWith('VIDEO/') ||
+                                                                  RegExp(r'\.(mp4|mov|m4v|webm|avi|mkv|3gp)$', caseSensitive: false)
+                                                                      .hasMatch(rawUrl.split('?').first);
                                                               final api = context.read<AuthProvider>().api;
                                                               final resolvedUrl = api.resolveUrl(rawUrl);
                                                               final headers = api.mediaHeadersFor(resolvedUrl);
                                                               return GestureDetector(
-                                                                onTap: () => _showFullImage(rawUrl),
+                                                                onTap: () {
+                                                                  if (isVideo) {
+                                                                    showDialog<void>(
+                                                                      context: context,
+                                                                      builder: (_) => VideoPlayerDialog(
+                                                                        videoUrl: resolvedUrl,
+                                                                        title: itemCaption.isNotEmpty ? itemCaption : 'Video trạng thái',
+                                                                      ),
+                                                                    );
+                                                                  } else {
+                                                                    _showFullImage(rawUrl);
+                                                                  }
+                                                                },
                                                                 child: ClipRRect(
                                                                   borderRadius: BorderRadius.circular(8),
-                                                                  child: Image.network(
-                                                                    resolvedUrl,
-                                                                    headers: headers.isNotEmpty ? headers : null,
-                                                                    width: 70,
-                                                                    height: 70,
-                                                                    fit: BoxFit.cover,
-                                                                    errorBuilder: (_, _, _) => Container(
-                                                                      width: 70,
-                                                                      height: 70,
-                                                                      color: const Color(0xFFF1F5F9),
-                                                                      child: const Icon(LucideIcons.image, size: 20, color: Color(0xFF94A3B8)),
-                                                                    ),
-                                                                  ),
+                                                                  child: isVideo
+                                                                      ? Container(
+                                                                          width: 70,
+                                                                          height: 70,
+                                                                          color: const Color(0xFF0F172A),
+                                                                          child: const Column(
+                                                                            mainAxisAlignment: MainAxisAlignment.center,
+                                                                            children: [
+                                                                              Icon(Icons.play_circle_fill_rounded, size: 26, color: Colors.white),
+                                                                              SizedBox(height: 2),
+                                                                              Text(
+                                                                                'VIDEO',
+                                                                                style: TextStyle(
+                                                                                  fontSize: 9,
+                                                                                  fontWeight: FontWeight.w700,
+                                                                                  color: Colors.white70,
+                                                                                ),
+                                                                              ),
+                                                                            ],
+                                                                          ),
+                                                                        )
+                                                                      : Image.network(
+                                                                          resolvedUrl,
+                                                                          headers: headers.isNotEmpty ? headers : null,
+                                                                          width: 70,
+                                                                          height: 70,
+                                                                          fit: BoxFit.cover,
+                                                                          errorBuilder: (_, _, _) => Container(
+                                                                            width: 70,
+                                                                            height: 70,
+                                                                            color: const Color(0xFFF1F5F9),
+                                                                            child: const Icon(LucideIcons.image, size: 20, color: Color(0xFF94A3B8)),
+                                                                          ),
+                                                                        ),
                                                                 ),
                                                               );
                                                             },
@@ -10524,32 +10564,68 @@ class _OrderDetailSheetState extends State<_OrderDetailSheet> {
                                 children: media.map((med) {
                                   final rawUrl = med['mediaUrl']?.toString() ?? med['fileUrl']?.toString() ?? '';
                                   final caption = (med['caption'] ?? '').toString().trim();
+                                  final mediaType = (med['mediaType'] ?? '').toString().toUpperCase();
+                                  final isVideo = mediaType == 'VIDEO' ||
+                                      mediaType.startsWith('VIDEO/') ||
+                                      RegExp(r'\.(mp4|mov|m4v|webm|avi|mkv|3gp)$', caseSensitive: false)
+                                          .hasMatch(rawUrl.split('?').first);
                                   final api = context.read<AuthProvider>().api;
                                   final resolvedUrl = api.resolveUrl(rawUrl);
                                   final headers = api.mediaHeadersFor(resolvedUrl);
 
                                   return GestureDetector(
-                                    onTap: () => _showFullImage(resolvedUrl),
+                                    onTap: () {
+                                      if (isVideo) {
+                                        showDialog<void>(
+                                          context: context,
+                                          builder: (_) => VideoPlayerDialog(
+                                            videoUrl: resolvedUrl,
+                                            title: caption.isNotEmpty ? caption : 'Video đính kèm',
+                                          ),
+                                        );
+                                      } else {
+                                        _showFullImage(resolvedUrl);
+                                      }
+                                    },
                                     child: Container(
                                       margin: const EdgeInsets.only(right: 12),
                                       width: 120,
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.circular(14),
                                         border: Border.all(color: const Color(0xFFE2E8F0)),
-                                        color: const Color(0xFFF1F5F9),
+                                        color: isVideo ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
                                       ),
                                       clipBehavior: Clip.antiAlias,
                                       child: Stack(
                                         fit: StackFit.expand,
                                         children: [
-                                          Image.network(
-                                            resolvedUrl,
-                                            headers: headers.isNotEmpty ? headers : null,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (context, error, stackTrace) => const Center(
-                                              child: Icon(LucideIcons.imageOff, size: 24, color: Color(0xFF94A3B8)),
+                                          if (isVideo)
+                                            const Center(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(Icons.play_circle_fill_rounded, size: 36, color: Colors.white),
+                                                  SizedBox(height: 4),
+                                                  Text(
+                                                    'VIDEO',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: Colors.white70,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          else
+                                            Image.network(
+                                              resolvedUrl,
+                                              headers: headers.isNotEmpty ? headers : null,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (context, error, stackTrace) => const Center(
+                                                child: Icon(LucideIcons.imageOff, size: 24, color: Color(0xFF94A3B8)),
+                                              ),
                                             ),
-                                          ),
                                           if (caption.isNotEmpty)
                                             Positioned(
                                               bottom: 0,

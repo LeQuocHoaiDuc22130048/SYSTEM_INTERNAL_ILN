@@ -253,7 +253,7 @@ export const PermissionModal: React.FC<PermissionModalProps> = ({
         <div className="perm-legend">
           <div className="perm-legend-item">
             <div className="perm-legend-dot inherited" />
-            <span>Kế thừa từ role</span>
+            <span>Mặc định (theo role)</span>
           </div>
           <div className="perm-legend-item">
             <div className="perm-legend-dot granted" />
@@ -261,7 +261,7 @@ export const PermissionModal: React.FC<PermissionModalProps> = ({
           </div>
           <div className="perm-legend-item">
             <div className="perm-legend-dot denied" />
-            <span>Thu hồi (Deny)</span>
+            <span>Thu hồi / Chặn (Deny)</span>
           </div>
         </div>
 
@@ -325,6 +325,12 @@ export const PermissionModal: React.FC<PermissionModalProps> = ({
                       <div className="perm-row-info">
                         <div className="perm-row-name">
                           {PERMISSION_LABELS[perm.code] ?? perm.name}
+                          <span className={`perm-status-pill ${localEffective ? 'allowed' : 'blocked'}`}>
+                            {localEffective ? 'Được phép' : 'Bị chặn'}
+                          </span>
+                          <span className="perm-role-hint">
+                            Role: {perm.fromRole ? 'Có' : 'Không'}
+                          </span>
                           {isChanged && (
                             <span className="perm-changed-badge">thay đổi</span>
                           )}
@@ -339,35 +345,41 @@ export const PermissionModal: React.FC<PermissionModalProps> = ({
                       <div className="perm-toggle-group">
                         {/* Kế thừa từ role */}
                         {(canAction('PERMISSION_UPDATE') && !protectedRole) && (<button
+                          type="button"
                           className={`perm-toggle-btn inherited ${currentState === 'inherited' ? 'active' : ''}`}
                           onClick={() => handleToggle([perm.code], 'inherited')}
-                          title={`Kế thừa từ role (${perm.fromRole ? 'có quyền' : 'không có'})`}
+                          title={`Kế thừa mặc định từ role (${perm.fromRole ? 'có quyền' : 'không có quyền'})`}
                           id={`perm-inherit-${perm.code}`}
                           disabled={saving || protectedRole}
                         >
-                          <MinusCircle size={14} />
+                          <MinusCircle size={13} />
+                          <span>Mặc định</span>
                         </button>) }
 
                         {/* Grant */}
                         {(canAction('PERMISSION_UPDATE') && !protectedRole) && (<button
+                          type="button"
                           className={`perm-toggle-btn grant ${currentState === 'grant' ? 'active' : ''}`}
                           onClick={() => handleToggle([perm.code], 'grant')}
-                          title="Cấp thêm quyền này"
+                          title="Cấp thêm quyền này (ghi đè role)"
                           id={`perm-grant-${perm.code}`}
                           disabled={saving || protectedRole}
                         >
-                          <CheckCircle2 size={14} />
+                          <CheckCircle2 size={13} />
+                          <span>Cấp</span>
                         </button>) }
 
                         {/* Deny */}
                         {(canAction('PERMISSION_UPDATE') && !protectedRole) && (<button
+                          type="button"
                           className={`perm-toggle-btn deny ${currentState === 'deny' ? 'active' : ''}`}
                           onClick={() => handleToggle([perm.code], 'deny')}
-                          title="Thu hồi quyền này"
+                          title="Thu hồi / chặn quyền này (ghi đè role)"
                           id={`perm-deny-${perm.code}`}
                           disabled={saving || protectedRole}
                         >
-                          <XCircle size={14} />
+                          <XCircle size={13} />
+                          <span>Thu hồi</span>
                         </button>) }
                       </div>
                     </div>

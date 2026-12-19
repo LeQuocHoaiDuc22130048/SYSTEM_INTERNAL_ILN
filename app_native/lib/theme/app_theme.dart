@@ -39,6 +39,12 @@ class AppTheme {
     bodyLarge: TextStyle(fontSize: 16, color: AppColors.textPrimaryLight),
     bodyMedium: TextStyle(fontSize: 14, color: AppColors.textSecondaryLight),
     bodySmall: TextStyle(fontSize: 12, color: AppColors.textSecondaryLight),
+    labelLarge: TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      height: 1.35,
+      leadingDistribution: TextLeadingDistribution.even,
+    ),
   );
 
   static const TextTheme _baseDarkTextTheme = TextTheme(
@@ -75,6 +81,12 @@ class AppTheme {
     bodyLarge: TextStyle(fontSize: 16, color: AppColors.textPrimaryDark),
     bodyMedium: TextStyle(fontSize: 14, color: AppColors.textSecondaryDark),
     bodySmall: TextStyle(fontSize: 12, color: AppColors.textSecondaryDark),
+    labelLarge: TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      height: 1.35,
+      leadingDistribution: TextLeadingDistribution.even,
+    ),
   );
 
   static ThemeData get lightTheme {
@@ -143,8 +155,23 @@ class AppTheme {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        minimumSize: const Size(64, 46),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
       ),
     ),
 
@@ -248,8 +275,23 @@ class AppTheme {
         backgroundColor: AppColors.brandBlue,
         foregroundColor: Colors.white,
         elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        minimumSize: const Size(64, 46),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
       ),
     ),
 

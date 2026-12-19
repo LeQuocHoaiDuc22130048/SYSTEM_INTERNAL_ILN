@@ -59,8 +59,9 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
   onOpenCustomerHub,
 }) => {
   const canAction = usePermissionCheck();
+  const canView = hasPermission(currentUser ?? null, 'CUSTOMER_VIEW');
   const canManage = hasPermission(currentUser ?? null, 'CUSTOMER_MANAGE');
-  const canManagePortalSupport = hasPermission(currentUser ?? null, 'CUSTOMER_ACCOUNTS_MANAGE') || canManage;
+  const canManagePortalSupport = hasPermission(currentUser ?? null, 'CUSTOMER_ACCOUNT_MANAGE');
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -119,6 +120,12 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
 
   // Fetch customers
   const fetchCustomersList = useCallback(async () => {
+    if (!canView) {
+      setCustomerPage(null);
+      setLoading(false);
+      setErrorMsg('Bạn không có quyền xem danh sách khách hàng.');
+      return;
+    }
     const seq = ++requestSeqRef.current;
     setLoading(true);
     setErrorMsg(null);
@@ -145,7 +152,7 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
       showToast(res.message || 'Lỗi tải danh sách khách hàng');
     }
     setLoading(false);
-  }, [debouncedKeyword, activeFilter, typeFilter, page, showToast]);
+  }, [canView, debouncedKeyword, activeFilter, typeFilter, page, showToast]);
 
   useEffect(() => {
     fetchCustomersList();

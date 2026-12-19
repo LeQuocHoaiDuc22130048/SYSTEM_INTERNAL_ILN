@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app/app_routes.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_typography.dart';
+import 'login_page.dart';
 
 /// Đường dẫn ảnh và hàm precache cho chuỗi màn hình Onboarding.
 class OnboardingAssets {
@@ -141,6 +142,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!_precached) {
       _precached = true;
       OnboardingAssets.precache(context);
+      LoginAssets.precache(context);
     }
   }
 

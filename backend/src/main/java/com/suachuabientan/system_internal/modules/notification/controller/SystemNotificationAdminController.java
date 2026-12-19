@@ -27,7 +27,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/admin/notifications")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyAuthority('NOTIFICATION_MANAGE', 'PERMISSION_VIEW', 'BANNER_MANAGE') or hasRole('SUPER_ADMIN')")
+@PreAuthorize("hasAnyAuthority('NOTIFICATION_MANAGE', 'PERMISSION_VIEW') or hasRole('SUPER_ADMIN')")
 public class SystemNotificationAdminController {
 
     private final SystemNotificationManagementService managementService;

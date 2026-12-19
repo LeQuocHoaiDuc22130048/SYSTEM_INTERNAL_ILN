@@ -280,12 +280,10 @@ extension UserRolePermissions on UserRole {
       AppPermission.viewAttendance,
       AppPermission.viewProfile,
       AppPermission.updateOwnProfile,
-      AppPermission.viewCustomers,
     };
 
     const employeePermissions = {
       ...basePermissions,
-      AppPermission.manageCustomers,
     };
 
     const technicianPermissions = {
@@ -295,6 +293,8 @@ extension UserRolePermissions on UserRole {
       AppPermission.manageRepairOrders,
       AppPermission.updateRepairOrderStatus,
       AppPermission.assignRepairOrders,
+      AppPermission.publishRepairCustomerUpdates,
+      AppPermission.manageRepairQuotations,
       AppPermission.viewCustomers,
       AppPermission.viewProfile,
       AppPermission.updateOwnProfile,
@@ -302,6 +302,7 @@ extension UserRolePermissions on UserRole {
 
     const warehousePermissions = {
       ...basePermissions,
+      AppPermission.viewCustomers,
       AppPermission.viewNotifications,
     };
 
@@ -310,7 +311,13 @@ extension UserRolePermissions on UserRole {
       AppPermission.manageBanners,
       AppPermission.deleteRepairOrders,
       ...employeePermissions,
+      AppPermission.viewCustomers,
+      AppPermission.manageCustomers,
+      AppPermission.manageCustomerAccounts,
+      AppPermission.publishRepairCustomerUpdates,
+      AppPermission.manageRepairQuotations,
       AppPermission.viewNotifications,
+      AppPermission.manageNotifications,
       AppPermission.assignRepairOrders,
       AppPermission.manageAttendance,
       AppPermission.manageEmployees,

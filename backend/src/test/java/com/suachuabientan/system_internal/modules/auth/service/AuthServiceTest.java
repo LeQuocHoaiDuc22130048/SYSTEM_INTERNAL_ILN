@@ -456,4 +456,248 @@ class AuthServiceTest {
         );
         verify(customerAccountRepo).save(any());
     }
+
+    @Test
+    void createSystemUserBySuperAdminActivatesImmediatelyAndAutoGeneratesEmployeeCode() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(actorId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "  tech.minh  ",
+                "Secret123",
+                "  Lê Văn Minh  ",
+                "TECHNICIAN",
+                "  Kỹ Thuật  ",
+                "0912345678",
+                "  456 Điện Biên Phủ, TP.HCM  ",
+                null
+        );
+
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(superAdmin));
+        when(userRepository.existsByUsername("tech.minh")).thenReturn(false);
+        when(employeeCodeGenerator.generate("Kỹ Thuật")).thenReturn("KyThuat-2026-001");
+        when(passwordEncoder.encode("Secret123")).thenReturn("encoded-secret");
+
+        UUID createdUserId = UUID.randomUUID();
+        ArgumentCaptor<UserEntity> userCaptor = ArgumentCaptor.forClass(UserEntity.class);
+        when(userRepository.saveAndFlush(userCaptor.capture())).thenAnswer(inv -> {
+            UserEntity saved = inv.getArgument(0);
+            saved.setId(createdUserId);
+            return saved;
+        });
+        when(userMapper.toResponse(any(UserEntity.class))).thenAnswer(inv -> {
+            UserEntity u = inv.getArgument(0);
+            return new com.suachuabientan.system_internal.modules.auth.dto.response.UserResponse(
+                    u.getId(), u.getUsername(), u.getFullName(), u.getEmployeeCode(),
+                    u.getDepartment(), u.getPhone(), u.getRole().name(), u.getStatus().name(),
+                    u.getAvatarUrl(), u.getFaceEnrolled(), u.getApprovedAt(), u.getCreatedAt()
+            );
+        });
+
+        var response = authService.createSystemUser(req, actorId);
+
+        UserEntity saved = userCaptor.getValue();
+        assertEquals("tech.minh", saved.getUsername());
+        assertEquals("encoded-secret", saved.getPasswordHash());
+        assertEquals("Lê Văn Minh", saved.getFullName());
+        assertEquals("Kỹ Thuật", saved.getDepartment());
+        assertEquals("KyThuat-2026-001", saved.getEmployeeCode());
+        assertEquals("0912345678", saved.getPhone());
+        assertEquals("456 Điện Biên Phủ, TP.HCM", saved.getAddress());
+        assertEquals(UserRole.TECHNICIAN, saved.getRole());
+        assertEquals(UserStatus.ACTIVE, saved.getStatus());
+        assertEquals(actorId, saved.getApprovedBy());
+        assertFalse(saved.getFaceEnrolled());
+        assertEquals("KyThuat-2026-001", response.employeeCode());
+        assertEquals("ACTIVE", response.status());
+        verify(rbacService).ensurePrimaryRoleAssigned(createdUserId, UserRole.TECHNICIAN);
+    }
+
+    @Test
+    void createSystemUserUsesCustomEmployeeCodeWhenProvided() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(actorId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "kho.tuan",
+                "Secret123",
+                "Trần Anh Tuấn",
+                "WAREHOUSE",
+                "Kho",
+                "",
+                "",
+                "  NV-KHO-09  "
+        );
+
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(superAdmin));
+        when(userRepository.existsByUsername("kho.tuan")).thenReturn(false);
+        when(userRepository.existsByEmployeeCode("NV-KHO-09")).thenReturn(false);
+        when(passwordEncoder.encode("Secret123")).thenReturn("encoded-secret");
+
+        UUID createdUserId = UUID.randomUUID();
+        ArgumentCaptor<UserEntity> userCaptor = ArgumentCaptor.forClass(UserEntity.class);
+        when(userRepository.saveAndFlush(userCaptor.capture())).thenAnswer(inv -> {
+            UserEntity saved = inv.getArgument(0);
+            saved.setId(createdUserId);
+            return saved;
+        });
+        when(userMapper.toResponse(any(UserEntity.class))).thenAnswer(inv -> {
+            UserEntity u = inv.getArgument(0);
+            return new com.suachuabientan.system_internal.modules.auth.dto.response.UserResponse(
+                    u.getId(), u.getUsername(), u.getFullName(), u.getEmployeeCode(),
+                    u.getDepartment(), u.getPhone(), u.getRole().name(), u.getStatus().name(),
+                    u.getAvatarUrl(), u.getFaceEnrolled(), u.getApprovedAt(), u.getCreatedAt()
+            );
+        });
+
+        authService.createSystemUser(req, actorId);
+
+        assertEquals("NV-KHO-09", userCaptor.getValue().getEmployeeCode());
+        assertNull(userCaptor.getValue().getPhone());
+        assertNull(userCaptor.getValue().getAddress());
+        verify(employeeCodeGenerator, never()).generate(any());
+        verify(rbacService).ensurePrimaryRoleAssigned(createdUserId, UserRole.WAREHOUSE);
+    }
+
+    @Test
+    void createSystemUserRejectsCustomerRole() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(actorId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "khach01", "Secret123", "Khách Hàng", "CUSTOMER", null, null, null, null
+        );
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(superAdmin));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> authService.createSystemUser(req, actorId));
+        assertEquals(400, ex.getStatusCode());
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createSystemUserRejectsInvalidRole() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(actorId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "user01", "Secret123", "User 01", "UNKNOWN_ROLE", null, null, null, null
+        );
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(superAdmin));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> authService.createSystemUser(req, actorId));
+        assertEquals(400, ex.getStatusCode());
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createSystemUserRejectsDuplicateUsername() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(actorId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "existing.user", "Secret123", "Trùng Tên", "EMPLOYEE", null, null, null, null
+        );
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(superAdmin));
+        when(userRepository.existsByUsername("existing.user")).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> authService.createSystemUser(req, actorId));
+        assertEquals(409, ex.getStatusCode());
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createSystemUserRejectsDuplicateEmployeeCode() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(actorId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "new.user", "Secret123", "Nhân Viên Mới", "EMPLOYEE", "Kỹ Thuật", null, null, "NV-001"
+        );
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(superAdmin));
+        when(userRepository.existsByUsername("new.user")).thenReturn(false);
+        when(userRepository.existsByEmployeeCode("NV-001")).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> authService.createSystemUser(req, actorId));
+        assertEquals(409, ex.getStatusCode());
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void adminCannotCreateAdminOrSuperAdminAccount() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity admin = new UserEntity();
+        admin.setId(actorId);
+        admin.setRole(UserRole.ADMIN);
+
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(admin));
+
+        var createAdminReq = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "new.admin", "Secret123", "Admin Mới", "ADMIN", null, null, null, null
+        );
+        BusinessException ex1 = assertThrows(BusinessException.class,
+                () -> authService.createSystemUser(createAdminReq, actorId));
+        assertEquals(403, ex1.getStatusCode());
+
+        var createSuperAdminReq = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "new.root", "Secret123", "Root Mới", "SUPER_ADMIN", null, null, null, null
+        );
+        BusinessException ex2 = assertThrows(BusinessException.class,
+                () -> authService.createSystemUser(createSuperAdminReq, actorId));
+        assertEquals(403, ex2.getStatusCode());
+
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void adminCanCreateManagerOrStaffAccount() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity admin = new UserEntity();
+        admin.setId(actorId);
+        admin.setRole(UserRole.ADMIN);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest(
+                "manager.lan", "Secret123", "Phạm Thị Lan", "MANAGER", "Điều Hành", null, null, null
+        );
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(admin));
+        when(userRepository.existsByUsername("manager.lan")).thenReturn(false);
+        when(employeeCodeGenerator.generate("Điều Hành")).thenReturn("DieuHanh-2026-001");
+        when(passwordEncoder.encode("Secret123")).thenReturn("encoded-secret");
+
+        UUID createdUserId = UUID.randomUUID();
+        when(userRepository.saveAndFlush(any(UserEntity.class))).thenAnswer(inv -> {
+            UserEntity saved = inv.getArgument(0);
+            saved.setId(createdUserId);
+            return saved;
+        });
+        when(userMapper.toResponse(any(UserEntity.class))).thenAnswer(inv -> {
+            UserEntity u = inv.getArgument(0);
+            return new com.suachuabientan.system_internal.modules.auth.dto.response.UserResponse(
+                    u.getId(), u.getUsername(), u.getFullName(), u.getEmployeeCode(),
+                    u.getDepartment(), u.getPhone(), u.getRole().name(), u.getStatus().name(),
+                    u.getAvatarUrl(), u.getFaceEnrolled(), u.getApprovedAt(), u.getCreatedAt()
+            );
+        });
+
+        var response = authService.createSystemUser(req, actorId);
+
+        assertEquals("MANAGER", response.role());
+        assertEquals("ACTIVE", response.status());
+        verify(rbacService).ensurePrimaryRoleAssigned(createdUserId, UserRole.MANAGER);
+    }
 }

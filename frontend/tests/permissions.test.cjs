@@ -23,3 +23,21 @@ test('CUSTOMER has Vietnamese label and is excluded from internal assignable rol
   assert.equal(mod.exports.ROLE_LABELS.CUSTOMER, 'Khách hàng');
   assert.equal('CUSTOMER' in mod.exports.INTERNAL_ROLE_LABELS, false);
 });
+
+test('EMPLOYEE default permissions exclude customer list and management access', () => {
+  const employeeDefaults = mod.exports.ROLE_DEFAULT_PERMISSIONS.EMPLOYEE;
+  assert.equal(employeeDefaults.includes('CUSTOMER_VIEW'), false);
+  assert.equal(employeeDefaults.includes('CUSTOMER_CREATE'), false);
+  assert.equal(employeeDefaults.includes('CUSTOMER_UPDATE'), false);
+});
+
+test('customer-requests tab requires CUSTOMER_VIEW and is not leaked via REPAIR_VIEW', () => {
+  const tabCompiled = ts.transpileModule(fs.readFileSync('src/utils/tabPermissions.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const tabMod = { exports: {} };
+  new Function('require', 'exports', tabCompiled)(() => mod.exports, tabMod.exports);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'EMPLOYEE', permissions: ['REPAIR_VIEW'] }, 'customer-requests'), false);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'EMPLOYEE', permissions: ['REPAIR_VIEW'] }, 'customers'), false);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'EMPLOYEE', permissions: ['CUSTOMER_VIEW'] }, 'customer-requests'), true);
+});

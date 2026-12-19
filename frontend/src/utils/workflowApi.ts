@@ -136,12 +136,17 @@ export async function deleteRepairWorkflowStep(id: string): Promise<ApiResult<vo
 export async function uploadRepairStatusMedia(
   orderId: string,
   file: File,
-  caption?: string
+  caption?: string,
+  mediaType?: 'IMAGE' | 'VIDEO'
 ): Promise<ApiResult<RepairMedia>> {
   try {
     const formData = new FormData();
     formData.append('file', file);
-    const query = caption && caption.trim() ? `?caption=${encodeURIComponent(caption.trim())}` : '';
+    const params = new URLSearchParams();
+    if (mediaType) params.set('type', mediaType);
+    if (caption && caption.trim()) params.set('caption', caption.trim());
+    const qs = params.toString();
+    const query = qs ? `?${qs}` : '';
     const res = await fetch(`/api/v1/repair-orders/${orderId}/status-media${query}`, {
       method: 'POST',
       headers: getAuthHeaders(),
@@ -153,7 +158,7 @@ export async function uploadRepairStatusMedia(
     }
     return {
       success: false,
-      message: json?.message || 'Không thể tải ảnh trạng thái',
+      message: json?.message || 'Không thể tải ảnh/video trạng thái',
       statusCode: res.status,
     };
   } catch (err: any) {

@@ -52,6 +52,13 @@ type DataSource = 'api' | 'error' | 'loading';
 /** Tab đang hiển thị */
 type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'services' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
 
+const ALL_VALID_TABS: ActiveTab[] = [
+  'dashboard', 'orders', 'quotations', 'customers', 'customer-requests',
+  'warehouse', 'locations', 'monthly', 'daily', 'schedule',
+  'devices', 'updates', 'banners', 'services',
+  'accounts', 'notifications', 'terminal', 'media-cleanup',
+];
+
 /** Dữ liệu target để mở EditModal */
 interface EditModalTarget {
   employee: any;
@@ -136,15 +143,25 @@ function App() {
   const [searchTerm, setSearchTerm] = useState<string>('');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'schedule', 'devices', 'updates', 'banners', 'services', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
     const hash = window.location.hash.replace('#', '') as ActiveTab;
-    if (validTabs.includes(hash)) return hash;
+    if (ALL_VALID_TABS.includes(hash)) return hash;
 
     const saved = localStorage.getItem('activeTab') as ActiveTab;
-    if (validTabs.includes(saved)) return saved;
+    if (ALL_VALID_TABS.includes(saved)) return saved;
 
     return 'dashboard';
   });
+
+  // Tự động chuyển về tab hợp lệ đầu tiên nếu quyền của user bị thu hồi hoặc đổi tài khoản
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser || currentUser.role === 'CUSTOMER') return;
+    if (!canAccessTab(currentUser, activeTab)) {
+      const firstAllowed = ALL_VALID_TABS.find(tab => canAccessTab(currentUser, tab));
+      if (firstAllowed && firstAllowed !== activeTab) {
+        setActiveTab(firstAllowed);
+      }
+    }
+  }, [isAuthenticated, currentUser, activeTab]);
 
   // Tự động lưu tab đang chọn vào localStorage & cập nhật hash URL khi chuyển tab
   useEffect(() => {
@@ -156,10 +173,9 @@ function App() {
 
   // Lắng nghe sự kiện hashchange khi người dùng bấm nút Back/Forward trên trình duyệt
   useEffect(() => {
-    const validTabs: ActiveTab[] = ['dashboard', 'monthly', 'daily', 'schedule', 'devices', 'updates', 'banners', 'services', 'orders', 'quotations', 'customers', 'customer-requests', 'warehouse', 'locations', 'accounts', 'terminal', 'media-cleanup'];
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '') as ActiveTab;
-      if (validTabs.includes(hash)) {
+      if (ALL_VALID_TABS.includes(hash)) {
         setActiveTab(hash);
       }
     };
@@ -331,8 +347,13 @@ function App() {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('currentUser');
+    localStorage.removeItem('activeTab');
+    if (window.location.hash && window.location.hash !== '#portal' && window.location.hash !== '#track') {
+      window.location.hash = '';
+    }
     setIsAuthenticated(false);
     setCurrentUser(null);
+    setActiveTab('dashboard');
     showToast('Đăng xuất thành công.');
   }, [showToast]);
 
@@ -624,6 +645,11 @@ function App() {
           setCurrentUser(userInfo);
           if (userInfo?.role === 'CUSTOMER') {
             setIsPortalMode(true);
+          } else {
+            const firstAllowed = ALL_VALID_TABS.find(tab => canAccessTab(userInfo, tab)) ?? 'dashboard';
+            if (!canAccessTab(userInfo, activeTab)) {
+              setActiveTab(firstAllowed);
+            }
           }
         }}
         showToast={showToast}
