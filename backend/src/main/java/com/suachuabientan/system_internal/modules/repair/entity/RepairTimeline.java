@@ -53,4 +53,11 @@ public class RepairTimeline {
 
     @Column(name = "status_code", length = 30)
     private String statusCode;
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = Instant.now();
+        }
+    }
 }

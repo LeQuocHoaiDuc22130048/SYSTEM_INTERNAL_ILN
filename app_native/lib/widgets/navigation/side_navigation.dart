@@ -113,7 +113,7 @@ class SideNavigation extends StatelessWidget {
                 if (auth.can(AppPermission.viewRepairOrders))
                   _SideNavItem(
                     icon: LucideIcons.wrench,
-                    label: '\u0110\u01A1n s\u1EEDa ch\u1EEFa',
+                    label: 'Đơn hàng & Biến tần',
                     isSelected: currentIndex == MainTabs.repairOrders,
                     onTap: () => onIndexChanged(MainTabs.repairOrders),
                     isExpanded: isExpanded,

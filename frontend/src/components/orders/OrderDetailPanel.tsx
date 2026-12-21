@@ -13,16 +13,23 @@ import {
   CheckCircle2,
   Link2,
   RefreshCw,
+  Zap,
+  Clock,
+  Check,
 } from '@/components/icons';
 import { isOrderAwaitingCustomerConfirmation, type RepairOrder, type TimelineEvent } from '../../types/orders';
 import type { RepairWorkflowStep } from '../../types/workflow';
 import type { UserInfo } from '../../mockData';
 import type { Customer } from '../../types/customer';
+import type { InverterTransferRequest } from '../../types/warehouse';
 import { hasPermission } from '../../utils/permissions';
+import { getAuthHeaders, getJsonAuthHeaders } from '../../utils/auth';
 import { getCustomers, linkRepairOrderCustomer } from '../../utils/customerApi';
 import { isVideoMediaItem } from '../../utils/statusMediaUtils';
 import { OrderCustomerPublishSection } from './OrderCustomerPublishSection';
 import { OrderQuotationSection } from './OrderQuotationSection';
+import { OrderInverterQrCard } from './OrderInverterQrCard';
+import { InverterTransferRequestModal } from './InverterTransferRequestModal';
 
 interface OrderDetailPanelProps {
   selectedOrder: RepairOrder;
@@ -109,6 +116,80 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   const [linkReason, setLinkReason] = useState('');
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState('');
+
+  // Transfer to Inverter Warehouse state
+  const [transferReq, setTransferReq] = useState<InverterTransferRequest | null>(null);
+  const [loadingTransfer, setLoadingTransfer] = useState(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [reviewingTransfer, setReviewingTransfer] = useState(false);
+
+  const isAdminUser = ['SUPER_ADMIN', 'ADMIN'].includes((currentUser?.role || '').toUpperCase());
+
+  const fetchTransferStatus = React.useCallback(async () => {
+    setLoadingTransfer(true);
+    try {
+      const res = await fetch(`/api/v1/inverters/transfer-requests/by-order/${selectedOrder.id}`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setTransferReq(json?.data || null);
+      } else {
+        setTransferReq(null);
+      }
+    } catch {
+      setTransferReq(null);
+    } finally {
+      setLoadingTransfer(false);
+    }
+  }, [selectedOrder.id]);
+
+  useEffect(() => {
+    fetchTransferStatus();
+  }, [fetchTransferStatus]);
+
+  const handleQuickReviewTransfer = async (action: 'APPROVE' | 'REJECT') => {
+    if (!transferReq) return;
+    let reviewNote: string | undefined;
+    if (action === 'REJECT') {
+      const reason = window.prompt('Nhập lý do từ chối yêu cầu chuyển biến tần qua kho:');
+      if (reason === null) return;
+      reviewNote = reason.trim() || undefined;
+    } else {
+      if (!window.confirm(`Chấp nhận chuyển biến tần "${transferReq.inverterName}" vào Kho Biến Tần?`)) {
+        return;
+      }
+    }
+
+    setReviewingTransfer(true);
+    try {
+      const endpoint =
+        action === 'APPROVE'
+          ? `/api/v1/inverters/transfer-requests/${transferReq.id}/approve`
+          : `/api/v1/inverters/transfer-requests/${transferReq.id}/reject`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: getJsonAuthHeaders(),
+        body: JSON.stringify({ reviewNote }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.data) {
+        setTransferReq(json.data);
+        showToast?.(
+          action === 'APPROVE'
+            ? `Đã chấp nhận chuyển biến tần vào Kho (QR: ${json.data.createdInverterQrCode || 'đã tạo'})!`
+            : 'Đã từ chối yêu cầu chuyển kho.'
+        );
+        onRefreshOrder?.();
+      } else {
+        showToast?.(json?.message || 'Không thể xử lý yêu cầu chuyển kho');
+      }
+    } catch {
+      showToast?.('Lỗi kết nối máy chủ');
+    } finally {
+      setReviewingTransfer(false);
+    }
+  };
 
   useEffect(() => {
     if (!isLinkModalOpen || !canViewCustomers) return;
@@ -285,6 +366,144 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
             <strong>Cảnh báo: Chờ xác nhận từ khách hàng</strong>
             <span>Đơn sửa chữa này chưa được khách hàng xác nhận phương án hoặc báo giá.</span>
           </div>
+        </div>
+      )}
+
+      {/* Mã QR Biến Tần (Theo Số S/N) */}
+      <div className="detail-content-section">
+        <OrderInverterQrCard order={selectedOrder} showToast={showToast} />
+      </div>
+
+      {/* Chuyển biến tần qua Kho Biến Tần */}
+      {selectedOrder.status !== 'CANCELLED' && (
+        <div className="detail-content-section">
+          <div
+            style={{
+              backgroundColor:
+                transferReq?.status === 'APPROVED'
+                  ? '#f0fdf4'
+                  : transferReq?.status === 'PENDING'
+                    ? '#fffbeb'
+                    : '#f8fafc',
+              border:
+                transferReq?.status === 'APPROVED'
+                  ? '1px solid #86efac'
+                  : transferReq?.status === 'PENDING'
+                    ? '1.5px solid #f59e0b'
+                    : '1px solid #cbd5e1',
+              borderRadius: '12px',
+              padding: '12px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Zap size={18} style={{ color: '#0284c7' }} />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
+                    Chuyển biến tần qua Kho Biến Tần
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#475569' }}>
+                    {loadingTransfer
+                      ? 'Đang kiểm tra trạng thái chuyển kho...'
+                      : transferReq?.status === 'APPROVED'
+                        ? `Đã nhập Kho Biến Tần · QR: ${transferReq.createdInverterQrCode || 'Đã cấp'} · Vị trí: ${transferReq.targetLocation || 'Kho chung'}`
+                        : transferReq?.status === 'PENDING'
+                          ? `Đang chờ Admin duyệt (Yêu cầu bởi ${transferReq.requestedByName})`
+                          : transferReq?.status === 'REJECTED'
+                            ? `Yêu cầu trước bị từ chối${transferReq.reviewNote ? `: "${transferReq.reviewNote}"` : ''}. Có thể gửi lại yêu cầu mới.`
+                            : 'Tạo yêu cầu chuyển biến tần đang sửa chữa sang Kho Biến Tần để Admin duyệt.'}
+                  </div>
+                </div>
+              </div>
+
+              {transferReq?.status === 'APPROVED' ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#15803d', fontWeight: 700, fontSize: '0.82rem', background: '#dcfce7', padding: '4px 10px', borderRadius: '999px' }}>
+                  <CheckCircle2 size={14} /> Đã vào kho
+                </span>
+              ) : transferReq?.status === 'PENDING' ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#b45309', fontWeight: 700, fontSize: '0.8rem', background: '#fef3c7', padding: '4px 10px', borderRadius: '999px' }}>
+                    <Clock size={13} /> Chờ Admin duyệt
+                  </span>
+                  {isAdminUser && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={reviewingTransfer}
+                        onClick={() => handleQuickReviewTransfer('APPROVE')}
+                        style={{
+                          backgroundColor: '#16a34a',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '7px',
+                          padding: '5px 10px',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <Check size={13} /> Chấp nhận
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reviewingTransfer}
+                        onClick={() => handleQuickReviewTransfer('REJECT')}
+                        style={{
+                          backgroundColor: '#ffffff',
+                          color: '#dc2626',
+                          border: '1px solid #fecaca',
+                          borderRadius: '7px',
+                          padding: '5px 10px',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Từ chối
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsTransferModalOpen(true)}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '7px 12px',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Zap size={14} /> Chuyển qua Kho Biến Tần
+                </button>
+              )}
+            </div>
+          </div>
+
+          <InverterTransferRequestModal
+            isOpen={isTransferModalOpen}
+            order={selectedOrder}
+            onClose={() => setIsTransferModalOpen(false)}
+            onSuccess={(created) => {
+              setTransferReq(created);
+              onRefreshOrder?.();
+            }}
+            showToast={showToast}
+          />
         </div>
       )}
 

@@ -113,7 +113,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         const items: SystemNotification[] = data?.data?.content ?? [];
         setNotifications(items);
 
-        // Kiểm tra xem có thông báo mất kết nối máy chấm công mới chưa đọc không
         for (const item of items) {
           if (!item.isRead && item.type === 'ATTENDANCE_DEVICE_DISCONNECTED') {
             if (!seenAlertIdsRef.current.has(item.id)) {
@@ -121,13 +120,18 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               playAlertChime();
               showToast?.(`⚠️ CẢNH BÁO: ${item.title} - ${item.body}`);
 
-              // Hiển thị Desktop browser notification nếu được cấp quyền
               if ('Notification' in window && Notification.permission === 'granted') {
                 new Notification(item.title, {
                   body: item.body,
                   icon: '/favicon.ico',
                 });
               }
+            }
+          } else if (!item.isRead && item.type === 'INVERTER_TRANSFER_REQUESTED') {
+            if (!seenAlertIdsRef.current.has(item.id)) {
+              seenAlertIdsRef.current.add(item.id);
+              playAlertChime();
+              showToast?.(`⚡ ${item.title}`);
             }
           }
         }
@@ -185,6 +189,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       item.refType === 'REPAIR_QUOTATION'
     ) {
       onNavigateToTab?.('quotations');
+      setIsOpen(false);
+    } else if (
+      item.type.startsWith('INVERTER_TRANSFER_') ||
+      item.refType === 'INVERTER_TRANSFER'
+    ) {
+      onNavigateToTab?.('warehouse');
       setIsOpen(false);
     } else if (
       item.type.startsWith('CUSTOMER_REPAIR_REQUEST_') ||

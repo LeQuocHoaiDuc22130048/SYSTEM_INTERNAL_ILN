@@ -4,7 +4,6 @@ import {
   Wrench,
   Plus,
   X,
-  Trash2,
   Search,
   RefreshCw,
   Camera,
@@ -29,6 +28,7 @@ import { STATUS_MEDIA_ACCEPT, validateStatusMediaFile } from '../utils/statusMed
 import { normalizeCustomerName } from '../utils/customerNameHelper';
 import { OrderListPanel } from './orders/OrderListPanel';
 import { OrderDetailPanel } from './orders/OrderDetailPanel';
+import { OrderInverterQrModal } from './orders/OrderInverterQrCard';
 import { RepairWorkflowConfigModal } from './orders/RepairWorkflowConfigModal';
 import './OrdersTab.css';
 
@@ -68,6 +68,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  const [createdOrderForQr, setCreatedOrderForQr] = useState<RepairOrder | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState<boolean>(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState<boolean>(false);
@@ -369,19 +370,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     }
   };
 
-  // Form device list handlers
-  const handleAddFormDevice = () => {
-    setFormDevices([
-      ...formDevices,
-      { deviceName: '', deviceType: '', serialNumber: '', underWarranty: false, warrantyExpiry: '', description: '' },
-    ]);
-  };
-
-  const handleRemoveFormDevice = (index: number) => {
-    if (formDevices.length === 1) return;
-    setFormDevices(formDevices.filter((_, i) => i !== index));
-  };
-
+  // Form device handler (1 biến tần / đơn)
   const handleDeviceChange = (index: number, key: keyof Omit<RepairDevice, 'id'>, val: any) => {
     const updated = [...formDevices];
     updated[index] = { ...updated[index], [key]: val };
@@ -461,15 +450,25 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       }
     }
     if (formDevices.some((d) => !d.deviceName.trim())) {
-      showToast('Vui lòng điền tên thiết bị');
+      showToast('Vui lòng điền tên biến tần');
+      return;
+    }
+    const primaryDevice = formDevices[0];
+    if (!primaryDevice?.serialNumber?.trim()) {
+      showToast('Vui lòng nhập số Serial (S/N) của biến tần để tạo mã QR');
       return;
     }
 
     const payload: any = {
-      devices: formDevices.map((d) => ({
-        ...d,
-        warrantyExpiry: d.underWarranty && d.warrantyExpiry ? d.warrantyExpiry : undefined,
-      })),
+      devices: [
+        {
+          ...primaryDevice,
+          deviceName: primaryDevice.deviceName.trim(),
+          deviceType: primaryDevice.deviceType?.trim() || undefined,
+          serialNumber: primaryDevice.serialNumber.trim(),
+          warrantyExpiry: primaryDevice.underWarranty && primaryDevice.warrantyExpiry ? primaryDevice.warrantyExpiry : undefined,
+        },
+      ],
     };
 
     if (customerMode === 'SELECT' && selectedCustomer) {
@@ -489,8 +488,13 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       });
 
       if (response.ok) {
-        showToast('Tạo đơn sửa chữa thành công!');
+        const result = await response.json().catch(() => null);
+        showToast('Tạo đơn hàng và mã QR biến tần thành công!');
         setIsCreateModalOpen(false);
+        if (result?.data) {
+          setSelectedOrder(result.data);
+          setCreatedOrderForQr(result.data);
+        }
         fetchOrders();
       } else {
         const errData = await response.json();
@@ -507,15 +511,28 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     setCustomerName(order.customerName);
     setCustomerPhone(order.customerPhone || '');
     setFormDevices(
-      order.devices.map((d) => ({
-        deviceName: d.deviceName,
-        deviceType: d.deviceType || '',
-        serialNumber: d.serialNumber || '',
-        underWarranty: d.underWarranty,
-        warrantyExpiry: d.warrantyExpiry ? d.warrantyExpiry.split('T')[0] : '',
-        description: d.description || '',
-        assignedToId: d.assignedTo?.id || undefined,
-      }))
+      order.devices.length > 0
+        ? [
+            {
+              deviceName: order.devices[0].deviceName,
+              deviceType: order.devices[0].deviceType || '',
+              serialNumber: order.devices[0].serialNumber || order.serialNumber || '',
+              underWarranty: order.devices[0].underWarranty,
+              warrantyExpiry: order.devices[0].warrantyExpiry ? order.devices[0].warrantyExpiry.split('T')[0] : '',
+              description: order.devices[0].description || '',
+              assignedTo: order.devices[0].assignedTo,
+            },
+          ]
+        : [
+            {
+              deviceName: order.deviceName || '',
+              deviceType: '',
+              serialNumber: order.serialNumber || '',
+              underWarranty: false,
+              warrantyExpiry: '',
+              description: order.description || '',
+            },
+          ]
     );
     setIsEditModalOpen(true);
   };
@@ -969,8 +986,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
           ) : (
             <div className="detail-empty-state">
               <Wrench size={48} className="empty-icon" />
-              <h3>Chọn một đơn sửa chữa</h3>
-              <p>Chọn đơn sửa chữa từ danh sách bên trái để xem thông tin chi tiết, timeline vòng đời và tệp đính kèm.</p>
+              <h3>Chọn một đơn hàng / biến tần</h3>
+              <p>Chọn đơn hàng từ danh sách bên trái để xem thông tin chi tiết, mã QR biến tần (S/N), timeline vòng đời và tệp đính kèm.</p>
             </div>
           )}
         </div>
@@ -981,7 +998,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
         <div className="orders-modal-overlay">
           <div className="orders-modal-card large">
             <div className="modal-header">
-              <h3>Tạo đơn sửa chữa mới</h3>
+              <h3>Tạo đơn hàng & Quản lý biến tần mới</h3>
               <button className="close-modal-btn" onClick={() => setIsCreateModalOpen(false)}>
                 <X size={20} />
               </button>
@@ -1119,27 +1136,15 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
               </div>
 
               <div className="form-section-title flex-header">
-                <span>Thiết bị sửa chữa ({formDevices.length})</span>
-                <button type="button" className="btn-add-device-row" onClick={handleAddFormDevice}>
-                  <Plus size={14} />
-                  Thêm thiết bị
-                </button>
+                <span>Thông tin biến tần (1 máy / đơn — Mã QR tạo theo số S/N)</span>
               </div>
 
               <div className="modal-devices-scroll">
-                {formDevices.map((device, idx) => (
+                {formDevices.slice(0, 1).map((device, idx) => (
                   <div key={idx} className="device-form-item">
-                    <div className="device-item-header">
-                      <span>Thiết bị #{idx + 1}</span>
-                      {formDevices.length > 1 && (
-                        <button type="button" className="btn-remove-device" onClick={() => handleRemoveFormDevice(idx)}>
-                          <Trash2 size={13} /> Xóa
-                        </button>
-                      )}
-                    </div>
                     <div className="form-row-grid">
                       <div className="form-group">
-                        <label>Tên thiết bị *</label>
+                        <label>Tên biến tần *</label>
                         <input
                           type="text"
                           required
@@ -1149,7 +1154,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                         />
                       </div>
                       <div className="form-group">
-                        <label>Model / Loại thiết bị</label>
+                        <label>Model / Loại biến tần</label>
                         <input
                           type="text"
                           value={device.deviceType}
@@ -1158,9 +1163,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                         />
                       </div>
                       <div className="form-group">
-                        <label>Số Serial</label>
+                        <label>Số Serial (S/N — Mã QR) *</label>
                         <input
                           type="text"
+                          required
                           value={device.serialNumber}
                           onChange={(e) => handleDeviceChange(idx, 'serialNumber', e.target.value)}
                           placeholder="SN12345678"
@@ -1330,27 +1336,15 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
               </div>
 
               <div className="form-section-title flex-header">
-                <span>Thiết bị sửa chữa ({formDevices.length})</span>
-                <button type="button" className="btn-add-device-row" onClick={handleAddFormDevice}>
-                  <Plus size={14} />
-                  Thêm thiết bị
-                </button>
+                <span>Thông tin biến tần (1 máy / đơn — Mã QR tạo theo số S/N)</span>
               </div>
 
               <div className="modal-devices-scroll">
-                {formDevices.map((device, idx) => (
+                {formDevices.slice(0, 1).map((device, idx) => (
                   <div key={idx} className="device-form-item">
-                    <div className="device-item-header">
-                      <span>Thiết bị #{idx + 1}</span>
-                      {formDevices.length > 1 && (
-                        <button type="button" className="btn-remove-device" onClick={() => handleRemoveFormDevice(idx)}>
-                          <Trash2 size={13} /> Xóa
-                        </button>
-                      )}
-                    </div>
                     <div className="form-row-grid">
                       <div className="form-group">
-                        <label>Tên thiết bị *</label>
+                        <label>Tên biến tần *</label>
                         <input
                           type="text"
                           required
@@ -1360,7 +1354,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                         />
                       </div>
                       <div className="form-group">
-                        <label>Model / Loại thiết bị</label>
+                        <label>Model / Loại biến tần</label>
                         <input
                           type="text"
                           value={device.deviceType}
@@ -1369,9 +1363,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
                         />
                       </div>
                       <div className="form-group">
-                        <label>Số Serial</label>
+                        <label>Số Serial (S/N — Mã QR) *</label>
                         <input
                           type="text"
+                          required
                           value={device.serialNumber}
                           onChange={(e) => handleDeviceChange(idx, 'serialNumber', e.target.value)}
                           placeholder="SN12345678"
@@ -1697,6 +1692,13 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
           </div>
         </div>
       )}
+
+      {/* QR Code Modal right after creating an order */}
+      <OrderInverterQrModal
+        order={createdOrderForQr}
+        onClose={() => setCreatedOrderForQr(null)}
+        showToast={showToast}
+      />
 
       {/* Media Preview Lightbox & Video Player Modal */}
       {selectedOrder && selectedOrder.images && selectedOrder.images.length > 0 && (

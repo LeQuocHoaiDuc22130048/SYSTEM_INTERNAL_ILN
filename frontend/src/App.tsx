@@ -33,6 +33,7 @@ import { TerminalTab } from './components/TerminalTab';
 import { MediaCleanupTab } from './components/MediaCleanupTab';
 import { NotificationManagementTab } from './components/NotificationManagementTab';
 import { CustomerPortalApp } from './components/portal/CustomerPortalApp';
+import { PublicInverterView } from './components/portal/PublicInverterView';
 import { WebUpdateBanner } from './components/WebUpdateBanner';
 
 import { getAuthHeaders, getJsonAuthHeaders, createTimeoutController } from './utils/auth';
@@ -79,12 +80,30 @@ function App() {
     }
   });
 
+  const parsePublicInverterSnFromHash = (): string | null => {
+    const hash = window.location.hash || '';
+    const m = hash.match(/^#\/?inverter\/([^?#]+)/i);
+    if (m && m[1]) {
+      try {
+        return decodeURIComponent(m[1]).trim();
+      } catch {
+        return m[1].trim();
+      }
+    }
+    return null;
+  };
+
+  const [publicInverterSn, setPublicInverterSn] = useState<string | null>(() =>
+    parsePublicInverterSnFromHash()
+  );
+
   const [isPortalMode, setIsPortalMode] = useState<boolean>(() => {
     return window.location.hash === '#portal' || window.location.hash === '#track';
   });
 
   useEffect(() => {
     const handleHash = () => {
+      setPublicInverterSn(parsePublicInverterSnFromHash());
       setIsPortalMode(window.location.hash === '#portal' || window.location.hash === '#track');
     };
     window.addEventListener('hashchange', handleHash);
@@ -624,6 +643,28 @@ function App() {
     };
   }, [activeEmployees]);
 
+  if (publicInverterSn) {
+    return (
+      <PublicInverterView
+        initialSerial={publicInverterSn}
+        onNavigatePortal={() => {
+          setPublicInverterSn(null);
+          setIsPortalMode(true);
+          window.location.hash = '#portal';
+        }}
+        onNavigateLogin={
+          !isAuthenticated
+            ? () => {
+                setPublicInverterSn(null);
+                setIsPortalMode(false);
+                window.location.hash = '';
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   if (currentUser?.role === 'CUSTOMER' || (!isAuthenticated && isPortalMode)) {
     return (
       <CustomerPortalApp
@@ -887,11 +928,13 @@ function App() {
           ) : activeTab === 'locations' ? (
             <WarehouseTab
               initialMode="LOCATIONS"
+              currentUser={currentUser}
               showToast={showToast}
             />
           ) : (
             <WarehouseTab
               initialMode="ALL"
+              currentUser={currentUser}
               showToast={showToast}
             />
           )}

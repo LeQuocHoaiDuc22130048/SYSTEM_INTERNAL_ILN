@@ -36,6 +36,9 @@ public class StockMovement extends BaseEntity {
     @Column(name = "board_item_id")
     private UUID boardItemId;
 
+    @Column(name = "inverter_item_id")
+    private UUID inverterItemId;
+
     @Column(name = "storage_location_id")
     private UUID storageLocationId;
 

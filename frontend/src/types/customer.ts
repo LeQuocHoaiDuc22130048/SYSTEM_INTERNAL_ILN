@@ -191,6 +191,19 @@ export interface PortalTrackRequest {
   phone: string;
 }
 
+export interface PublicInverterLookupResponse {
+  serialNumber: string;
+  deviceName?: string | null;
+  deviceType?: string | null;
+  underWarranty?: boolean;
+  warrantyExpiry?: string | null;
+  description?: string | null;
+  customerName?: string | null;
+  latestOrder?: CustomerOrderDetailResponse | null;
+  repairHistory: CustomerOrderResponse[];
+  totalRepairCount: number;
+}
+
 export interface PublishCustomerUpdateRequest {
   deviceId?: string | null;
   title: string;

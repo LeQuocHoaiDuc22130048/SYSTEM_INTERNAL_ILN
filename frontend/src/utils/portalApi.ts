@@ -7,6 +7,7 @@ import type {
   CustomerUpdateResponse,
   CustomerMediaResponse,
   PortalTrackRequest,
+  PublicInverterLookupResponse,
   PublishCustomerUpdateRequest,
   PublishCustomerMediaRequest,
   CustomerChangePasswordRequest,
@@ -15,6 +16,69 @@ import type {
   CreateCustomerFeedbackPortalRequest,
 } from '../types/customer';
 import type { CustomerFeedback } from '../types/customerFeedback';
+
+/**
+ * Tạo URL QR công khai theo số Serial (S/N) của biến tần
+ */
+export function buildInverterQrUrl(serialNumber: string): string {
+  const sn = serialNumber.trim();
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://inverterlikenew.com';
+  return `${origin}/#inverter/${encodeURIComponent(sn)}`;
+}
+
+/**
+ * Tách số S/N từ chuỗi QR (hỗ trợ cả URL #inverter/<SN>, ?sn=<SN> và chuỗi SN thuần)
+ */
+export function extractSerialFromQrInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const hashMatch = trimmed.match(/#\/?inverter\/([^/?#\s]+)/i);
+  if (hashMatch && hashMatch[1]) {
+    try {
+      return decodeURIComponent(hashMatch[1]).trim();
+    } catch {
+      return hashMatch[1].trim();
+    }
+  }
+  const queryMatch = trimmed.match(/[?&]sn=([^&#\s]+)/i);
+  if (queryMatch && queryMatch[1]) {
+    try {
+      return decodeURIComponent(queryMatch[1]).trim();
+    } catch {
+      return queryMatch[1].trim();
+    }
+  }
+  return trimmed.replace(/^S\/N\s*:\s*/i, '').trim();
+}
+
+/**
+ * Tra cứu toàn bộ thông tin biến tần công khai theo số Serial (S/N) khi khách quét mã QR
+ */
+export async function lookupPublicInverterBySerial(
+  serialNumber: string
+): Promise<ApiResult<PublicInverterLookupResponse>> {
+  const sn = extractSerialFromQrInput(serialNumber);
+  if (!sn) {
+    return { success: false, message: 'Vui lòng nhập hoặc quét số S/N của biến tần' };
+  }
+  try {
+    const res = await fetch(`/api/v1/portal/inverter/${encodeURIComponent(sn)}`);
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return { success: true, data: json.data, statusCode: res.status };
+    }
+    return {
+      success: false,
+      message: json?.message || `Không tìm thấy thông tin biến tần với số S/N: ${sn}`,
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
 
 /**
  * Tra cứu công khai đơn sửa chữa bằng mã đơn và 4 số cuối SĐT

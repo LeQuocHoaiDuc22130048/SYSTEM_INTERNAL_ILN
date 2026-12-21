@@ -84,6 +84,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
   // Quick Track State
   const [trackOrderCode, setTrackOrderCode] = useState('');
   const [trackPhone, setTrackPhone] = useState('');
+  const [trackSerial, setTrackSerial] = useState('');
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
 
@@ -1529,8 +1530,64 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                   }}
                 />
               </div>
-              <h2>Tra Cứu Nhanh Tiến Độ Sửa Chữa</h2>
-              <p>Nhập mã đơn hàng và số điện thoại đăng ký nhận máy để xem tình trạng sửa chữa</p>
+              <h2>Tra Cứu Nhanh Tiến Độ Sửa Chữa & Biến Tần</h2>
+              <p>Nhập mã đơn hàng và số điện thoại, hoặc nhập số Serial (S/N) trên tem QR biến tần</p>
+            </div>
+
+            <div
+              style={{
+                background: '#eef2ff',
+                border: '1px solid #c7d2fe',
+                borderRadius: '12px',
+                padding: '14px 16px',
+                marginBottom: '18px',
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#3730a3', marginBottom: '8px' }}>
+                Tra cứu toàn bộ thông tin biến tần theo số S/N (Mã QR)
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  placeholder="Nhập số Serial (S/N) hoặc dán link QR biến tần..."
+                  value={trackSerial}
+                  onChange={(e) => setTrackSerial(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && trackSerial.trim()) {
+                      e.preventDefault();
+                      window.location.hash = `#inverter/${encodeURIComponent(trackSerial.trim())}`;
+                    }
+                  }}
+                  style={{
+                    flex: '1 1 220px',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #a5b4fc',
+                    background: '#fff',
+                    fontSize: '0.9rem',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleaned = trackSerial.trim();
+                    if (!cleaned) return;
+                    window.location.hash = `#inverter/${encodeURIComponent(cleaned)}`;
+                  }}
+                  style={{
+                    background: '#4f46e5',
+                    color: '#fff',
+                    border: 'none',
+                    padding: '9px 16px',
+                    borderRadius: '8px',
+                    fontWeight: 700,
+                    fontSize: '0.86rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Xem thông tin biến tần
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleTrackSubmit} className="track-form">

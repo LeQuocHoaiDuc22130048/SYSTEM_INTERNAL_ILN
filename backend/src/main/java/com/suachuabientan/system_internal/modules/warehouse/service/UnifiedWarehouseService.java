@@ -5,17 +5,21 @@ import com.suachuabientan.system_internal.common.exception.ResourceNotFoundExcep
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
 import com.suachuabientan.system_internal.modules.warehouse.dto.request.AdjustStockRequest;
 import com.suachuabientan.system_internal.modules.warehouse.dto.request.CheckoutRequest;
+import com.suachuabientan.system_internal.modules.warehouse.dto.request.InverterCheckoutRequest;
 import com.suachuabientan.system_internal.modules.warehouse.dto.request.PartCheckoutRequest;
 import com.suachuabientan.system_internal.modules.warehouse.dto.response.CategoryInfo;
 import com.suachuabientan.system_internal.modules.warehouse.dto.response.UnifiedWarehouseItemResponse;
 import com.suachuabientan.system_internal.modules.warehouse.dto.response.UnifiedWarehouseSummaryResponse;
 import com.suachuabientan.system_internal.modules.warehouse.entity.BoardItem;
+import com.suachuabientan.system_internal.modules.warehouse.entity.InverterItem;
 import com.suachuabientan.system_internal.modules.warehouse.entity.Part;
 import com.suachuabientan.system_internal.modules.warehouse.entity.PartLot;
 import com.suachuabientan.system_internal.modules.warehouse.entity.StoreLocation;
 import com.suachuabientan.system_internal.modules.warehouse.enums.BoardStatus;
+import com.suachuabientan.system_internal.modules.warehouse.enums.InverterStatus;
 import com.suachuabientan.system_internal.modules.warehouse.repository.BoardCheckoutRepository;
 import com.suachuabientan.system_internal.modules.warehouse.repository.BoardItemRepository;
+import com.suachuabientan.system_internal.modules.warehouse.repository.InverterItemRepository;
 import com.suachuabientan.system_internal.modules.warehouse.repository.PartLotRepository;
 import com.suachuabientan.system_internal.modules.warehouse.repository.PartRepository;
 import com.suachuabientan.system_internal.modules.warehouse.repository.StoreLocationRepository;
@@ -38,12 +42,14 @@ import java.util.stream.Collectors;
 public class UnifiedWarehouseService {
 
     private final BoardItemRepository boardItemRepository;
+    private final InverterItemRepository inverterItemRepository;
     private final PartRepository partRepository;
     private final PartLotRepository partLotRepository;
     private final StoreLocationRepository storeLocationRepository;
     private final BoardCheckoutRepository boardCheckoutRepository;
     private final UserRepository userRepository;
     private final WarehouseService warehouseService;
+    private final InverterService inverterService;
     private final PartService partService;
 
     @Transactional(readOnly = true)
@@ -228,6 +234,67 @@ public class UnifiedWarehouseService {
             }
         }
 
+        if ("ALL".equals(reqType) || "INVERTER".equals(reqType)) {
+            List<InverterItem> inverters = inverterItemRepository != null
+                    ? inverterItemRepository.findByIsDeletedFalseOrderByCreatedAtDesc()
+                    : List.of();
+
+            for (InverterItem inv : inverters) {
+                String loc = inv.getLocation() != null ? inv.getLocation() : "";
+                if (inv.getCurrentLocationId() != null && locationCodeMap.containsKey(inv.getCurrentLocationId())) {
+                    loc = locationCodeMap.get(inv.getCurrentLocationId());
+                }
+
+                String invStatus = mapInverterStatus(inv.getStatus());
+                BigDecimal qty = inv.getStatus() == InverterStatus.AVAILABLE ? BigDecimal.ONE : BigDecimal.ZERO;
+
+                if (kw != null) {
+                    boolean match = (inv.getName() != null && inv.getName().toLowerCase().contains(kw)) ||
+                            (inv.getQrCode() != null && inv.getQrCode().toLowerCase().contains(kw)) ||
+                            (inv.getBrand() != null && inv.getBrand().toLowerCase().contains(kw)) ||
+                            (inv.getModel() != null && inv.getModel().toLowerCase().contains(kw)) ||
+                            (inv.getSerialNumber() != null && inv.getSerialNumber().toLowerCase().contains(kw)) ||
+                            (inv.getPowerRating() != null && inv.getPowerRating().toLowerCase().contains(kw)) ||
+                            loc.toLowerCase().contains(kw);
+                    if (!match) continue;
+                }
+
+                if (!"ALL".equals(reqStatus) && !invStatus.equalsIgnoreCase(reqStatus)) {
+                    continue;
+                }
+
+                if (reqLoc != null && !loc.toLowerCase().contains(reqLoc)) {
+                    continue;
+                }
+
+                String specLabel = inv.getBrand() != null ? inv.getBrand() : "Biến tần";
+                if (inv.getPowerRating() != null && !inv.getPowerRating().isBlank()) {
+                    specLabel = specLabel + " · " + inv.getPowerRating();
+                }
+
+                allItems.add(new UnifiedWarehouseItemResponse(
+                        inv.getId(),
+                        "INVERTER",
+                        inv.getName(),
+                        inv.getSerialNumber() != null ? inv.getSerialNumber() : inv.getQrCode(),
+                        inv.getQrCode(),
+                        specLabel,
+                        loc,
+                        inv.getCurrentLocationId(),
+                        qty,
+                        BigDecimal.ZERO,
+                        "Máy",
+                        invStatus,
+                        inv.getModel(),
+                        inv.getDescription(),
+                        null,
+                        null,
+                        inv.getUpdatedAt() != null ? inv.getUpdatedAt() : Instant.now(),
+                        List.of()
+                ));
+            }
+        }
+
         allItems.sort((a, b) -> {
             if (b.updatedAt() != null && a.updatedAt() != null) {
                 return b.updatedAt().compareTo(a.updatedAt());
@@ -290,12 +357,22 @@ public class UnifiedWarehouseService {
             }
         }
 
-        long totalItems = boards.size() + parts.size();
+        List<InverterItem> inverters = inverterItemRepository != null
+                ? inverterItemRepository.findByIsDeletedFalseOrderByCreatedAtDesc()
+                : List.of();
+        for (InverterItem inv : inverters) {
+            if (inv.getStatus() == InverterStatus.AVAILABLE) {
+                totalQty = totalQty.add(BigDecimal.ONE);
+            }
+        }
+
+        long totalItems = boards.size() + parts.size() + inverters.size();
         return new UnifiedWarehouseSummaryResponse(
                 totalItems,
                 totalQty,
                 boards.size(),
                 parts.size(),
+                inverters.size(),
                 lowStockCount,
                 outOfStockCount
         );
@@ -303,7 +380,14 @@ public class UnifiedWarehouseService {
 
     @Transactional
     public Object checkoutUnifiedItem(UUID id, String itemType, Map<String, Object> payload, UUID userId) {
-        if ("BOARD".equalsIgnoreCase(itemType)) {
+        if ("INVERTER".equalsIgnoreCase(itemType)) {
+            UUID repairOrderId = parseUuid(payload.get("repairOrderId"));
+            String purpose = payload.get("purpose") != null ? payload.get("purpose").toString() : "Xuất biến tần từ kho";
+            String customerOrProject = payload.get("customerOrProject") != null ? payload.get("customerOrProject").toString() : null;
+            String note = payload.get("note") != null ? payload.get("note").toString() : null;
+            InverterCheckoutRequest req = new InverterCheckoutRequest(repairOrderId, purpose, customerOrProject, note);
+            return inverterService.checkout(id, req, userId);
+        } else if ("BOARD".equalsIgnoreCase(itemType)) {
             int qty = payload.get("quantity") instanceof Number n ? n.intValue() : 1;
             if (qty <= 0) {
                 throw new BusinessException("Số lượng xuất kho phải lớn hơn 0");
@@ -377,11 +461,22 @@ public class UnifiedWarehouseService {
 
     @Transactional
     public void deleteUnifiedItem(UUID id, String itemType, UUID userId) {
-        if ("BOARD".equalsIgnoreCase(itemType)) {
+        if ("INVERTER".equalsIgnoreCase(itemType)) {
+            inverterService.delete(id, userId);
+        } else if ("BOARD".equalsIgnoreCase(itemType)) {
             warehouseService.delete(id, userId);
         } else {
             partService.delete(id, userId);
         }
+    }
+
+    private String mapInverterStatus(InverterStatus status) {
+        if (status == null) return "AVAILABLE";
+        return switch (status) {
+            case AVAILABLE -> "AVAILABLE";
+            case CHECKED_OUT -> "CHECKED_OUT";
+            case MAINTENANCE, SOLD, SCRAPPED -> "MAINTENANCE";
+        };
     }
 
     private String mapBoardStatus(BoardStatus status) {

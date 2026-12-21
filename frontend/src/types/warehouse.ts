@@ -1,3 +1,5 @@
+import type { UserInfo } from '../mockData';
+
 export interface ActiveCheckoutInfo {
   checkoutId?: string;
   takenBy?: string;
@@ -134,6 +136,19 @@ export interface LocationBoardItem {
   location?: string;
 }
 
+export interface LocationInverterItem {
+  inverterId: string;
+  qrCode: string;
+  name: string;
+  brand?: string;
+  model?: string;
+  powerRating?: string;
+  serialNumber?: string;
+  conditionStatus: string;
+  status: string;
+  location?: string;
+}
+
 export interface LocationScanData {
   locationId: string;
   code: string;
@@ -143,12 +158,15 @@ export interface LocationScanData {
   isFull?: boolean;
   parts: LocationPartItem[];
   boards?: LocationBoardItem[];
+  inverters?: LocationInverterItem[];
   totalPartTypes: number;
   totalQuantity: number;
   partTypesCount?: number;
   partQuantity?: number;
   boardTypesCount?: number;
   boardQuantity?: number;
+  inverterTypesCount?: number;
+  inverterQuantity?: number;
 }
 
 export interface LocationInfo {
@@ -163,11 +181,103 @@ export interface LocationInfo {
   partQuantity?: number;
   boardTypesCount?: number;
   boardQuantity?: number;
+  inverterTypesCount?: number;
+  inverterQuantity?: number;
+}
+
+export interface InverterActiveCheckoutInfo {
+  checkoutId: string;
+  takenBy: string;
+  takenByName: string;
+  takenByEmployeeCode?: string;
+  takenAt?: string;
+  repairOrderId?: string;
+  purpose?: string;
+  customerOrProject?: string;
+  notes?: string;
+}
+
+export interface Inverter {
+  id: string;
+  qrCode: string;
+  name: string;
+  brand?: string;
+  model?: string;
+  powerRating?: string;
+  voltageSpec?: string;
+  serialNumber?: string;
+  conditionStatus: 'NEW' | 'LIKENEW' | 'REPAIRED' | 'USED' | 'FAULTY' | 'SCRAP' | string;
+  status: 'AVAILABLE' | 'CHECKED_OUT' | 'MAINTENANCE' | 'SOLD' | 'SCRAPPED' | string;
+  location?: string;
+  currentLocationId?: string;
+  currentLocationCode?: string;
+  currentLocationName?: string;
+  sourceRepairOrderId?: string;
+  sourceOrderCode?: string;
+  customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  receivedDate?: string;
+  description?: string;
+  note?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  activeCheckoutInfo?: InverterActiveCheckoutInfo | null;
+}
+
+export interface InverterHistoryItem {
+  id: string;
+  inverterItemId: string;
+  inverterName: string;
+  qrCode: string;
+  takenBy: string;
+  takenByName: string;
+  takenByEmployeeCode?: string;
+  takenAt?: string;
+  returnedAt?: string;
+  repairOrderId?: string;
+  purpose?: string;
+  customerOrProject?: string;
+  notes?: string;
+  checkoutStatus: 'OPEN' | 'RETURNED' | 'LOST' | 'DAMAGED' | string;
+}
+
+export interface InverterTransferRequest {
+  id: string;
+  repairOrderId: string;
+  orderCode: string;
+  customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  receivedDate?: string;
+  inverterName: string;
+  brand?: string;
+  model?: string;
+  powerRating?: string;
+  voltageSpec?: string;
+  serialNumber?: string;
+  conditionStatus: string;
+  targetLocation?: string;
+  targetLocationId?: string;
+  reason?: string;
+  note?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  requestedBy: string;
+  requestedByName: string;
+  requestedByEmployeeCode?: string;
+  requestedAt: string;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  createdInverterId?: string;
+  createdInverterQrCode?: string;
 }
 
 export interface WarehouseTabProps {
   showToast: (msg: string) => void;
-  initialMode?: 'ALL' | 'BOARDS' | 'PARTS' | 'LOCATIONS' | 'PART_LOGS';
+  currentUser?: UserInfo | null;
+  initialMode?: 'ALL' | 'INVERTERS' | 'BOARDS' | 'PARTS' | 'LOCATIONS' | 'PART_LOGS';
 }
 
 export interface BulkImportPartItem {
@@ -204,7 +314,7 @@ export interface BulkImportPartResponse {
 
 export interface UnifiedWarehouseItem {
   id: string;
-  itemType: 'BOARD' | 'PART';
+  itemType: 'BOARD' | 'PART' | 'INVERTER';
   name: string;
   code: string;
   qrCode?: string;
@@ -235,6 +345,7 @@ export interface UnifiedWarehouseSummary {
   totalQuantity: number;
   boardCount: number;
   partCount: number;
+  inverterCount?: number;
   lowStockCount: number;
   outOfStockCount: number;
 }

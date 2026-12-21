@@ -303,4 +303,23 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'add selection sheet scrolls without bottom overflow on compact landscape screens',
+    (tester) async {
+      await openWarehouse(tester);
+      tester.view.physicalSize = const Size(960, 480);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Thêm'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Thêm mới vào Kho'), findsOneWidget);
+      expect(find.text('Bo mạch mới'), findsOneWidget);
+      expect(find.text('Linh kiện mới'), findsOneWidget);
+      expect(find.text('Quản lý Vị trí kho & Kệ'), findsOneWidget);
+    },
+  );
 }

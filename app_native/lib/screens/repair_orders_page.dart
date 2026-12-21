@@ -26,6 +26,8 @@ import '../widgets/video_player_dialog.dart';
 import '../widgets/image_preview_dialog.dart';
 import '../widgets/modal_top_bar.dart';
 import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_inverter_qr_widgets.dart';
+import '../widgets/repair_orders/inverter_transfer_request_sheet.dart';
 import '../widgets/repair_orders/order_manager_widgets.dart';
 import '../widgets/staff_quotation_sheet.dart';
 
@@ -694,9 +696,11 @@ class _RepairOrdersPageState extends State<RepairOrdersPage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Đơn hàng',
+                                      'Đơn hàng & Quản lý biến tần',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 23,
+                                        fontSize: 20,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: -0.3,
                                         color: isDark
@@ -2066,6 +2070,16 @@ class _OrderDetailSheet extends StatelessWidget {
                           ],
                         ),
                       ],
+                    ),
+                    // ── Mã QR Biến tần (Theo Số S/N) ──
+                    OrderInverterQrCard(order: order),
+                    const SizedBox(height: 12),
+                    // ── Chuyển biến tần qua Kho Biến Tần ──
+                    OrderInverterTransferCard(
+                      order: order,
+                      onUpdated: () {
+                        context.read<BackendDataProvider>().loadRepairOrders();
+                      },
                     ),
                     // ── Cụm 2: Thông tin thiết bị ──
                     if (order.devices.length <= 1)
@@ -5582,13 +5596,18 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
       }
       await backend.loadRepairOrders();
       if (!mounted) return;
+      final rootNav = Navigator.of(context, rootNavigator: true);
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(
-          content: Text('Tạo đơn sửa chữa thành công!'),
+          content: Text('Tạo đơn hàng và mã QR biến tần thành công!'),
           backgroundColor: AppColors.success,
         ),
       );
+      if (rootNav.mounted) {
+        await showOrderInverterQrSheet(rootNav.context, order);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _isLoading = false);
@@ -5865,33 +5884,21 @@ class _CreateOrderSheetState extends State<_CreateOrderSheet> {
                           _FormSectionCard(
                             isDark: isDark,
                             icon: Icons.devices_outlined,
-                            title: '2. Thông tin thiết bị',
-                            children: List.generate(_deviceEntries.length, (
-                              index,
-                            ) {
-                              final entry = _deviceEntries[index];
-                              return Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: index < _deviceEntries.length - 1
-                                      ? 16
-                                      : 0,
-                                ),
-                                child: _DeviceFormCard(
-                                  key: ValueKey(entry.id),
-                                  index: index,
-                                  entry: entry,
-                                  isDark: isDark,
-                                  canAssign: canAssign,
-                                  technicians: technicians,
-                                  canRemove: _deviceEntries.length > 1,
-                                  onRemove: () => setState(
-                                    () => _deviceEntries.removeAt(index),
-                                  ),
-                                  onChanged: () => setState(() {}),
-                                  orderCreatedAt: null,
-                                ),
-                              );
-                            }),
+                            title: '2. Thông tin biến tần (1 máy / đơn)',
+                            children: [
+                              _DeviceFormCard(
+                                key: ValueKey(_deviceEntries.first.id),
+                                index: 0,
+                                entry: _deviceEntries.first,
+                                isDark: isDark,
+                                canAssign: canAssign,
+                                technicians: technicians,
+                                canRemove: false,
+                                onRemove: () {},
+                                onChanged: () => setState(() {}),
+                                orderCreatedAt: null,
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 14),
                           _FormSectionCard(
@@ -6668,14 +6675,14 @@ class _DeviceFormCardState extends State<_DeviceFormCard> {
           onChanged: (_) => widget.onChanged(),
         ),
         const SizedBox(height: 12),
-        // Số seri
+        // Số seri (S/N - Mã QR biến tần)
         TextFormField(
           controller: entry.serialController,
           textInputAction: TextInputAction.next,
           decoration: InputDecoration(
-            labelText: 'Số seri',
-            hintText: 'Nhập số seri (nếu có)',
-            prefixIcon: const Icon(Icons.tag, size: 20),
+            labelText: 'Số Serial (S/N — Mã QR) *',
+            hintText: 'Nhập số S/N của biến tần để tạo mã QR',
+            prefixIcon: const Icon(Icons.qr_code_2, size: 20),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(
@@ -6695,6 +6702,9 @@ class _DeviceFormCardState extends State<_DeviceFormCard> {
               vertical: 14,
             ),
           ),
+          validator: (v) => (v == null || v.trim().isEmpty)
+              ? 'Vui lòng nhập số Serial (S/N) để tạo mã QR'
+              : null,
           onChanged: (_) => widget.onChanged(),
         ),
         const SizedBox(height: 12),

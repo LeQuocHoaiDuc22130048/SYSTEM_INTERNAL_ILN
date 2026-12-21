@@ -108,7 +108,7 @@ void main() {
 
       // 1. Heading & 4 KPI summary cards
       final summary = find.byType(OrderSummarySection);
-      expect(find.text('Đơn hàng'), findsOneWidget);
+      expect(find.text('Đơn hàng & Quản lý biến tần'), findsOneWidget);
       expect(find.text('3 đơn tổng cộng'), findsOneWidget);
       expect(summary, findsOneWidget);
       expect(

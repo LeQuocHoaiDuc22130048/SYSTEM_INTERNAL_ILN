@@ -301,6 +301,71 @@ public class CustomerPortalService {
         return buildOrderDetail(order);
     }
 
+    @Transactional(readOnly = true)
+    public PublicInverterLookupResponse lookupInverterBySerial(String rawSerial) {
+        if (rawSerial == null || rawSerial.isBlank()) {
+            throw new BusinessException("Vui lòng nhập hoặc quét số S/N của biến tần", 400);
+        }
+        String sn = rawSerial.strip();
+
+        List<RepairOrder> matchingOrders = repairOrderRepository.findAllBySerialNumberOrOrderCode(sn);
+        if (matchingOrders == null || matchingOrders.isEmpty()) {
+            throw new ResourceNotFoundException("Không tìm thấy thông tin biến tần với số S/N: " + sn);
+        }
+
+        RepairOrder latest = matchingOrders.get(0);
+        CustomerOrderDetailResponse latestDetail = buildOrderDetail(latest);
+
+        List<UUID> orderIds = matchingOrders.stream().map(RepairOrder::getId).toList();
+        Map<UUID, OrderConfirmationMeta> metaMap = resolveConfirmationMetaBatch(orderIds);
+        List<CustomerOrderResponse> history = matchingOrders.stream()
+                .map(o -> toOrderSummary(o, metaMap.get(o.getId())))
+                .toList();
+
+        String deviceName = latestDetail.deviceName();
+        String deviceType = latestDetail.deviceType();
+        String resolvedSerial = (latestDetail.serialNumber() != null && !latestDetail.serialNumber().isBlank())
+                ? latestDetail.serialNumber()
+                : sn;
+        Boolean underWarranty = Boolean.TRUE.equals(latest.getUnderWarranty());
+        java.time.LocalDate warrantyExpiry = null;
+        String description = latestDetail.description();
+        String customerName = latestDetail.customerName();
+
+        if (latestDetail.devices() != null && !latestDetail.devices().isEmpty()) {
+            CustomerDeviceResponse primaryDev = latestDetail.devices().get(0);
+            if (primaryDev.deviceName() != null && !primaryDev.deviceName().isBlank()) {
+                deviceName = primaryDev.deviceName();
+            }
+            if (primaryDev.deviceType() != null && !primaryDev.deviceType().isBlank()) {
+                deviceType = primaryDev.deviceType();
+            }
+            if (primaryDev.serialNumber() != null && !primaryDev.serialNumber().isBlank()) {
+                resolvedSerial = primaryDev.serialNumber();
+            }
+            if (primaryDev.underWarranty() != null) {
+                underWarranty = primaryDev.underWarranty();
+            }
+            warrantyExpiry = primaryDev.warrantyExpiry();
+            if (primaryDev.description() != null && !primaryDev.description().isBlank()) {
+                description = primaryDev.description();
+            }
+        }
+
+        return new PublicInverterLookupResponse(
+                resolvedSerial,
+                deviceName,
+                deviceType,
+                underWarranty,
+                warrantyExpiry,
+                description,
+                customerName,
+                latestDetail,
+                history,
+                history.size()
+        );
+    }
+
     @Transactional
     public CustomerUpdateResponse publishCustomerUpdate(UUID orderId, PublishCustomerUpdateRequest request, UUID publishedBy) {
         RepairOrder order = repairOrderRepository.findByIdAndIsDeletedFalse(orderId)

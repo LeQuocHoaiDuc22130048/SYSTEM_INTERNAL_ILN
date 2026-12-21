@@ -37,7 +37,10 @@ import com.suachuabientan.system_internal.modules.warehouse.repository.PartRepos
 import com.suachuabientan.system_internal.modules.warehouse.repository.StockMovementRepository;
 import com.suachuabientan.system_internal.modules.warehouse.repository.StoreLocationRepository;
 import com.suachuabientan.system_internal.modules.warehouse.entity.BoardItem;
+import com.suachuabientan.system_internal.modules.warehouse.entity.InverterItem;
+import com.suachuabientan.system_internal.modules.warehouse.enums.InverterStatus;
 import com.suachuabientan.system_internal.modules.warehouse.repository.BoardItemRepository;
+import com.suachuabientan.system_internal.modules.warehouse.repository.InverterItemRepository;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -70,6 +73,7 @@ public class PartService {
     private final NotificationService notificationService;
     private final JdbcTemplate jdbcTemplate;
     private final BoardItemRepository boardItemRepository;
+    private final InverterItemRepository inverterItemRepository;
 
     private static final List<UserRole> WAREHOUSE_ALERT_ROLES = List.of(
             UserRole.SUPER_ADMIN,
@@ -503,10 +507,71 @@ public class PartService {
         List<UUID> locationIds = new ArrayList<>();
 
         if (matchingLocations.isEmpty()) {
-            // Kiểm tra xem có bo mạch nào lưu ở vị trí này không
+            // Kiểm tra xem có bo mạch hoặc biến tần nào lưu ở vị trí này không
             List<com.suachuabientan.system_internal.modules.warehouse.entity.BoardItem> boards =
                     boardItemRepository.findByLocationText(cleanCode);
-            if (boards.isEmpty()) {
+            List<InverterItem> invertersByLoc = inverterItemRepository != null
+                    ? inverterItemRepository.findByLocationText(cleanCode)
+                    : List.of();
+            if (boards.isEmpty() && invertersByLoc.isEmpty()) {
+                // Kiểm tra nếu mã quét là mã QR hoặc Serial của biến tần trong kho
+                if (inverterItemRepository != null) {
+                    Optional<InverterItem> invOpt = inverterItemRepository.findByQrCodeIgnoreCaseAndIsDeletedFalse(cleanCode);
+                    if (invOpt.isEmpty()) {
+                        invOpt = inverterItemRepository.findBySerialNumberIgnoreCaseAndIsDeletedFalse(cleanCode);
+                    }
+                    if (invOpt.isEmpty()) {
+                        try {
+                            UUID invUuid = UUID.fromString(cleanCode);
+                            invOpt = inverterItemRepository.findByIdAndIsDeletedFalse(invUuid);
+                        } catch (Exception ignored) {}
+                    }
+                    if (invOpt.isPresent()) {
+                        InverterItem inv = invOpt.get();
+                        if (inv.getCurrentLocationId() != null) {
+                            var locOpt = storeLocationRepository.findByIdAndIsDeletedFalse(inv.getCurrentLocationId());
+                            if (locOpt.isPresent()) {
+                                return scanLocationQr(locOpt.get().getCode());
+                            }
+                        }
+                        if (StringUtils.hasText(inv.getLocation())) {
+                            return scanLocationQr(inv.getLocation());
+                        }
+                        List<LocationScanResponse.LocationInverterItem> singleInv = List.of(
+                                new LocationScanResponse.LocationInverterItem(
+                                        inv.getId(),
+                                        inv.getQrCode(),
+                                        inv.getName(),
+                                        inv.getBrand(),
+                                        inv.getModel(),
+                                        inv.getPowerRating(),
+                                        inv.getSerialNumber(),
+                                        inv.getConditionStatus() != null ? inv.getConditionStatus().name() : "LIKENEW",
+                                        inv.getStatus() != null ? inv.getStatus().name() : "AVAILABLE",
+                                        inv.getLocation()
+                                )
+                        );
+                        return new LocationScanResponse(
+                                null,
+                                "KHO-BIEN-TAN",
+                                "Kho Biến Tần",
+                                "Biến tần chưa gán kệ",
+                                inv.getQrCode(),
+                                false,
+                                List.of(),
+                                List.of(),
+                                singleInv,
+                                1,
+                                BigDecimal.ONE,
+                                0,
+                                BigDecimal.ZERO,
+                                0,
+                                BigDecimal.ZERO,
+                                1,
+                                BigDecimal.ONE
+                        );
+                    }
+                }
                 // Kiểm tra nếu mã quét là mã QR của chính bo mạch
                 var boardByQr = boardItemRepository.findByQrCodeAndIsDeletedFalse(cleanCode);
                 if (boardByQr.isEmpty()) {
@@ -601,8 +666,34 @@ public class PartService {
             ));
         }
 
-        BigDecimal totalQty = totalPartQty.add(totalBoardQty);
-        int totalTypes = partItems.size() + boardItems.size();
+        // Tìm các biến tần (InverterItem) được gán ở vị trí này
+        List<InverterItem> inverters = inverterItemRepository == null
+                ? List.of()
+                : (locationIds.isEmpty()
+                        ? inverterItemRepository.findByLocationText(cleanCode)
+                        : inverterItemRepository.findByLocationOrLocationIds(cleanCode, locationIds));
+        List<LocationScanResponse.LocationInverterItem> inverterItems = new ArrayList<>();
+        BigDecimal totalInverterQty = BigDecimal.ZERO;
+        for (InverterItem inv : inverters) {
+            if (inv.getStatus() != InverterStatus.SCRAPPED && inv.getStatus() != InverterStatus.SOLD) {
+                totalInverterQty = totalInverterQty.add(BigDecimal.ONE);
+            }
+            inverterItems.add(new LocationScanResponse.LocationInverterItem(
+                    inv.getId(),
+                    inv.getQrCode(),
+                    inv.getName(),
+                    inv.getBrand(),
+                    inv.getModel(),
+                    inv.getPowerRating(),
+                    inv.getSerialNumber(),
+                    inv.getConditionStatus() != null ? inv.getConditionStatus().name() : "LIKENEW",
+                    inv.getStatus() != null ? inv.getStatus().name() : "AVAILABLE",
+                    inv.getLocation()
+            ));
+        }
+
+        BigDecimal totalQty = totalPartQty.add(totalBoardQty).add(totalInverterQty);
+        int totalTypes = partItems.size() + boardItems.size() + inverterItems.size();
 
         return new LocationScanResponse(
                 location.getId(),
@@ -613,12 +704,15 @@ public class PartService {
                 location.getIsFull(),
                 partItems,
                 boardItems,
+                inverterItems,
                 totalTypes,
                 totalQty,
                 partItems.size(),
                 totalPartQty,
                 boardItems.size(),
-                totalBoardQty
+                totalBoardQty,
+                inverterItems.size(),
+                totalInverterQty
         );
     }
 
@@ -813,7 +907,8 @@ public class PartService {
             List<BoardItem> boards = boardItemRepository.findAll().stream()
                     .filter(b -> !Boolean.TRUE.equals(b.getIsDeleted()) && matchesLocation(b, saved))
                     .toList();
-            return buildLocationInfo(saved, lots, boards);
+            List<InverterItem> inverters = getInvertersAtLocation(saved);
+            return buildLocationInfo(saved, lots, boards, inverters);
         }
 
         // Kiểm tra trùng qrCode nếu khác code
@@ -839,7 +934,7 @@ public class PartService {
         List<BoardItem> boards = boardItemRepository.findAll().stream()
                 .filter(b -> !Boolean.TRUE.equals(b.getIsDeleted()) && matchesLocation(b, saved))
                 .toList();
-        return buildLocationInfo(saved, lots, boards);
+        return buildLocationInfo(saved, lots, boards, getInvertersAtLocation(saved));
     }
 
     @Transactional
@@ -891,7 +986,7 @@ public class PartService {
         List<BoardItem> boards = boardItemRepository.findAll().stream()
                 .filter(b -> !Boolean.TRUE.equals(b.getIsDeleted()) && matchesLocation(b, saved))
                 .toList();
-        return buildLocationInfo(saved, lots, boards);
+        return buildLocationInfo(saved, lots, boards, getInvertersAtLocation(saved));
     }
 
     @Transactional
@@ -915,7 +1010,16 @@ public class PartService {
                 .filter(b -> !Boolean.TRUE.equals(b.getIsDeleted()) && (b.getQuantity() == null || b.getQuantity() > 0))
                 .count();
 
-        if (activeLotsCount > 0 || activeBoardsCount > 0) {
+        // 3. Kiểm tra xem vị trí có đang chứa biến tần nào không
+        long activeInvertersCount = inverterItemRepository == null
+                ? 0
+                : inverterItemRepository.findByLocationOrLocationIds(location.getCode(), List.of(location.getId())).stream()
+                        .filter(i -> !Boolean.TRUE.equals(i.getIsDeleted())
+                                && i.getStatus() != InverterStatus.SOLD
+                                && i.getStatus() != InverterStatus.SCRAPPED)
+                        .count();
+
+        if (activeLotsCount > 0 || activeBoardsCount > 0 || activeInvertersCount > 0) {
             List<String> reasons = new ArrayList<>();
             if (activeLotsCount > 0) {
                 reasons.add("Còn " + activeLotsCount + " loại linh kiện (Tổng tồn kho: " + totalPartQty + ")");
@@ -923,9 +1027,12 @@ public class PartService {
             if (activeBoardsCount > 0) {
                 reasons.add("Còn " + activeBoardsCount + " bo mạch đang lưu trữ");
             }
+            if (activeInvertersCount > 0) {
+                reasons.add("Còn " + activeInvertersCount + " biến tần đang lưu trữ");
+            }
             String detailMsg = String.join(" và ", reasons);
             throw new BusinessException("Không thể xóa vị trí '" + location.getName() + " (" + location.getCode() + ")' vì "
-                    + detailMsg + ". Vui lòng chuyển linh kiện/bo mạch sang vị trí khác hoặc xuất kho trước khi xóa!");
+                    + detailMsg + ". Vui lòng chuyển hàng hóa sang vị trí khác hoặc xuất kho trước khi xóa!");
         }
 
         location.setIsDeleted(true);
@@ -950,15 +1057,44 @@ public class PartService {
                 .filter(b -> !Boolean.TRUE.equals(b.getIsDeleted()))
                 .toList();
 
+        List<InverterItem> allInverters = inverterItemRepository != null
+                ? inverterItemRepository.findByIsDeletedFalseOrderByCreatedAtDesc()
+                : List.of();
+
         return locations.stream()
                 .map(loc -> {
                     List<PartLot> locLots = lotsByLocationId.getOrDefault(loc.getId(), List.of());
                     List<BoardItem> locBoards = allBoards.stream()
                             .filter(b -> matchesLocation(b, loc))
                             .toList();
-                    return buildLocationInfo(loc, locLots, locBoards);
+                    List<InverterItem> locInverters = allInverters.stream()
+                            .filter(inv -> matchesLocation(inv, loc))
+                            .toList();
+                    return buildLocationInfo(loc, locLots, locBoards, locInverters);
                 })
                 .toList();
+    }
+
+    private List<InverterItem> getInvertersAtLocation(StoreLocation loc) {
+        if (inverterItemRepository == null) return List.of();
+        return inverterItemRepository.findByLocationOrLocationIds(loc.getCode(), List.of(loc.getId())).stream()
+                .filter(inv -> !Boolean.TRUE.equals(inv.getIsDeleted()))
+                .toList();
+    }
+
+    private boolean matchesLocation(InverterItem inv, StoreLocation loc) {
+        if (inv.getCurrentLocationId() != null && inv.getCurrentLocationId().equals(loc.getId())) {
+            return true;
+        }
+        if (inv.getCurrentLocationId() == null && StringUtils.hasText(inv.getLocation())) {
+            String iLoc = inv.getLocation().trim();
+            if (iLoc.equalsIgnoreCase(loc.getCode().trim()) ||
+                iLoc.equalsIgnoreCase(loc.getName().trim()) ||
+                (loc.getQrCode() != null && iLoc.equalsIgnoreCase(loc.getQrCode().trim()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean matchesLocation(BoardItem b, StoreLocation loc) {
@@ -977,7 +1113,7 @@ public class PartService {
         return false;
     }
 
-    private LocationInfo buildLocationInfo(StoreLocation loc, List<PartLot> lots, List<BoardItem> boards) {
+    private LocationInfo buildLocationInfo(StoreLocation loc, List<PartLot> lots, List<BoardItem> boards, List<InverterItem> inverters) {
         int partTypes = (int) lots.stream()
                 .filter(l -> l.getAmount() != null && l.getAmount().compareTo(BigDecimal.ZERO) > 0)
                 .map(PartLot::getPartId)
@@ -994,8 +1130,13 @@ public class PartService {
                 .map(b -> BigDecimal.valueOf(b.getQuantity() != null ? b.getQuantity() : 0))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        int totalTypes = partTypes + boardTypes;
-        BigDecimal totalQty = partsTotalQty.add(boardsTotalQty);
+        int inverterTypes = (int) inverters.stream()
+                .filter(i -> i.getStatus() != InverterStatus.SOLD && i.getStatus() != InverterStatus.SCRAPPED)
+                .count();
+        BigDecimal invertersTotalQty = BigDecimal.valueOf(inverterTypes);
+
+        int totalTypes = partTypes + boardTypes + inverterTypes;
+        BigDecimal totalQty = partsTotalQty.add(boardsTotalQty).add(invertersTotalQty);
 
         return new LocationInfo(
                 loc.getId(),
@@ -1008,7 +1149,9 @@ public class PartService {
                 partTypes,
                 partsTotalQty,
                 boardTypes,
-                boardsTotalQty
+                boardsTotalQty,
+                inverterTypes,
+                invertersTotalQty
         );
     }
 

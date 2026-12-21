@@ -71,6 +71,9 @@ class PartServiceTest {
     @Mock
     private com.suachuabientan.system_internal.modules.warehouse.repository.BoardItemRepository boardItemRepository;
 
+    @Mock
+    private com.suachuabientan.system_internal.modules.warehouse.repository.InverterItemRepository inverterItemRepository;
+
     @InjectMocks
     private PartService partService;
 

@@ -63,9 +63,9 @@ public class UnifiedWarehouseController {
         return ResponseEntity.ok(ApiResponse.success(partService.scanLocationQr(codeOrQr)));
     }
 
-    @Operation(summary = "Xuất kho mặt hàng (Bo mạch hoặc Linh kiện)")
+    @Operation(summary = "Xuất kho mặt hàng (Biến tần, Bo mạch hoặc Linh kiện)")
     @PostMapping("/items/{id}/checkout")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') ? hasAuthority('BOARD_CHECKOUT') : hasAuthority('PART_CHECKOUT'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') || #itemType.equalsIgnoreCase('INVERTER') ? hasAnyAuthority('BOARD_CHECKOUT', 'WAREHOUSE_MANAGE') : hasAuthority('PART_CHECKOUT'))")
     public ResponseEntity<ApiResponse<Object>> checkoutItem(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "PART") String itemType,
@@ -93,7 +93,7 @@ public class UnifiedWarehouseController {
 
     @Operation(summary = "Xóa mặt hàng khỏi kho")
     @DeleteMapping("/items/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') ? hasAuthority('BOARD_DELETE') : hasAuthority('PART_DELETE'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') || #itemType.equalsIgnoreCase('INVERTER') ? hasAnyAuthority('BOARD_DELETE', 'WAREHOUSE_DELETE', 'WAREHOUSE_MANAGE') : hasAuthority('PART_DELETE'))")
     public ResponseEntity<ApiResponse<Void>> deleteItem(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "PART") String itemType,

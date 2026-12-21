@@ -9,6 +9,8 @@ import '../models/board_history_item.dart';
 import '../models/user.dart';
 import '../models/part_checkout.dart';
 import '../models/part.dart';
+import '../models/inverter.dart';
+import '../models/inverter_transfer_request.dart';
 import '../models/store_location.dart';
 import '../models/app_banner.dart';
 import '../models/customer.dart';
@@ -33,6 +35,8 @@ class BackendDataProvider extends ChangeNotifier {
   int _repairOrdersPageSize = 200;
   int _repairOrdersGeneration = 0;
   List<Board> boards = [];
+  List<InverterItem> inverters = [];
+  List<InverterTransferRequest> inverterTransferRequests = [];
   List<User> repairAssignees = [];
   List<Part> parts = [];
   List<StoreLocation> locations = [];
@@ -46,6 +50,9 @@ class BackendDataProvider extends ChangeNotifier {
   bool isLoading = false;
   String? error;
 
+  int get pendingInverterTransfersCount =>
+      inverterTransferRequests.where((r) => r.isPending).length;
+
   void clear() {
     employees = [];
     repairAssignees = [];
@@ -57,6 +64,8 @@ class BackendDataProvider extends ChangeNotifier {
     isLoadingMoreRepairOrders = false;
     repairOrdersPageError = null;
     boards = [];
+    inverters = [];
+    inverterTransferRequests = [];
     parts = [];
     locations = [];
     attendanceRecords = [];
@@ -761,6 +770,325 @@ class BackendDataProvider extends ChangeNotifier {
   Future<List<BoardHistoryItem>> getBoardHistory(String boardId) async {
     final data = await api.get('/api/v1/boards/$boardId/history');
     return _content(data).map(BoardHistoryItem.fromJson).toList();
+  }
+
+  // ── Kho Biến Tần & Yêu cầu chuyển kho ─────────────────────────
+
+  Future<void> loadInverters({bool notify = true}) async {
+    try {
+      final data = await api.get(
+        '/api/v1/inverters',
+        queryParameters: {'size': 200},
+      );
+      inverters = _content(data).map(InverterItem.fromJson).toList();
+    } catch (e, stack) {
+      debugPrint('Error loading inverters: $e\n$stack');
+    }
+    if (notify) notifyListeners();
+  }
+
+  Future<List<InverterItem>> createInverters({
+    required String serialNumber,
+    String? name,
+    String? brand,
+    String? model,
+    String? powerRating,
+    String? voltageSpec,
+    String conditionStatus = 'LIKENEW',
+    String? location,
+    String? sourceOrderCode,
+    String? customerId,
+    String? customerName,
+    String? customerPhone,
+    String? receivedDate,
+    String? description,
+    String? note,
+    int quantity = 1,
+    bool reload = true,
+  }) async {
+    final data = await api.post(
+      '/api/v1/inverters',
+      body: {
+        'serialNumber': serialNumber.trim(),
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        if (brand != null && brand.trim().isNotEmpty) 'brand': brand.trim(),
+        if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
+        if (powerRating != null && powerRating.trim().isNotEmpty)
+          'powerRating': powerRating.trim(),
+        if (voltageSpec != null && voltageSpec.trim().isNotEmpty)
+          'voltageSpec': voltageSpec.trim(),
+        'conditionStatus': conditionStatus,
+        if (location != null && location.trim().isNotEmpty)
+          'location': location.trim(),
+        if (sourceOrderCode != null && sourceOrderCode.trim().isNotEmpty)
+          'sourceOrderCode': sourceOrderCode.trim(),
+        if (customerId != null && customerId.trim().isNotEmpty)
+          'customerId': customerId.trim(),
+        if (customerName != null && customerName.trim().isNotEmpty)
+          'customerName': customerName.trim(),
+        if (customerPhone != null && customerPhone.trim().isNotEmpty)
+          'customerPhone': customerPhone.trim(),
+        if (receivedDate != null && receivedDate.trim().isNotEmpty)
+          'receivedDate': receivedDate.trim(),
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        'quantity': quantity,
+      },
+    );
+    final rawItems = data is Map<String, dynamic> && data['items'] is List
+        ? (data['items'] as List).whereType<Map<String, dynamic>>().toList()
+        : const <Map<String, dynamic>>[];
+    final created = rawItems.map(InverterItem.fromJson).toList();
+    if (reload) {
+      await Future.wait([loadInverters(), loadLocations()]);
+    }
+    return created;
+  }
+
+  Future<InverterItem> updateInverter(
+    String id, {
+    required String serialNumber,
+    String? name,
+    String? brand,
+    String? model,
+    String? powerRating,
+    String? voltageSpec,
+    String? conditionStatus,
+    String? status,
+    String? location,
+    String? sourceOrderCode,
+    String? customerId,
+    bool clearCustomer = false,
+    String? customerName,
+    String? customerPhone,
+    String? receivedDate,
+    String? description,
+    String? note,
+    bool reload = true,
+  }) async {
+    final data = await api.put(
+      '/api/v1/inverters/$id',
+      body: {
+        'serialNumber': serialNumber.trim(),
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        'brand': brand?.trim() ?? '',
+        'model': model?.trim() ?? '',
+        'powerRating': powerRating?.trim() ?? '',
+        'voltageSpec': voltageSpec?.trim() ?? '',
+        'conditionStatus': ?conditionStatus,
+        'status': ?status,
+        'location': location?.trim() ?? '',
+        'sourceOrderCode': sourceOrderCode?.trim() ?? '',
+        if (clearCustomer)
+          'clearCustomer': true
+        else if (customerId != null && customerId.trim().isNotEmpty)
+          'customerId': customerId.trim(),
+        if (!clearCustomer && customerName != null)
+          'customerName': customerName.trim(),
+        if (!clearCustomer && customerPhone != null)
+          'customerPhone': customerPhone.trim(),
+        if (receivedDate != null && receivedDate.trim().isNotEmpty)
+          'receivedDate': receivedDate.trim(),
+        'description': description?.trim() ?? '',
+        'note': note?.trim() ?? '',
+      },
+    );
+    final updated = InverterItem.fromJson(
+      data is Map<String, dynamic> ? data : <String, dynamic>{},
+    );
+    if (reload) {
+      await Future.wait([loadInverters(), loadLocations()]);
+    }
+    return updated;
+  }
+
+  Future<void> deleteInverter(String id) async {
+    await api.delete('/api/v1/inverters/$id');
+    await loadInverters();
+  }
+
+  Future<InverterItem?> scanInverterQr(String codeOrQr) async {
+    try {
+      final data = await api.get(
+        '/api/v1/inverters/scan/${Uri.encodeComponent(codeOrQr.trim())}',
+      );
+      if (data is Map<String, dynamic> && data['id'] != null) {
+        return InverterItem.fromJson(data);
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  Future<void> checkoutInverter(
+    String id, {
+    String? purpose,
+    String? customerOrProject,
+    String? note,
+    String? repairOrderId,
+    bool reload = true,
+  }) async {
+    await api.post(
+      '/api/v1/inverters/$id/checkout',
+      body: {
+        if (purpose != null && purpose.trim().isNotEmpty)
+          'purpose': purpose.trim(),
+        if (customerOrProject != null && customerOrProject.trim().isNotEmpty)
+          'customerOrProject': customerOrProject.trim(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        if (repairOrderId != null && repairOrderId.isNotEmpty)
+          'repairOrderId': repairOrderId,
+      },
+    );
+    if (reload) await loadInverters();
+  }
+
+  Future<void> returnInverter(
+    String id, {
+    String? conditionStatus,
+    String? location,
+    String? notes,
+    bool reload = true,
+  }) async {
+    await api.patch(
+      '/api/v1/inverters/$id/return',
+      body: {
+        'conditionStatus': ?conditionStatus,
+        if (location != null && location.trim().isNotEmpty)
+          'location': location.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    if (reload) await loadInverters();
+  }
+
+  Future<List<InverterHistoryItem>> getInverterHistory(String id) async {
+    final data = await api.get('/api/v1/inverters/$id/history');
+    return _content(data).map(InverterHistoryItem.fromJson).toList();
+  }
+
+  Future<void> loadInverterTransferRequests({
+    String? status,
+    bool notify = true,
+  }) async {
+    try {
+      final data = await api.get(
+        '/api/v1/inverters/transfer-requests',
+        queryParameters: {
+          'size': 100,
+          if (status != null && status.isNotEmpty) 'status': status,
+        },
+      );
+      inverterTransferRequests = _content(
+        data,
+      ).map(InverterTransferRequest.fromJson).toList();
+    } catch (e, stack) {
+      debugPrint('Error loading inverter transfer requests: $e\n$stack');
+    }
+    if (notify) notifyListeners();
+  }
+
+  Future<InverterTransferRequest?> getLatestTransferRequestByOrder(
+    String repairOrderId,
+  ) async {
+    try {
+      final data = await api.get(
+        '/api/v1/inverters/transfer-requests/by-order/$repairOrderId',
+      );
+      if (data is Map<String, dynamic> && data['id'] != null) {
+        return InverterTransferRequest.fromJson(data);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<InverterTransferRequest> createInverterTransferRequest({
+    required String repairOrderId,
+    required String inverterName,
+    String? brand,
+    String? model,
+    String? powerRating,
+    String? voltageSpec,
+    String? serialNumber,
+    String conditionStatus = 'REPAIRED',
+    String? targetLocation,
+    String? reason,
+    String? note,
+  }) async {
+    final data = await api.post(
+      '/api/v1/inverters/transfer-requests',
+      body: {
+        'repairOrderId': repairOrderId,
+        'inverterName': inverterName.trim(),
+        if (brand != null && brand.trim().isNotEmpty) 'brand': brand.trim(),
+        if (model != null && model.trim().isNotEmpty) 'model': model.trim(),
+        if (powerRating != null && powerRating.trim().isNotEmpty)
+          'powerRating': powerRating.trim(),
+        if (voltageSpec != null && voltageSpec.trim().isNotEmpty)
+          'voltageSpec': voltageSpec.trim(),
+        if (serialNumber != null && serialNumber.trim().isNotEmpty)
+          'serialNumber': serialNumber.trim(),
+        'conditionStatus': conditionStatus,
+        if (targetLocation != null && targetLocation.trim().isNotEmpty)
+          'targetLocation': targetLocation.trim(),
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+    final created = InverterTransferRequest.fromJson(
+      data is Map<String, dynamic> ? data : <String, dynamic>{},
+    );
+    await loadInverterTransferRequests();
+    return created;
+  }
+
+  Future<InverterTransferRequest> approveInverterTransferRequest(
+    String requestId, {
+    String? targetLocation,
+    String? conditionStatus,
+    String? reviewNote,
+  }) async {
+    final data = await api.post(
+      '/api/v1/inverters/transfer-requests/$requestId/approve',
+      body: {
+        if (targetLocation != null && targetLocation.trim().isNotEmpty)
+          'targetLocation': targetLocation.trim(),
+        'conditionStatus': ?conditionStatus,
+        if (reviewNote != null && reviewNote.trim().isNotEmpty)
+          'reviewNote': reviewNote.trim(),
+      },
+    );
+    final updated = InverterTransferRequest.fromJson(
+      data is Map<String, dynamic> ? data : <String, dynamic>{},
+    );
+    await Future.wait([
+      loadInverterTransferRequests(),
+      loadInverters(),
+      loadLocations(),
+    ]);
+    return updated;
+  }
+
+  Future<InverterTransferRequest> rejectInverterTransferRequest(
+    String requestId, {
+    String? reviewNote,
+  }) async {
+    final data = await api.post(
+      '/api/v1/inverters/transfer-requests/$requestId/reject',
+      body: {
+        if (reviewNote != null && reviewNote.trim().isNotEmpty)
+          'reviewNote': reviewNote.trim(),
+      },
+    );
+    final updated = InverterTransferRequest.fromJson(
+      data is Map<String, dynamic> ? data : <String, dynamic>{},
+    );
+    await loadInverterTransferRequests();
+    return updated;
   }
 
   Future<void> loadParts({bool notify = true}) async {

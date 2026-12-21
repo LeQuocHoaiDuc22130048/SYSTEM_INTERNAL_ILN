@@ -517,5 +517,39 @@ class CustomerPortalServiceTest {
         assertEquals("456 KCN Tân Bình, TP.HCM", res.companyAddress());
         verify(customerRepository).save(customer);
     }
+
+    @Test
+    void lookupInverterBySerial_returnsFullOrderAndHistory() {
+        order.setSerialNumber("SN-ABB-9988");
+        order.setDeviceType("ACS580");
+        order.setUnderWarranty(true);
+
+        when(repairOrderRepository.findAllBySerialNumberOrOrderCode("SN-ABB-9988"))
+                .thenReturn(List.of(order));
+        when(repairDeviceRepository.findByOrderIdOrderByCreatedAtAsc(orderId))
+                .thenReturn(List.of());
+        when(repairCustomerUpdateRepository.findByOrderIdAndIsDeletedFalseOrderByPublishedAtDesc(orderId))
+                .thenReturn(List.of());
+        when(repairCustomerMediaRepository.findByOrderIdAndIsDeletedFalseOrderByPublishedAtDesc(orderId))
+                .thenReturn(List.of());
+
+        var res = service.lookupInverterBySerial("  SN-ABB-9988  ");
+
+        assertEquals("SN-ABB-9988", res.serialNumber());
+        assertEquals("Biến tần ABB 15kW", res.deviceName());
+        assertEquals("ACS580", res.deviceType());
+        assertTrue(Boolean.TRUE.equals(res.underWarranty()));
+        assertEquals(1, res.totalRepairCount());
+        assertNotNull(res.latestOrder());
+        assertEquals("RO-20261017-001", res.latestOrder().orderCode());
+    }
+
+    @Test
+    void lookupInverterBySerial_unknownSerial_throwsNotFound() {
+        when(repairOrderRepository.findAllBySerialNumberOrOrderCode("SN-UNKNOWN"))
+                .thenReturn(List.of());
+
+        assertThrows(ResourceNotFoundException.class, () -> service.lookupInverterBySerial("SN-UNKNOWN"));
+    }
 }
 

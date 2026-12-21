@@ -24,12 +24,15 @@ import '../widgets/customer/customer_service_booking_page.dart';
 import '../widgets/customer/customer_service_detail_page.dart';
 import '../widgets/customer/customer_support_chat_page.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
+import '../widgets/customer/public_inverter_detail_page.dart';
 import '../widgets/customer/workshop_map_view.dart';
 import '../widgets/customer_quotation_sheet.dart';
 import '../widgets/navigation/soft_navy_header_background.dart';
+import '../widgets/repair_orders/order_inverter_qr_widgets.dart';
 import '../widgets/repair_orders/order_manager_widgets.dart';
 import '../widgets/video_player_dialog.dart';
 import 'login_page.dart';
+import 'scanner_page.dart';
 
 class CustomerPortalMobilePage extends StatefulWidget {
   const CustomerPortalMobilePage({
@@ -3276,6 +3279,22 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
+  Future<void> _scanInverterQr() async {
+    final scanned = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScannerPage()),
+    );
+    if (scanned == null || scanned.trim().isEmpty || !mounted) return;
+    final sn = extractSerialFromQr(scanned);
+    if (sn.isEmpty) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PublicInverterDetailPage(initialSerial: sn),
+      ),
+    );
+  }
+
   Future<void> _openWarrantyPage() async {
     if (!_requireLogin('tra cứu sổ bảo hành điện tử')) return;
     await Navigator.of(context).push<void>(
@@ -5770,7 +5789,83 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                 onActionTap: _handleCustomerBannerAction,
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
+
+            // 1B. QUÉT MÃ QR BIẾN TẦN (TRA CỨU THÔNG TIN BIẾN TẦN)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: InkWell(
+                key: const ValueKey('customer_scan_inverter_qr_btn'),
+                onTap: _scanInverterQr,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF312E81), Color(0xFF4F46E5)],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF4F46E5).withValues(alpha: 0.22),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          LucideIcons.qrCode,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Quét QR Biến Tần (S/N)',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Xem toàn bộ thông tin, bảo hành & lịch sử sửa chữa máy',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xFFE0E7FF),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
 
             // 2. DỊCH VỤ NỔI BẬT + GIỚI THIỆU + MODULE TRẠNG THÁI
             Padding(
@@ -7424,6 +7519,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       initialCategory: 'CONFIRMATION',
                     ),
                   ),
+                ),
+                (
+                  key: const ValueKey('all_features_tile_scan_inverter_qr'),
+                  label: 'Quét QR\nbiến tần',
+                  icon: LucideIcons.qrCode,
+                  assetPath: null as String?,
+                  tintSvg: false,
+                  badge: null as String?,
+                  onTap: () => runAfterClose(_scanInverterQr),
                 ),
                 (
                   key: const ValueKey('all_features_tile_warranty'),

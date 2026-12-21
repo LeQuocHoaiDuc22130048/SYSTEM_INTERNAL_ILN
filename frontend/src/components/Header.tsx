@@ -137,7 +137,7 @@ export const Header: React.FC<HeaderProps> = ({
                           : activeTab === 'services'
                             ? 'Quản lý dịch vụ'
                             : activeTab === 'orders'
-                            ? 'Quản lý đơn sửa chữa'
+                            ? 'Đơn hàng và quản lý biến tần'
                             : activeTab === 'quotations'
                               ? 'Quản lý báo giá sửa chữa'
                               : activeTab === 'customers'

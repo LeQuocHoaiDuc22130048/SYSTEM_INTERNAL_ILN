@@ -67,7 +67,11 @@ NotificationNavigationTarget? resolveNotificationNavigation(
     return canAccessMainTab(auth, target.tabIndex) ? target : null;
   }
 
-  if (type.startsWith('PART_') || refType == 'PART' || refType == 'WAREHOUSE') {
+  if (type.startsWith('PART_') ||
+      type.startsWith('INVERTER_TRANSFER_') ||
+      refType == 'PART' ||
+      refType == 'WAREHOUSE' ||
+      refType == 'INVERTER_TRANSFER') {
     final target = NotificationNavigationTarget(
       tabIndex: MainTabs.warehouse,
       refId: refId,

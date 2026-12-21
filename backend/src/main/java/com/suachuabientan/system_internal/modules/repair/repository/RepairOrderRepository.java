@@ -130,4 +130,17 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
             GROUP BY r.workflowStepId
             """)
     List<Object[]> countOrdersByWorkflowStep();
+
+    @Query(value = """
+            SELECT DISTINCT r.* FROM repair_orders r
+            LEFT JOIN repair_devices rd ON rd.order_id = r.id
+            WHERE r.is_deleted = false
+              AND (
+                LOWER(TRIM(COALESCE(r.serial_number, ''))) = LOWER(TRIM(:serialNumber))
+                OR LOWER(TRIM(COALESCE(rd.serial_number, ''))) = LOWER(TRIM(:serialNumber))
+                OR LOWER(TRIM(r.order_code)) = LOWER(TRIM(:serialNumber))
+              )
+            ORDER BY r.received_at DESC, r.created_at DESC
+            """, nativeQuery = true)
+    List<RepairOrder> findAllBySerialNumberOrOrderCode(@Param("serialNumber") String serialNumber);
 }

@@ -21,6 +21,8 @@ class UnifiedWarehouseServiceTest {
     @Mock
     private BoardItemRepository boardItemRepository;
     @Mock
+    private InverterItemRepository inverterItemRepository;
+    @Mock
     private PartRepository partRepository;
     @Mock
     private PartLotRepository partLotRepository;
@@ -32,6 +34,8 @@ class UnifiedWarehouseServiceTest {
     private com.suachuabientan.system_internal.modules.auth.repository.UserRepository userRepository;
     @Mock
     private WarehouseService warehouseService;
+    @Mock
+    private InverterService inverterService;
     @Mock
     private PartService partService;
 

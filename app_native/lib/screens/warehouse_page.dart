@@ -10,18 +10,22 @@ import '../widgets/status_badge.dart';
 import '../models/board.dart';
 import '../models/app_permission.dart';
 import '../models/board_history_item.dart';
+import '../models/inverter.dart';
 import '../models/part.dart';
 import '../models/store_location.dart';
 import '../widgets/location_picker_dialog.dart';
 import '../widgets/modal_top_bar.dart';
 import '../widgets/warehouse_form_sheet.dart';
 import '../widgets/part_return_sheet.dart';
+import '../widgets/warehouse/inverter_detail_sheet.dart';
+import '../widgets/warehouse/inverter_form_sheet.dart';
+import '../widgets/warehouse/inverter_transfer_requests_sheet.dart';
 import 'scanner_page.dart';
 import 'location_management_page.dart';
 
 enum WarehouseMode { all, boards, parts }
 
-enum PartFilterStatus { all, lowStock, outOfStock }
+enum PartFilterStatus { all, inverters, lowStock, outOfStock }
 
 class WarehousePage extends StatefulWidget {
   const WarehousePage({super.key});
@@ -46,6 +50,8 @@ class _WarehousePageState extends State<WarehousePage> {
       context.read<BackendDataProvider>().loadBoards();
       context.read<BackendDataProvider>().loadParts();
       context.read<BackendDataProvider>().loadLocations();
+      context.read<BackendDataProvider>().loadInverters();
+      context.read<BackendDataProvider>().loadInverterTransferRequests();
     });
   }
 
@@ -112,14 +118,46 @@ class _WarehousePageState extends State<WarehousePage> {
     }).toList();
   }
 
+  List<InverterItem> get _filteredInverters {
+    final query = _searchQuery.value.toLowerCase().trim();
+    final partFilter = _partFilter.value;
+    if (partFilter == PartFilterStatus.lowStock ||
+        partFilter == PartFilterStatus.outOfStock) {
+      return const [];
+    }
+    final inverters = context.read<BackendDataProvider>().inverters;
+    return inverters.where((inv) {
+      if (query.isEmpty) return true;
+      return inv.name.toLowerCase().contains(query) ||
+          inv.qrCode.toLowerCase().contains(query) ||
+          (inv.brand?.toLowerCase().contains(query) ?? false) ||
+          (inv.model?.toLowerCase().contains(query) ?? false) ||
+          (inv.serialNumber?.toLowerCase().contains(query) ?? false) ||
+          (inv.powerRating?.toLowerCase().contains(query) ?? false) ||
+          inv.displayLocation.toLowerCase().contains(query) ||
+          (inv.sourceOrderCode?.toLowerCase().contains(query) ?? false) ||
+          (inv.customerName?.toLowerCase().contains(query) ?? false) ||
+          (inv.customerPhone?.toLowerCase().contains(query) ?? false);
+    }).toList();
+  }
+
   List<dynamic> get _filteredUnifiedItems {
+    final partFilter = _partFilter.value;
+    if (partFilter == PartFilterStatus.inverters) {
+      return _filteredInverters;
+    }
+    final inverters = _filteredInverters;
     final boards = _filteredBoards;
     final parts = _filteredParts;
-    final List<dynamic> merged = [...boards, ...parts];
+    final List<dynamic> merged = [...inverters, ...boards, ...parts];
     merged.sort((a, b) {
-      final nameA = (a is Board ? a.name : (a as Part).name).toLowerCase();
-      final nameB = (b is Board ? b.name : (b as Part).name).toLowerCase();
-      return nameA.compareTo(nameB);
+      String nameOf(dynamic item) {
+        if (item is InverterItem) return item.name.toLowerCase();
+        if (item is Board) return item.name.toLowerCase();
+        return (item as Part).name.toLowerCase();
+      }
+
+      return nameOf(a).compareTo(nameOf(b));
     });
     return merged;
   }
@@ -142,8 +180,10 @@ class _WarehousePageState extends State<WarehousePage> {
     final backend = context.watch<BackendDataProvider>();
     final boards = backend.boards;
     final parts = backend.parts;
+    final inverters = backend.inverters;
+    final pendingTransfersCount = backend.pendingInverterTransfersCount;
 
-    final totalItems = boards.length + parts.length;
+    final totalItems = boards.length + parts.length + inverters.length;
     final lowStockItems =
         boards
             .where((b) => b.quantity > 0 && b.quantity < b.minQuantity)
@@ -193,13 +233,9 @@ class _WarehousePageState extends State<WarehousePage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              boards.isEmpty && parts.isEmpty
+                              boards.isEmpty && parts.isEmpty && inverters.isEmpty
                                   ? '0 mặt hàng trong kho'
-                                  : parts.isNotEmpty && boards.isNotEmpty
-                                  ? '${parts.length} linh kiện, ${boards.length} bo mạch'
-                                  : parts.isNotEmpty
-                                  ? '${parts.length} loại linh kiện'
-                                  : '${boards.length} bo mạch trong kho',
+                                  : '${inverters.length} biến tần · ${parts.length} linh kiện · ${boards.length} bo mạch',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: isDark
@@ -358,6 +394,12 @@ class _WarehousePageState extends State<WarehousePage> {
                               ),
                               const SizedBox(width: 6),
                               _buildPartFilterChip(
+                                'Biến tần',
+                                PartFilterStatus.inverters,
+                                inverters.length,
+                              ),
+                              const SizedBox(width: 6),
+                              _buildPartFilterChip(
                                 'Sắp hết',
                                 PartFilterStatus.lowStock,
                                 lowStockItems,
@@ -367,6 +409,45 @@ class _WarehousePageState extends State<WarehousePage> {
                                 'Hết hàng',
                                 PartFilterStatus.outOfStock,
                                 outOfStockItems,
+                              ),
+                              const SizedBox(width: 6),
+                              ActionChip(
+                                key: const ValueKey('chip-inverter-transfers'),
+                                avatar: Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 15,
+                                  color: pendingTransfersCount > 0
+                                      ? const Color(0xFFB45309)
+                                      : const Color(0xFF475569),
+                                ),
+                                label: Text(
+                                  pendingTransfersCount > 0
+                                      ? 'Duyệt chuyển kho ($pendingTransfersCount)'
+                                      : 'Yêu cầu chuyển kho',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: pendingTransfersCount > 0
+                                        ? const Color(0xFFB45309)
+                                        : (isDark
+                                              ? AppColors.textSecondaryDark
+                                              : AppColors.textSecondaryLight),
+                                  ),
+                                ),
+                                backgroundColor: pendingTransfersCount > 0
+                                    ? const Color(0xFFFEF3C7)
+                                    : (isDark
+                                          ? AppColors.surfaceDark
+                                          : const Color(0xFFF1F5F9)),
+                                side: BorderSide(
+                                  color: pendingTransfersCount > 0
+                                      ? const Color(0xFFF59E0B)
+                                      : Colors.transparent,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                onPressed: _showTransferRequestsSheet,
                               ),
                             ],
                           ),
@@ -391,7 +472,10 @@ class _WarehousePageState extends State<WarehousePage> {
                   final double emptyViewHeight = (screenSize.height - 220)
                       .clamp(150.0, 600.0);
 
-                  if (backend.isLoading && boards.isEmpty && parts.isEmpty) {
+                  if (backend.isLoading &&
+                      boards.isEmpty &&
+                      parts.isEmpty &&
+                      inverters.isEmpty) {
                     return const Center(child: CircularProgressIndicator());
                   }
 
@@ -403,6 +487,10 @@ class _WarehousePageState extends State<WarehousePage> {
                           context.read<BackendDataProvider>().loadBoards(),
                           context.read<BackendDataProvider>().loadParts(),
                           context.read<BackendDataProvider>().loadLocations(),
+                          context.read<BackendDataProvider>().loadInverters(),
+                          context
+                              .read<BackendDataProvider>()
+                              .loadInverterTransferRequests(),
                         ]),
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
@@ -452,6 +540,10 @@ class _WarehousePageState extends State<WarehousePage> {
                         context.read<BackendDataProvider>().loadBoards(),
                         context.read<BackendDataProvider>().loadParts(),
                         context.read<BackendDataProvider>().loadLocations(),
+                        context.read<BackendDataProvider>().loadInverters(),
+                        context
+                            .read<BackendDataProvider>()
+                            .loadInverterTransferRequests(),
                       ]),
                       child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
@@ -459,7 +551,12 @@ class _WarehousePageState extends State<WarehousePage> {
                         itemCount: filtered.length,
                         itemBuilder: (context, index) {
                           final item = filtered[index];
-                          if (item is Board) {
+                          if (item is InverterItem) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _buildInverterListCard(item),
+                            );
+                          } else if (item is Board) {
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
                               child: _buildBoardListCard(item),
@@ -620,199 +717,268 @@ class _WarehousePageState extends State<WarehousePage> {
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-        decoration: BoxDecoration(
+      builder: (ctx) {
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.85;
+        return Material(
           color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const ModalTopBar(),
-            const SizedBox(height: 8),
-            Text(
-              'Thêm mới vào Kho',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark
-                    ? AppColors.textPrimaryDark
-                    : AppColors.textPrimaryLight,
-              ),
-            ),
-            const SizedBox(height: 16),
-            PermissionGate(
-              permission: AppPermission.createBoards,
-              child: ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    LucideIcons.cpu,
-                    color: AppColors.info,
-                    size: 22,
-                  ),
-                ),
-                title: Text(
-                  'Bo mạch mới',
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                const ModalTopBar(),
+                const SizedBox(height: 8),
+                Text(
+                  'Thêm mới vào Kho',
                   style: TextStyle(
-                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
                     color: isDark
                         ? AppColors.textPrimaryDark
                         : AppColors.textPrimaryLight,
                   ),
                 ),
-                subtitle: Text(
-                  'Tạo hồ sơ theo dõi bo mạch / thiết bị sửa chữa',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight,
+                const SizedBox(height: 12),
+                Flexible(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PermissionGate.any(
+                          permissions: const [
+                            AppPermission.createBoards,
+                            AppPermission.manageWarehouse,
+                          ],
+                          child: ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0284C7)
+                                    .withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.electric_bolt_rounded,
+                                color: Color(0xFF0284C7),
+                                size: 22,
+                              ),
+                            ),
+                            title: Text(
+                              'Biến tần mới (Tự tạo QR)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? AppColors.textPrimaryDark
+                                    : AppColors.textPrimaryLight,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Nhập biến tần vào Kho Biến Tần — mỗi biến tần có 1 mã QR riêng',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                            trailing: const Icon(Icons.chevron_right, size: 20),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _showAddEditInverterSheet();
+                            },
+                          ),
+                        ),
+                        const Divider(height: 12),
+                        PermissionGate(
+                          permission: AppPermission.createBoards,
+                          child: ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.info.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                LucideIcons.cpu,
+                                color: AppColors.info,
+                                size: 22,
+                              ),
+                            ),
+                            title: Text(
+                              'Bo mạch mới',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? AppColors.textPrimaryDark
+                                    : AppColors.textPrimaryLight,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Tạo hồ sơ theo dõi bo mạch / thiết bị sửa chữa',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                            trailing: const Icon(Icons.chevron_right, size: 20),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _showAddEditBoardDialog();
+                            },
+                          ),
+                        ),
+                        const Divider(height: 12),
+                        PermissionGate(
+                          permission: AppPermission.createParts,
+                          child: ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color:
+                                    AppColors.success.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.precision_manufacturing,
+                                color: AppColors.success,
+                                size: 22,
+                              ),
+                            ),
+                            title: Text(
+                              'Linh kiện mới',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? AppColors.textPrimaryDark
+                                    : AppColors.textPrimaryLight,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Thêm linh kiện điện tử, số lượng tồn kho và vị trí lưu trữ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                            trailing: const Icon(Icons.chevron_right, size: 20),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _showAddEditPartDialog();
+                            },
+                          ),
+                        ),
+                        const Divider(height: 12),
+                        PermissionGate(
+                          permission: AppPermission.createLocations,
+                          child: ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.add_location_alt_rounded,
+                                color: AppColors.primary,
+                                size: 22,
+                              ),
+                            ),
+                            title: Text(
+                              'Vị trí lưu kho mới',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? AppColors.textPrimaryDark
+                                    : AppColors.textPrimaryLight,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Tạo mã kệ / ngăn lưu trữ mới cho bo mạch và linh kiện',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                            trailing: const Icon(Icons.chevron_right, size: 20),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              showCreateStoreLocationDialog(context);
+                            },
+                          ),
+                        ),
+                        const Divider(height: 12),
+                        ListTile(
+                          leading: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.info.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              LucideIcons.mapPin,
+                              color: AppColors.info,
+                              size: 22,
+                            ),
+                          ),
+                          title: Text(
+                            'Quản lý Vị trí kho & Kệ',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : AppColors.textPrimaryLight,
+                            ),
+                          ),
+                          subtitle: Text(
+                            'Xem danh sách kệ hàng, sửa thông tin, xóa vị trí và quét QR',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight,
+                            ),
+                          ),
+                          trailing: const Icon(Icons.chevron_right, size: 20),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    const LocationManagementPage(),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    ),
                   ),
                 ),
-                trailing: const Icon(Icons.chevron_right, size: 20),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showAddEditBoardDialog();
-                },
+              ],
+                ),
               ),
             ),
-            const Divider(height: 12),
-            PermissionGate(
-              permission: AppPermission.createParts,
-              child: ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.precision_manufacturing,
-                    color: AppColors.success,
-                    size: 22,
-                  ),
-                ),
-                title: Text(
-                  'Linh kiện mới',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
-                  ),
-                ),
-                subtitle: Text(
-                  'Thêm linh kiện điện tử, số lượng tồn kho và vị trí lưu trữ',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight,
-                  ),
-                ),
-                trailing: const Icon(Icons.chevron_right, size: 20),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showAddEditPartDialog();
-                },
-              ),
-            ),
-            const Divider(height: 12),
-            PermissionGate(
-              permission: AppPermission.createLocations,
-              child: ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.add_location_alt_rounded,
-                    color: AppColors.primary,
-                    size: 22,
-                  ),
-                ),
-                title: Text(
-                  'Vị trí lưu kho mới',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
-                  ),
-                ),
-                subtitle: Text(
-                  'Tạo mã kệ / ngăn lưu trữ mới cho bo mạch và linh kiện',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight,
-                  ),
-                ),
-                trailing: const Icon(Icons.chevron_right, size: 20),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showCreateStoreLocationDialog(context);
-                },
-              ),
-            ),
-            const Divider(height: 12),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.info.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  LucideIcons.mapPin,
-                  color: AppColors.info,
-                  size: 22,
-                ),
-              ),
-              title: Text(
-                'Quản lý Vị trí kho & Kệ',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? AppColors.textPrimaryDark
-                      : AppColors.textPrimaryLight,
-                ),
-              ),
-              subtitle: Text(
-                'Xem danh sách kệ hàng, sửa thông tin, xóa vị trí và quét QR',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark
-                      ? AppColors.textSecondaryDark
-                      : AppColors.textSecondaryLight,
-                ),
-              ),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () {
-                Navigator.pop(ctx);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const LocationManagementPage(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -872,6 +1038,210 @@ class _WarehousePageState extends State<WarehousePage> {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _showAddEditInverterSheet([InverterItem? editing]) async {
+    final created = await showModalBottomSheet<List<InverterItem>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => InverterFormSheet(editingInverter: editing),
+    );
+    if (created != null && created.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            editing != null
+                ? 'Đã cập nhật biến tần ${created.first.name}'
+                : 'Đã thêm ${created.length} biến tần & tạo ${created.length} mã QR!',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      if (editing == null) {
+        _showInverterDetail(created.first);
+      }
+    }
+  }
+
+  void _showInverterDetail(InverterItem inv) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => InverterDetailSheet(inverter: inv),
+    );
+  }
+
+  void _showTransferRequestsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const InverterTransferRequestsSheet(),
+    );
+  }
+
+  Widget _buildInverterListCard(InverterItem inv) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final statusColor = InverterItem.statusColor(inv.status);
+
+    return InkWell(
+      onTap: () => _showInverterDetail(inv),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.surfaceDark : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark
+                ? AppColors.borderDark
+                : const Color(0xFFBAE6FD),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0284C7).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.electric_bolt_rounded,
+                    color: Color(0xFF0284C7),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        inv.name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? AppColors.textPrimaryDark
+                              : AppColors.textPrimaryLight,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        inv.specSummary,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    InverterItem.statusLabel(inv.status),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.qr_code_2_rounded,
+                      size: 14,
+                      color: Color(0xFF0284C7),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      inv.qrCode,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0284C7),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 14,
+                      color: Color(0xFF64748B),
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      inv.displayLocation,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+                if (inv.sourceOrderCode != null)
+                  Text(
+                    'Đơn ${inv.sourceOrderCode}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF6D28D9),
+                    ),
+                  ),
+                if (inv.customerName != null && inv.customerName!.isNotEmpty)
+                  Text(
+                    'KH: ${inv.customerName}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF334155),
+                    ),
+                  ),
+                if (inv.receivedDate != null && inv.receivedDate!.isNotEmpty)
+                  Text(
+                    'Nhận: ${inv.receivedDate}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1944,7 +2314,28 @@ class _WarehousePageState extends State<WarehousePage> {
 
     final backend = context.read<BackendDataProvider>();
 
-    // 1. Quét theo Vị trí Kho trước
+    // 1. Kiểm tra nếu khớp mã QR / S/N Biến tần trong kho
+    final matchedInverter = backend.inverters.cast<InverterItem?>().firstWhere(
+      (i) =>
+          i?.qrCode.toLowerCase() == qrCode.toLowerCase() ||
+          i?.serialNumber?.toLowerCase() == qrCode.toLowerCase() ||
+          i?.id == qrCode,
+      orElse: () => null,
+    );
+    if (matchedInverter != null) {
+      if (!mounted) return;
+      _showInverterDetail(matchedInverter);
+      return;
+    }
+
+    final scannedInverter = await backend.scanInverterQr(qrCode);
+    if (scannedInverter != null) {
+      if (!mounted) return;
+      _showInverterDetail(scannedInverter);
+      return;
+    }
+
+    // 2. Quét theo Vị trí Kho
     try {
       final locData = await backend.scanLocationQr(qrCode);
       if (locData.isNotEmpty &&

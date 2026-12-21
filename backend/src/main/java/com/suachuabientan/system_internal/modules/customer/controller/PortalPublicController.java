@@ -4,6 +4,7 @@ import com.suachuabientan.system_internal.common.dto.ApiResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerOrderDetailResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.PortalTrackRequest;
 import com.suachuabientan.system_internal.modules.customer.dto.PortalSupportConfigResponse;
+import com.suachuabientan.system_internal.modules.customer.dto.PublicInverterLookupResponse;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerPortalService;
 import com.suachuabientan.system_internal.modules.customer.service.PortalSupportConfigService;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairWorkflowStepResponse;
@@ -32,6 +33,13 @@ public class PortalPublicController {
     public ResponseEntity<ApiResponse<CustomerOrderDetailResponse>> trackOrder(
             @Valid @RequestBody PortalTrackRequest request) {
         return ResponseEntity.ok(ApiResponse.success(portalService.trackOrder(request)));
+    }
+
+    @Operation(summary = "Tra cứu toàn bộ thông tin biến tần công khai bằng số S/N (khi khách hàng quét mã QR)")
+    @GetMapping("/inverter/{serialNumber}")
+    public ResponseEntity<ApiResponse<PublicInverterLookupResponse>> lookupInverterBySerial(
+            @PathVariable String serialNumber) {
+        return ResponseEntity.ok(ApiResponse.success(portalService.lookupInverterBySerial(serialNumber)));
     }
 
     @Operation(summary = "Lấy thông tin kênh hỗ trợ (Hotline, Zalo, giờ làm việc)")

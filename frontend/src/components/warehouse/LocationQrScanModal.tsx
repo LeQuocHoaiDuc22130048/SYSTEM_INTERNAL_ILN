@@ -371,6 +371,45 @@ export const LocationQrScanModal: React.FC<LocationQrScanModalProps> = ({
                 </div>
               </div>
 
+              {/* Inverters List */}
+              {scanResult.inverters && scanResult.inverters.length > 0 && (
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0369a1', marginBottom: '8px' }}>
+                    Danh sách biến tần trong vị trí này ({scanResult.inverters.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
+                    {scanResult.inverters.map((inv) => (
+                      <div
+                        key={inv.inverterId || inv.qrCode}
+                        style={{
+                          backgroundColor: '#f0f9ff',
+                          border: '1px solid #bae6fd',
+                          padding: '12px 16px',
+                          borderRadius: '8px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '12px',
+                        }}
+                      >
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>{inv.name}</div>
+                          <div style={{ fontSize: '0.8rem', color: '#475569', display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '2px' }}>
+                            <span>QR: <strong style={{ fontFamily: 'monospace' }}>{inv.qrCode}</strong></span>
+                            {inv.serialNumber && <span>S/N: <strong>{inv.serialNumber}</strong></span>}
+                            {inv.brand && <span>Hãng: <strong>{inv.brand}</strong></span>}
+                            {inv.powerRating && <span>Công suất: <strong>{inv.powerRating}</strong></span>}
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: inv.status === 'AVAILABLE' ? '#15803d' : '#c2410c' }}>
+                          {inv.status === 'AVAILABLE' ? 'Sẵn sàng' : inv.status === 'CHECKED_OUT' ? 'Đang xuất' : inv.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Boards List */}
               {scanResult.boards && scanResult.boards.length > 0 && (
                 <div>

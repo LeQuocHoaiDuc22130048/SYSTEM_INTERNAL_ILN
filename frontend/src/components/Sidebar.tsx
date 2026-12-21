@@ -428,14 +428,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               className={`menu-group-header ${openGroup === 'orders' ? 'open' : ''} ${isOrdersGroupActive ? 'has-active' : ''}`}
               onClick={() => handleToggleGroup('orders')}
-              title={isCollapsed ? 'Đơn hàng' : undefined}
+              title={isCollapsed ? 'Đơn hàng & Quản lý biến tần' : undefined}
             >
               <span
                 className={`group-status-bar ${openGroup === 'orders' ? 'open' : ''} ${isOrdersGroupActive ? 'active' : ''}`}
               />
               <div className="menu-group-title">
                 <Wrench size={19} className="group-icon" />
-                <span className="menu-label">Đơn hàng</span>
+                <span className="menu-label">Đơn hàng & Biến tần</span>
               </div>
               <div className="group-header-right">
                 {isOrdersGroupActive && openGroup !== 'orders' && (
@@ -456,7 +456,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
                 >
                   <ClipboardList size={16} className="item-icon" />
-                  <span>Đơn sửa chữa</span>
+                  <span>Đơn hàng & Quản lý biến tần</span>
                 </button>
                 <button
                   className={`menu-item ${activeTab === 'quotations' ? 'active' : ''}`}
@@ -473,7 +473,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="sidebar-flyout-menu">
                 <div className="flyout-header">
                   <Wrench size={16} />
-                  <span>Đơn hàng</span>
+                  <span>Đơn hàng & Quản lý biến tần</span>
                 </div>
                 <div className="flyout-items">
                   <button
@@ -482,7 +482,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     style={{ display: canAccessTab(currentUser, 'orders') ? undefined : 'none' }}
                   >
                     <ClipboardList size={15} />
-                    <span>Đơn sửa chữa</span>
+                    <span>Đơn hàng & Quản lý biến tần</span>
                   </button>
                   <button
                     className={`flyout-item ${activeTab === 'quotations' ? 'active' : ''}`}

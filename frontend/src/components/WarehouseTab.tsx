@@ -5,15 +5,20 @@ import {
   Cpu,
   Boxes,
   QrCode,
+  Zap,
 } from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { exportLocationQrPdfList, type LocationQrExportData, type QrPrintConfig } from '../utils/pdf';
-import type { Board, BoardHistoryItem, Part, PartLot, PartCheckoutHistoryItem, WarehouseTabProps } from '../types/warehouse';
+import type { Board, BoardHistoryItem, Part, PartLot, PartCheckoutHistoryItem, WarehouseTabProps, Inverter, InverterHistoryItem, InverterTransferRequest } from '../types/warehouse';
 
 import { BoardListPanel } from './warehouse/BoardListPanel';
 import { PartListPanel } from './warehouse/PartListPanel';
 import { BoardDetailPanel } from './warehouse/BoardDetailPanel';
 import { PartDetailPanel } from './warehouse/PartDetailPanel';
+import { InverterListPanel } from './warehouse/InverterListPanel';
+import { InverterDetailPanel } from './warehouse/InverterDetailPanel';
+import { InverterFormModal } from './warehouse/InverterFormModal';
+import { InverterTransferRequestsPanel } from './warehouse/InverterTransferRequestsPanel';
 import { QrPrintConfigModal } from './warehouse/QrPrintConfigModal';
 import { PartCheckoutHistoryPanel } from './warehouse/PartCheckoutHistoryPanel';
 import { LocationQrScanModal } from './warehouse/LocationQrScanModal';
@@ -26,8 +31,9 @@ import { UnifiedListPanel } from './warehouse/UnifiedListPanel';
 import './WarehouseTab.css';
 
 
-export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMode }) => {
+export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, currentUser, initialMode }) => {
   const canAction = usePermissionCheck();
+  const isAdminUser = ['SUPER_ADMIN', 'ADMIN'].includes((currentUser?.role || '').toUpperCase());
   const [boards, setBoards] = useState<Board[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -61,10 +67,32 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMo
   const [checkoutNote, setCheckoutNote] = useState<string>('');
   const [checkoutQuantity, setCheckoutQuantity] = useState<number>(1);
 
-  // Warehouse Mode: ALL, BOARDS, PARTS, LOCATIONS, or PART_LOGS
-  const [warehouseMode, setWarehouseMode] = useState<'ALL' | 'BOARDS' | 'PARTS' | 'LOCATIONS' | 'PART_LOGS'>(
+  // Warehouse Mode: ALL, INVERTERS, BOARDS, PARTS, LOCATIONS, or PART_LOGS
+  const [warehouseMode, setWarehouseMode] = useState<'ALL' | 'INVERTERS' | 'BOARDS' | 'PARTS' | 'LOCATIONS' | 'PART_LOGS'>(
     initialMode || 'ALL'
   );
+
+  // Inverter Warehouse states
+  const [inverters, setInverters] = useState<Inverter[]>([]);
+  const [loadingInverters, setLoadingInverters] = useState<boolean>(false);
+  const [selectedInverter, setSelectedInverter] = useState<Inverter | null>(null);
+  const [inverterHistory, setInverterHistory] = useState<InverterHistoryItem[]>([]);
+  const [loadingInverterHistory, setLoadingInverterHistory] = useState<boolean>(false);
+  const [inverterSearchTerm, setInverterSearchTerm] = useState<string>('');
+  const [inverterStatusFilter, setInverterStatusFilter] = useState<string>('ALL');
+  const [inverterSubTab, setInverterSubTab] = useState<'INVENTORY' | 'TRANSFERS'>('INVENTORY');
+  const [transferRequests, setTransferRequests] = useState<InverterTransferRequest[]>([]);
+  const [loadingTransfers, setLoadingTransfers] = useState<boolean>(false);
+  const [isInverterFormOpen, setIsInverterFormOpen] = useState<boolean>(false);
+  const [editingInverter, setEditingInverter] = useState<Inverter | null>(null);
+  const [isInverterCheckoutOpen, setIsInverterCheckoutOpen] = useState<boolean>(false);
+  const [invCheckoutPurpose, setInvCheckoutPurpose] = useState<string>('');
+  const [invCheckoutCustomer, setInvCheckoutCustomer] = useState<string>('');
+  const [invCheckoutNote, setInvCheckoutNote] = useState<string>('');
+  const [isInverterReturnOpen, setIsInverterReturnOpen] = useState<boolean>(false);
+  const [invReturnCondition, setInvReturnCondition] = useState<string>('REPAIRED');
+  const [invReturnLocation, setInvReturnLocation] = useState<string>('');
+  const [invReturnNote, setInvReturnNote] = useState<string>('');
 
   useEffect(() => {
     if (initialMode) {
@@ -359,12 +387,165 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMo
     }
   }, [parts, selectedPart]);
 
+  const fetchInverters = useCallback(async () => {
+    setLoadingInverters(true);
+    try {
+      const response = await fetch('/api/v1/inverters?size=200', {
+        headers: getAuthHeaders(),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        const items: Inverter[] = result?.data?.content || (Array.isArray(result?.data) ? result.data : []);
+        setInverters(items);
+        setSelectedInverter((prev) => (prev ? items.find((i) => i.id === prev.id) || null : null));
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingInverters(false);
+    }
+  }, []);
+
+  const fetchTransferRequests = useCallback(async () => {
+    setLoadingTransfers(true);
+    try {
+      const response = await fetch('/api/v1/inverters/transfer-requests?size=100', {
+        headers: getAuthHeaders(),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        const items: InverterTransferRequest[] = result?.data?.content || (Array.isArray(result?.data) ? result.data : []);
+        setTransferRequests(items);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingTransfers(false);
+    }
+  }, []);
+
+  const fetchInverterHistory = useCallback(async (inverterId: string) => {
+    setLoadingInverterHistory(true);
+    try {
+      const res = await fetch(`/api/v1/inverters/${inverterId}/history?size=50`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setInverterHistory(json?.data?.content || []);
+      }
+    } catch {
+      setInverterHistory([]);
+    } finally {
+      setLoadingInverterHistory(false);
+    }
+  }, []);
+
+  const handleSelectInverter = useCallback((inv: Inverter) => {
+    setSelectedInverter(inv);
+    fetchInverterHistory(inv.id);
+  }, [fetchInverterHistory]);
+
+  const handleDeleteInverter = async (inv: Inverter) => {
+    if (!window.confirm(`Xác nhận xóa biến tần "${inv.name}" (${inv.qrCode}) khỏi kho?`)) return;
+    try {
+      const res = await fetch(`/api/v1/inverters/${inv.id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        showToast('Đã xóa biến tần khỏi kho');
+        setSelectedInverter(null);
+        fetchInverters();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err?.message || 'Không thể xóa biến tần');
+      }
+    } catch {
+      showToast('Lỗi kết nối khi xóa biến tần');
+    }
+  };
+
+  const handleConfirmInverterCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedInverter) return;
+    try {
+      const res = await fetch(`/api/v1/inverters/${selectedInverter.id}/checkout`, {
+        method: 'POST',
+        headers: getJsonAuthHeaders(),
+        body: JSON.stringify({
+          purpose: invCheckoutPurpose.trim() || 'Xuất biến tần từ kho',
+          customerOrProject: invCheckoutCustomer.trim() || undefined,
+          note: invCheckoutNote.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast('Đã xuất biến tần khỏi kho!');
+        setIsInverterCheckoutOpen(false);
+        fetchInverters();
+        fetchInverterHistory(selectedInverter.id);
+      } else {
+        showToast(json?.message || 'Xuất biến tần thất bại');
+      }
+    } catch {
+      showToast('Lỗi kết nối');
+    }
+  };
+
+  const handleConfirmInverterReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedInverter) return;
+    try {
+      const res = await fetch(`/api/v1/inverters/${selectedInverter.id}/return`, {
+        method: 'PATCH',
+        headers: getJsonAuthHeaders(),
+        body: JSON.stringify({
+          conditionStatus: invReturnCondition,
+          location: invReturnLocation.trim() || undefined,
+          notes: invReturnNote.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast('Đã nhận trả biến tần về kho!');
+        setIsInverterReturnOpen(false);
+        fetchInverters();
+        fetchInverterHistory(selectedInverter.id);
+      } else {
+        showToast(json?.message || 'Trả biến tần thất bại');
+      }
+    } catch {
+      showToast('Lỗi kết nối');
+    }
+  };
+
+  const handlePrintInvertersQr = useCallback((items: Inverter[]) => {
+    if (!items.length) return;
+    setLocationsForQrPrint(
+      items.map((inv) => ({
+        id: inv.id,
+        code: inv.qrCode,
+        name: inv.name,
+        qrCode: inv.qrCode,
+        description: [inv.brand, inv.powerRating, inv.serialNumber ? `S/N: ${inv.serialNumber}` : '']
+          .filter(Boolean)
+          .join(' · '),
+      }))
+    );
+    setIsQrConfigModalOpen(true);
+  }, []);
+
+  const pendingTransfersCount = transferRequests.filter((r) => r.status === 'PENDING').length;
+
   useEffect(() => {
     fetchBoards();
     fetchParts();
     fetchCategories();
     fetchLocations();
-  }, [fetchBoards, fetchParts, fetchCategories, fetchLocations]);
+    fetchInverters();
+    fetchTransferRequests();
+  }, [fetchBoards, fetchParts, fetchCategories, fetchLocations, fetchInverters, fetchTransferRequests]);
 
   // Fetch Board History logs
   const fetchBoardHistory = async (boardId: string) => {
@@ -915,7 +1096,34 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMo
               setSelectedPart(null);
             }}
           >
-            🏢 Tất Cả Kho ({boards.length + parts.length})
+            🏢 Tất Cả Kho ({boards.length + parts.length + inverters.length})
+          </button>
+          <button
+            type="button"
+            className={`warehouse-mode-btn ${warehouseMode === 'INVERTERS' ? 'active' : ''}`}
+            onClick={() => {
+              setWarehouseMode('INVERTERS');
+              setSelectedBoard(null);
+              setSelectedPart(null);
+            }}
+            style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+          >
+            ⚡ Kho Biến Tần ({inverters.length})
+            {pendingTransfersCount > 0 && (
+              <span
+                style={{
+                  backgroundColor: '#ef4444',
+                  color: '#ffffff',
+                  borderRadius: '999px',
+                  padding: '0 6px',
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  lineHeight: '18px',
+                }}
+              >
+                {pendingTransfersCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -1068,6 +1276,76 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMo
                 }}
                 onOpenLocationManagement={() => setIsLocationManagementModalOpen(true)}
               />
+            ) : warehouseMode === 'INVERTERS' ? (
+              inverterSubTab === 'TRANSFERS' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setInverterSubTab('INVENTORY')}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        color: '#334155',
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ⚡ Biến tần trong kho ({inverters.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInverterSubTab('TRANSFERS')}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: '1.5px solid #d97706',
+                        backgroundColor: '#fef3c7',
+                        color: '#b45309',
+                        fontWeight: 700,
+                        fontSize: '0.86rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ⏳ Yêu cầu chuyển qua kho ({pendingTransfersCount} chờ duyệt)
+                    </button>
+                  </div>
+                  <InverterTransferRequestsPanel
+                    requests={transferRequests}
+                    loading={loadingTransfers}
+                    isAdmin={isAdminUser}
+                    locations={locations}
+                    onRefresh={() => {
+                      fetchTransferRequests();
+                      fetchInverters();
+                      fetchLocations();
+                    }}
+                    showToast={showToast}
+                  />
+                </div>
+              ) : (
+                <InverterListPanel
+                  inverters={inverters}
+                  loading={loadingInverters}
+                  searchTerm={inverterSearchTerm}
+                  setSearchTerm={setInverterSearchTerm}
+                  statusFilter={inverterStatusFilter}
+                  setStatusFilter={setInverterStatusFilter}
+                  selectedInverter={selectedInverter}
+                  onSelectInverter={handleSelectInverter}
+                  onAddInverter={() => {
+                    setEditingInverter(null);
+                    setIsInverterFormOpen(true);
+                  }}
+                  onPrintAllQr={handlePrintInvertersQr}
+                  pendingTransfersCount={pendingTransfersCount}
+                  activeSubTab={inverterSubTab}
+                  setActiveSubTab={setInverterSubTab}
+                />
+              )
             ) : warehouseMode === 'BOARDS' ? (
               <BoardListPanel
                 boards={boards}
@@ -1128,7 +1406,42 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMo
 
           {/* Right Column: Spec Detail Pane */}
           <div className="warehouse-detail-panel">
-            {warehouseMode === 'BOARDS' ? (
+            {warehouseMode === 'INVERTERS' ? (
+              selectedInverter ? (
+                <InverterDetailPanel
+                  inverter={selectedInverter}
+                  history={inverterHistory}
+                  loadingHistory={loadingInverterHistory}
+                  onEdit={(inv) => {
+                    setEditingInverter(inv);
+                    setIsInverterFormOpen(true);
+                  }}
+                  onDelete={handleDeleteInverter}
+                  onCheckout={(inv) => {
+                    setSelectedInverter(inv);
+                    setInvCheckoutPurpose('');
+                    setInvCheckoutCustomer('');
+                    setInvCheckoutNote('');
+                    setIsInverterCheckoutOpen(true);
+                  }}
+                  onReturn={(inv) => {
+                    setSelectedInverter(inv);
+                    setInvReturnCondition(inv.conditionStatus || 'REPAIRED');
+                    setInvReturnLocation(inv.currentLocationCode || inv.location || '');
+                    setInvReturnNote('');
+                    setIsInverterReturnOpen(true);
+                  }}
+                  onPrintQr={(inv) => handlePrintInvertersQr([inv])}
+                  showToast={showToast}
+                />
+              ) : (
+                <div className="detail-empty-state">
+                  <Zap size={48} className="empty-icon" />
+                  <h3>Chọn một biến tần</h3>
+                  <p>Chọn biến tần trong Kho Biến Tần để xem mã QR, thông số kỹ thuật, xuất/trả kho hoặc duyệt yêu cầu chuyển kho.</p>
+                </div>
+              )
+            ) : warehouseMode === 'BOARDS' ? (
               selectedBoard ? (
                 <BoardDetailPanel
                   selectedBoard={selectedBoard}
@@ -1883,6 +2196,131 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, initialMo
         }}
         showToast={showToast}
       />
+
+      {/* Inverter Add / Edit Modal */}
+      <InverterFormModal
+        isOpen={isInverterFormOpen}
+        editingInverter={editingInverter}
+        locations={locations}
+        onClose={() => setIsInverterFormOpen(false)}
+        onSuccess={(items) => {
+          fetchInverters();
+          fetchLocations();
+          if (items.length > 0) {
+            handleSelectInverter(items[0]);
+          }
+        }}
+        showToast={showToast}
+      />
+
+      {/* Inverter Checkout Modal */}
+      {isInverterCheckoutOpen && selectedInverter && (
+        <div className="w-modal-overlay" onClick={() => setIsInverterCheckoutOpen(false)}>
+          <div className="w-modal-card small" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Xuất / Cho mượn biến tần</h3>
+              <button type="button" className="close-modal-btn" onClick={() => setIsInverterCheckoutOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmInverterCheckout} className="modal-form">
+              <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', fontSize: '0.84rem', marginBottom: '10px' }}>
+                <strong>{selectedInverter.name}</strong> ({selectedInverter.qrCode})
+              </div>
+              <div className="form-group">
+                <label>Mục đích xuất kho *</label>
+                <input
+                  type="text"
+                  required
+                  value={invCheckoutPurpose}
+                  onChange={(e) => setInvCheckoutPurpose(e.target.value)}
+                  placeholder="VD: Cho khách mượn dự phòng, giao khách, test máy..."
+                />
+              </div>
+              <div className="form-group">
+                <label>Khách hàng / Dự án</label>
+                <input
+                  type="text"
+                  value={invCheckoutCustomer}
+                  onChange={(e) => setInvCheckoutCustomer(e.target.value)}
+                  placeholder="Tên công ty / khách hàng nhận máy"
+                />
+              </div>
+              <div className="form-group">
+                <label>Ghi chú</label>
+                <textarea
+                  rows={2}
+                  value={invCheckoutNote}
+                  onChange={(e) => setInvCheckoutNote(e.target.value)}
+                  placeholder="Ghi chú kèm theo..."
+                />
+              </div>
+              <div className="modal-actions-footer">
+                <button type="button" className="btn-cancel" onClick={() => setIsInverterCheckoutOpen(false)}>Hủy</button>
+                <button type="submit" className="btn-submit">Xác nhận xuất kho</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Inverter Return Modal */}
+      {isInverterReturnOpen && selectedInverter && (
+        <div className="w-modal-overlay" onClick={() => setIsInverterReturnOpen(false)}>
+          <div className="w-modal-card small" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Nhận trả biến tần về kho</h3>
+              <button type="button" className="close-modal-btn" onClick={() => setIsInverterReturnOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmInverterReturn} className="modal-form">
+              <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', fontSize: '0.84rem', marginBottom: '10px' }}>
+                <strong>{selectedInverter.name}</strong> ({selectedInverter.qrCode})
+              </div>
+              <div className="form-group">
+                <label>Tình trạng khi trả</label>
+                <select value={invReturnCondition} onChange={(e) => setInvReturnCondition(e.target.value)}>
+                  <option value="NEW">Mới 100%</option>
+                  <option value="LIKENEW">Likenew</option>
+                  <option value="REPAIRED">Đã sửa chữa</option>
+                  <option value="USED">Đã qua sử dụng</option>
+                  <option value="FAULTY">Đang lỗi</option>
+                  <option value="SCRAP">Xác máy</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Vị trí xếp lại trong kho</label>
+                <input
+                  type="text"
+                  list="inv-return-locs"
+                  value={invReturnLocation}
+                  onChange={(e) => setInvReturnLocation(e.target.value)}
+                  placeholder="VD: KHO-BT1"
+                />
+                <datalist id="inv-return-locs">
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.code}>{loc.name}</option>
+                  ))}
+                </datalist>
+              </div>
+              <div className="form-group">
+                <label>Ghi chú nhận trả</label>
+                <textarea
+                  rows={2}
+                  value={invReturnNote}
+                  onChange={(e) => setInvReturnNote(e.target.value)}
+                  placeholder="Tình trạng hoạt động sau khi trả..."
+                />
+              </div>
+              <div className="modal-actions-footer">
+                <button type="button" className="btn-cancel" onClick={() => setIsInverterReturnOpen(false)}>Hủy</button>
+                <button type="submit" className="btn-submit">Xác nhận nhập lại kho</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
