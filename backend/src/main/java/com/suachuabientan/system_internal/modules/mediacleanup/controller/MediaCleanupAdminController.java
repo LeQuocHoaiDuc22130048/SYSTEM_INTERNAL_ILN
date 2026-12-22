@@ -36,7 +36,7 @@ import java.util.UUID;
 @RequestMapping("/api/v1/admin/media-cleanup")
 @RequiredArgsConstructor
 @Tag(name = "Admin Media Cleanup Engine", description = "Giám sát, cấu hình lịch hẹn, dọn media đơn hết hạn bảo hành, xóa chọn lọc và Audit Log")
-@PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
+@PreAuthorize("hasAuthority('MEDIA_CLEANUP_MANAGE') or hasRole('SUPER_ADMIN')")
 public class MediaCleanupAdminController {
 
     private final MediaCleanupEngineService cleanupEngineService;

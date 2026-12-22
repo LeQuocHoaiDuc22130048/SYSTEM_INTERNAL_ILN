@@ -114,7 +114,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
     <div
       style={{
         minHeight: '100vh',
-        background: 'linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%)',
+        background: 'linear-gradient(180deg, #f2f6fc 0%, #f4f7fb 100%)',
         color: '#0f172a',
         paddingBottom: '48px',
       }}
@@ -122,7 +122,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
       {/* Top Bar */}
       <header
         style={{
-          background: '#0f172a',
+          background: '#182944',
           color: '#fff',
           padding: '14px 20px',
           display: 'flex',
@@ -130,7 +130,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '12px',
-          boxShadow: '0 2px 10px rgba(15, 23, 42, 0.15)',
+          boxShadow: '0 2px 10px rgba(24, 41, 68, 0.18)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -139,7 +139,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
               width: '36px',
               height: '36px',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, #4f46e5, #06b6d4)',
+              background: 'linear-gradient(135deg, #263f63, #55c7e8)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -185,7 +185,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
               type="button"
               onClick={onNavigateLogin}
               style={{
-                background: '#4f46e5',
+                background: '#4778b8',
                 color: '#fff',
                 border: 'none',
                 padding: '7px 14px',
@@ -246,7 +246,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
             type="submit"
             disabled={loading}
             style={{
-              background: '#4f46e5',
+              background: 'linear-gradient(135deg, #263f63 0%, #4778b8 100%)',
               color: '#fff',
               border: 'none',
               padding: '0 18px',
@@ -270,7 +270,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
               border: '1px solid #e2e8f0',
             }}
           >
-            <QrCode size={42} color="#4f46e5" style={{ margin: '0 auto 10px' }} />
+            <QrCode size={42} color="#263f63" style={{ margin: '0 auto 10px' }} />
             <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
               Đang tải thông tin biến tần...
             </div>
@@ -298,11 +298,11 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
             {/* Hero Summary Card */}
             <section
               style={{
-                background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 60%, #1d4ed8 100%)',
+                background: 'linear-gradient(135deg, #0a1628 0%, #263f63 58%, #4778b8 100%)',
                 color: '#fff',
                 borderRadius: '18px',
                 padding: '22px',
-                boxShadow: '0 10px 25px rgba(49, 46, 129, 0.22)',
+                boxShadow: '0 10px 25px rgba(38, 63, 99, 0.24)',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
@@ -464,18 +464,18 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
                           padding: '10px 12px',
                           borderRadius: '10px',
                           border: isCurr
-                            ? `2px solid ${step.color || '#4f46e5'}`
+                            ? `2px solid ${step.color || '#4778b8'}`
                             : isDone
-                            ? '1px solid #86efac'
+                            ? '1px solid #6ee7b7'
                             : '1px solid #e2e8f0',
                           background: isCurr
-                            ? '#eef2ff'
+                            ? '#e8eff8'
                             : isDone
-                            ? '#f0fdf4'
+                            ? '#d1fae5'
                             : '#f8fafc',
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 700, color: isCurr ? '#4338ca' : isDone ? '#15803d' : '#64748b' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 700, color: isCurr ? '#263f63' : isDone ? '#065f46' : '#64748b' }}>
                           {isDone ? <CheckCircle2 size={14} /> : <span>#{idx + 1}</span>}
                           <span>{step.name}</span>
                         </div>
@@ -545,7 +545,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
                 {latest.updates && latest.updates.length > 0 && (
                   <div>
                     <h2 style={{ margin: '0 0 12px 0', fontSize: '1rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <FileText size={18} color="#7c3aed" />
+                      <FileText size={18} color="#4778b8" />
                       Nhật ký cập nhật kỹ thuật ({latest.updates.length})
                     </h2>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -556,7 +556,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
                             padding: '12px 14px',
                             borderRadius: '10px',
                             background: '#f8fafc',
-                            borderLeft: '3px solid #4f46e5',
+                            borderLeft: '3px solid #4778b8',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
@@ -622,8 +622,8 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
                           borderRadius: '999px',
                           fontSize: '0.76rem',
                           fontWeight: 700,
-                          background: '#eef2ff',
-                          color: '#4338ca',
+                          background: '#e8eff8',
+                          color: '#263f63',
                         }}
                       >
                         {ord.workflowStepName || ord.friendlyStatus || ord.statusLabel}
@@ -649,7 +649,7 @@ export const PublicInverterView: React.FC<PublicInverterViewProps> = ({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <User size={20} color="#4f46e5" />
+                <User size={20} color="#263f63" />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Cần hỗ trợ kỹ thuật cho biến tần này?</div>
                   <div style={{ fontSize: '0.8rem', color: '#64748b' }}>Hotline kỹ thuật: <strong>{hotline}</strong></div>

@@ -65,7 +65,7 @@ public class UnifiedWarehouseController {
 
     @Operation(summary = "Xuất kho mặt hàng (Biến tần, Bo mạch hoặc Linh kiện)")
     @PostMapping("/items/{id}/checkout")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') || #itemType.equalsIgnoreCase('INVERTER') ? hasAnyAuthority('BOARD_CHECKOUT', 'WAREHOUSE_MANAGE') : hasAuthority('PART_CHECKOUT'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('INVERTER') ? hasAuthority('INVERTER_CHECKOUT') : (#itemType.equalsIgnoreCase('BOARD') ? hasAuthority('BOARD_CHECKOUT') : hasAuthority('PART_CHECKOUT')))")
     public ResponseEntity<ApiResponse<Object>> checkoutItem(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "PART") String itemType,
@@ -79,7 +79,7 @@ public class UnifiedWarehouseController {
 
     @Operation(summary = "Điều chỉnh tồn kho mặt hàng")
     @PostMapping("/items/{id}/adjust")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') ? hasAuthority('BOARD_UPDATE') : hasAuthority('PART_STOCK_ADJUST'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('INVERTER') ? hasAuthority('INVERTER_UPDATE') : (#itemType.equalsIgnoreCase('BOARD') ? hasAuthority('BOARD_UPDATE') : hasAuthority('PART_STOCK_ADJUST')))")
     public ResponseEntity<ApiResponse<Void>> adjustStock(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "PART") String itemType,
@@ -93,7 +93,7 @@ public class UnifiedWarehouseController {
 
     @Operation(summary = "Xóa mặt hàng khỏi kho")
     @DeleteMapping("/items/{id}")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('BOARD') || #itemType.equalsIgnoreCase('INVERTER') ? hasAnyAuthority('BOARD_DELETE', 'WAREHOUSE_DELETE', 'WAREHOUSE_MANAGE') : hasAuthority('PART_DELETE'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or (#itemType.equalsIgnoreCase('INVERTER') ? hasAuthority('INVERTER_DELETE') : (#itemType.equalsIgnoreCase('BOARD') ? hasAuthority('BOARD_DELETE') : hasAuthority('PART_DELETE')))")
     public ResponseEntity<ApiResponse<Void>> deleteItem(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "PART") String itemType,

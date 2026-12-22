@@ -3,6 +3,7 @@ package com.suachuabientan.system_internal.modules.auth.controller;
 
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.request.AdminResetPasswordRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.BulkUpdateUserPermissionsRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
@@ -11,9 +12,12 @@ import com.suachuabientan.system_internal.modules.auth.dto.request.LoginRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RefreshTokenRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RegisterRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RequestPasswordResetOtpRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateRolePermissionsRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateUserRoleRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateUserStatusRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateUserPermissionsRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.response.BulkUpdateUserPermissionsResponse;
+import com.suachuabientan.system_internal.modules.auth.dto.response.RolePermissionMatrixResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.UserPermissionDetailResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.LoginResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.UserResponse;
@@ -150,7 +154,7 @@ public class AuthController {
 
     @Operation(summary = "Tạo tài khoản hệ thống (nhân viên công ty) — kích hoạt ngay (ACTIVE)")
     @PostMapping("/users")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAuthority('ACCOUNT_CREATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<UserResponse>> createSystemUser(
             @Valid @RequestBody CreateSystemUserRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
@@ -158,13 +162,14 @@ public class AuthController {
                 authService.createSystemUser(request, userDetails.getUserId())));
     }
 
-    @Operation(summary = "Danh sách tất cả user (có filter) — chỉ ADMIN+")
+    @Operation(summary = "Danh sách tất cả user (có filter keyword & role) — chỉ ADMIN+")
     @GetMapping("/users")
     @PreAuthorize("hasAnyAuthority('PERMISSION_VIEW', 'EMPLOYEE_STATUS_UPDATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Page<UserResponse>>> getUsers(
             @RequestParam(required = false, defaultValue = "") String keyword,
+            @RequestParam(required = false) String role,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(authService.getUsers(keyword, pageable)));
+        return ResponseEntity.ok(ApiResponse.success(authService.getUsers(keyword, role, pageable)));
     }
 
     @Operation(summary = "Đổi role của user — chỉ SUPER_ADMIN")
@@ -217,5 +222,37 @@ public class AuthController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(ApiResponse.success(
                 authService.updateUserPermissions(userId, request.overrides(), userDetails.getUserId())));
+    }
+
+    @Operation(summary = "Ma trận quyền mặc định theo từng vai trò (từ DB)")
+    @GetMapping("/roles/permissions")
+    @PreAuthorize("hasAuthority('PERMISSION_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<RolePermissionMatrixResponse>> getRolePermissionMatrix() {
+        return ResponseEntity.ok(ApiResponse.success(authService.getRolePermissionMatrix()));
+    }
+
+    @Operation(summary = "Cập nhật tập quyền mặc định cho một vai trò — chỉ SUPER_ADMIN")
+    @PutMapping("/roles/{roleCode}/permissions")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<RolePermissionMatrixResponse>> updateRolePermissions(
+            @PathVariable String roleCode,
+            @Valid @RequestBody UpdateRolePermissionsRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                authService.updateRolePermissions(roleCode, request.permissionCodes(), userDetails.getUserId()),
+                "Đã cập nhật quyền mặc định cho vai trò " + roleCode.toUpperCase()));
+    }
+
+    @Operation(summary = "Phân quyền hàng loạt cho nhiều tài khoản (Cấp/Thu hồi/Reset/Sao chép từ mẫu)")
+    @PutMapping("/users/permissions/bulk")
+    @PreAuthorize("hasAnyAuthority('PERMISSION_UPDATE','PERMISSION_RESET') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<BulkUpdateUserPermissionsResponse>> bulkUpdateUserPermissions(
+            @Valid @RequestBody BulkUpdateUserPermissionsRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        BulkUpdateUserPermissionsResponse result = authService.bulkUpdateUserPermissions(
+                request, userDetails.getUserId());
+        return ResponseEntity.ok(ApiResponse.success(
+                result,
+                "Đã cập nhật phân quyền cho " + result.updatedCount() + " tài khoản"));
     }
 }

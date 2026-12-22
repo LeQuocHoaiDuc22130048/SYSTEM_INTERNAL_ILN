@@ -36,7 +36,7 @@ public class RepairWorkflowController {
 
     @Operation(summary = "Thêm bước mới vào quy trình sửa chữa")
     @PostMapping("/steps")
-    @PreAuthorize("hasAuthority('REPAIR_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('REPAIR_WORKFLOW_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairWorkflowStepResponse>> createStep(
             @Valid @RequestBody SaveRepairWorkflowStepRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
@@ -46,7 +46,7 @@ public class RepairWorkflowController {
 
     @Operation(summary = "Cập nhật thông tin bước trong quy trình sửa chữa")
     @PutMapping("/steps/{id}")
-    @PreAuthorize("hasAuthority('REPAIR_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('REPAIR_WORKFLOW_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairWorkflowStepResponse>> updateStep(
             @PathVariable UUID id,
             @Valid @RequestBody SaveRepairWorkflowStepRequest request,
@@ -58,7 +58,7 @@ public class RepairWorkflowController {
 
     @Operation(summary = "Sắp xếp lại thứ tự các bước quy trình sửa chữa")
     @PutMapping("/steps/reorder")
-    @PreAuthorize("hasAuthority('REPAIR_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('REPAIR_WORKFLOW_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<RepairWorkflowStepResponse>>> reorderSteps(
             @Valid @RequestBody ReorderWorkflowStepsRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
@@ -69,7 +69,7 @@ public class RepairWorkflowController {
 
     @Operation(summary = "Xóa bước khỏi quy trình sửa chữa")
     @DeleteMapping("/steps/{id}")
-    @PreAuthorize("hasAuthority('REPAIR_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('REPAIR_WORKFLOW_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteStep(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails userDetails) {

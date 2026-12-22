@@ -39,7 +39,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const canViewCustomers = React.useMemo(() => hasPermission(currentUser ?? null, 'CUSTOMER_VIEW'), [currentUser]);
   const canManageCustomers = React.useMemo(() => hasPermission(currentUser ?? null, 'CUSTOMER_CREATE'), [currentUser]);
   const canManageWorkflow = React.useMemo(
-    () => hasPermission(currentUser ?? null, 'REPAIR_UPDATE'),
+    () => hasPermission(currentUser ?? null, 'REPAIR_WORKFLOW_MANAGE'),
     [currentUser]
   );
 

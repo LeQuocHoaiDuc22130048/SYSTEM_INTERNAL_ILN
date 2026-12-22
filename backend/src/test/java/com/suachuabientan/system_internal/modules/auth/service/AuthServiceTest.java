@@ -700,4 +700,168 @@ class AuthServiceTest {
         assertEquals("ACTIVE", response.status());
         verify(rbacService).ensurePrimaryRoleAssigned(createdUserId, UserRole.MANAGER);
     }
+
+    @Test
+    void updateRolePermissionsBySuperAdminPersistsAndReturnsMatrix() {
+        UUID superAdminId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(superAdminId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        when(userRepository.findByIdAndIsDeletedFalse(superAdminId)).thenReturn(Optional.of(superAdmin));
+        when(rbacService.getAssignableInternalPermissions()).thenReturn(java.util.List.of(
+                java.util.Map.of("code", "INVERTER_CREATE", "name", "Tạo biến tần kho", "module", "INVENTORY", "description", "Thêm mới biến tần")
+        ));
+        when(rbacService.getRolePermissionMatrix()).thenReturn(java.util.Map.of(
+                "WAREHOUSE", java.util.List.of("INVERTER_CREATE")
+        ));
+        when(rbacService.getRoleUserCounts()).thenReturn(java.util.Map.of("WAREHOUSE", 3L));
+
+        var matrix = authService.updateRolePermissions("warehouse", java.util.Set.of("INVERTER_CREATE"), superAdminId);
+
+        verify(rbacService).setRolePermissions("WAREHOUSE", new java.util.LinkedHashSet<>(java.util.List.of("INVERTER_CREATE")));
+        var warehouseRole = matrix.roles().stream().filter(r -> r.code().equals("WAREHOUSE")).findFirst().orElseThrow();
+        assertTrue(warehouseRole.editable());
+        assertEquals(3L, warehouseRole.userCount());
+        assertEquals(java.util.List.of("INVERTER_CREATE"), warehouseRole.permissionCodes());
+    }
+
+    @Test
+    void updateRolePermissionsRejectsNonSuperAdminAndProtectedRoles() {
+        UUID adminId = UUID.randomUUID();
+        UserEntity admin = new UserEntity();
+        admin.setId(adminId);
+        admin.setRole(UserRole.ADMIN);
+        when(userRepository.findByIdAndIsDeletedFalse(adminId)).thenReturn(Optional.of(admin));
+
+        BusinessException forbidden = assertThrows(BusinessException.class, () ->
+                authService.updateRolePermissions("EMPLOYEE", java.util.Set.of("REPAIR_VIEW"), adminId));
+        assertEquals(403, forbidden.getStatusCode());
+
+        UUID superAdminId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(superAdminId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+        when(userRepository.findByIdAndIsDeletedFalse(superAdminId)).thenReturn(Optional.of(superAdmin));
+
+        BusinessException badRole = assertThrows(BusinessException.class, () ->
+                authService.updateRolePermissions("SUPER_ADMIN", java.util.Set.of("REPAIR_VIEW"), superAdminId));
+        assertEquals(400, badRole.getStatusCode());
+        verify(rbacService, never()).setRolePermissions(any(), any());
+    }
+
+    @Test
+    void bulkUpdateUserPermissionsOverrideAppliesToValidTargetsAndSkipsProtected() {
+        UUID superAdminId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(superAdminId);
+        superAdmin.setFullName("Root");
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        UUID emp1Id = UUID.randomUUID();
+        UserEntity emp1 = new UserEntity();
+        emp1.setId(emp1Id);
+        emp1.setFullName("Nhân viên 1");
+        emp1.setRole(UserRole.EMPLOYEE);
+
+        UUID otherRootId = UUID.randomUUID();
+        UserEntity otherRoot = new UserEntity();
+        otherRoot.setId(otherRootId);
+        otherRoot.setFullName("Root 2");
+        otherRoot.setRole(UserRole.SUPER_ADMIN);
+
+        when(userRepository.findByIdAndIsDeletedFalse(superAdminId)).thenReturn(Optional.of(superAdmin));
+        when(userRepository.findByIdAndIsDeletedFalse(emp1Id)).thenReturn(Optional.of(emp1));
+        when(userRepository.findByIdAndIsDeletedFalse(otherRootId)).thenReturn(Optional.of(otherRoot));
+
+        var overrides = new java.util.LinkedHashMap<String, Boolean>();
+        overrides.put("INVERTER_TRANSFER_REVIEW", true);
+        overrides.put("REPAIR_DELETE", false);
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.BulkUpdateUserPermissionsRequest(
+                java.util.List.of(emp1Id, superAdminId, otherRootId),
+                "OVERRIDE",
+                overrides,
+                null
+        );
+
+        var res = authService.bulkUpdateUserPermissions(req, superAdminId);
+
+        assertEquals(1, res.updatedCount());
+        assertEquals(2, res.skippedCount());
+        assertEquals(java.util.List.of(emp1Id), res.updatedUserIds());
+        verify(rbacService).setUserPermissionOverrides(emp1Id, overrides, superAdminId);
+        verify(rbacService, never()).setUserPermissionOverrides(eq(otherRootId), any(), any());
+    }
+
+    @Test
+    void bulkCopyFromUserComputesMinimalOverridesRelativeToTargetRole() {
+        UUID superAdminId = UUID.randomUUID();
+        UserEntity superAdmin = new UserEntity();
+        superAdmin.setId(superAdminId);
+        superAdmin.setRole(UserRole.SUPER_ADMIN);
+
+        UUID sourceId = UUID.randomUUID();
+        UserEntity source = new UserEntity();
+        source.setId(sourceId);
+        source.setFullName("Mẫu");
+        source.setRole(UserRole.TECHNICIAN);
+
+        UUID targetId = UUID.randomUUID();
+        UserEntity target = new UserEntity();
+        target.setId(targetId);
+        target.setFullName("Mục tiêu");
+        target.setRole(UserRole.EMPLOYEE);
+
+        when(userRepository.findByIdAndIsDeletedFalse(superAdminId)).thenReturn(Optional.of(superAdmin));
+        when(userRepository.findByIdAndIsDeletedFalse(sourceId)).thenReturn(Optional.of(source));
+        when(userRepository.findByIdAndIsDeletedFalse(targetId)).thenReturn(Optional.of(target));
+        when(rbacService.getAssignableInternalPermissions()).thenReturn(java.util.List.of(
+                java.util.Map.of("code", "REPAIR_VIEW", "name", "Xem đơn", "module", "REPAIR", "description", ""),
+                java.util.Map.of("code", "INVERTER_TRANSFER_REVIEW", "name", "Duyệt kho", "module", "INVENTORY", "description", ""),
+                java.util.Map.of("code", "WAREHOUSE_VIEW", "name", "Xem kho", "module", "INVENTORY", "description", "")
+        ));
+        when(rbacService.getPermissionCodes(sourceId)).thenReturn(java.util.List.of("REPAIR_VIEW", "INVERTER_TRANSFER_REVIEW"));
+        when(rbacService.getRolePermissionCodes("EMPLOYEE")).thenReturn(java.util.Set.of("REPAIR_VIEW", "WAREHOUSE_VIEW"));
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.BulkUpdateUserPermissionsRequest(
+                java.util.List.of(targetId),
+                "COPY_FROM_USER",
+                null,
+                sourceId
+        );
+
+        var res = authService.bulkUpdateUserPermissions(req, superAdminId);
+
+        assertEquals(1, res.updatedCount());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Map<String, Boolean>> mapCaptor = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(rbacService).setUserPermissionOverrides(eq(targetId), mapCaptor.capture(), eq(superAdminId));
+        assertNull(mapCaptor.getValue().get("REPAIR_VIEW")); // inherited match
+        assertEquals(Boolean.TRUE, mapCaptor.getValue().get("INVERTER_TRANSFER_REVIEW")); // granted
+        assertEquals(Boolean.FALSE, mapCaptor.getValue().get("WAREHOUSE_VIEW")); // denied
+    }
+
+    @Test
+    void bulkUpdateRejectsEscalationByNonSuperAdmin() {
+        UUID actorId = UUID.randomUUID();
+        UserEntity actor = new UserEntity();
+        actor.setId(actorId);
+        actor.setRole(UserRole.ADMIN);
+
+        when(userRepository.findByIdAndIsDeletedFalse(actorId)).thenReturn(Optional.of(actor));
+        when(rbacService.getPermissionCodes(actorId)).thenReturn(java.util.List.of("PERMISSION_UPDATE", "REPAIR_VIEW"));
+
+        var req = new com.suachuabientan.system_internal.modules.auth.dto.request.BulkUpdateUserPermissionsRequest(
+                java.util.List.of(UUID.randomUUID()),
+                "OVERRIDE",
+                java.util.Map.of("SYSTEM_TERMINAL", true),
+                null
+        );
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                authService.bulkUpdateUserPermissions(req, actorId));
+        assertEquals(403, ex.getStatusCode());
+        verify(rbacService, never()).setUserPermissionOverrides(any(), any(), any());
+    }
 }

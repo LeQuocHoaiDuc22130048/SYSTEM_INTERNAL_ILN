@@ -82,11 +82,13 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
   const [customerProfile, setCustomerProfile] = useState<Customer | null>(null);
 
   // Quick Track State
+  const [trackMode, setTrackMode] = useState<'order' | 'inverter'>('order');
   const [trackOrderCode, setTrackOrderCode] = useState('');
   const [trackPhone, setTrackPhone] = useState('');
   const [trackSerial, setTrackSerial] = useState('');
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
+  const [showAllQuotations, setShowAllQuotations] = useState(false);
 
   // Active Detail View State (from either My Orders or Quick Track)
   const [selectedOrder, setSelectedOrder] = useState<CustomerOrderDetailResponse | null>(null);
@@ -1143,7 +1145,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       <main className="portal-main">
         {/* TABS (When authenticated or switching between list & track) */}
         {isAuth && !selectedOrder && (
-          <div className="portal-tabs-nav">
+          <nav className="portal-tabs-nav" aria-label="Điều hướng cổng khách hàng">
             <button
               type="button"
               className={`portal-nav-btn ${activeTab === 'orders' ? 'active' : ''}`}
@@ -1152,8 +1154,14 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 setSelectedOrder(null);
               }}
             >
-              <Package size={16} />
-              Đơn hàng của tôi
+              <span className="portal-nav-icon-wrap">
+                <Package size={17} />
+                {pendingQuotations.length + payableQuotations.length > 0 && (
+                  <span className="portal-nav-dot" aria-hidden="true" />
+                )}
+              </span>
+              <span className="portal-nav-label-desktop">Đơn hàng của tôi</span>
+              <span className="portal-nav-label-mobile">Đơn hàng</span>
             </button>
             <button
               type="button"
@@ -1163,8 +1171,11 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 setSelectedOrder(null);
               }}
             >
-              <Wrench size={16} />
-              Yêu cầu sửa chữa
+              <span className="portal-nav-icon-wrap">
+                <Wrench size={17} />
+              </span>
+              <span className="portal-nav-label-desktop">Yêu cầu sửa chữa</span>
+              <span className="portal-nav-label-mobile">Gửi sửa</span>
             </button>
             <button
               type="button"
@@ -1176,8 +1187,11 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 setSelectedOrder(null);
               }}
             >
-              <MessageSquare size={16} />
-              Đánh giá & Bảo hành
+              <span className="portal-nav-icon-wrap">
+                <MessageSquare size={17} />
+              </span>
+              <span className="portal-nav-label-desktop">Đánh giá & Bảo hành</span>
+              <span className="portal-nav-label-mobile">Bảo hành</span>
             </button>
             <button
               type="button"
@@ -1187,10 +1201,13 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 setSelectedOrder(null);
               }}
             >
-              <Search size={16} />
-              Tra cứu theo mã
+              <span className="portal-nav-icon-wrap">
+                <Search size={17} />
+              </span>
+              <span className="portal-nav-label-desktop">Tra cứu theo mã</span>
+              <span className="portal-nav-label-mobile">Tra cứu</span>
             </button>
-          </div>
+          </nav>
         )}
 
         {/* VIEW 1: DETAIL VIEW (When an order is selected) */}
@@ -1530,116 +1547,120 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                   }}
                 />
               </div>
-              <h2>Tra Cứu Nhanh Tiến Độ Sửa Chữa & Biến Tần</h2>
-              <p>Nhập mã đơn hàng và số điện thoại, hoặc nhập số Serial (S/N) trên tem QR biến tần</p>
+              <h2>Tra Cứu Tiến Độ & Thông Tin Biến Tần</h2>
+              <p>Chọn tra cứu theo mã đơn hàng hoặc nhập số Serial (S/N) trên tem QR biến tần</p>
             </div>
 
-            <div
-              style={{
-                background: '#eef2ff',
-                border: '1px solid #c7d2fe',
-                borderRadius: '12px',
-                padding: '14px 16px',
-                marginBottom: '18px',
-              }}
-            >
-              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#3730a3', marginBottom: '8px' }}>
-                Tra cứu toàn bộ thông tin biến tần theo số S/N (Mã QR)
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  placeholder="Nhập số Serial (S/N) hoặc dán link QR biến tần..."
-                  value={trackSerial}
-                  onChange={(e) => setTrackSerial(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && trackSerial.trim()) {
-                      e.preventDefault();
-                      window.location.hash = `#inverter/${encodeURIComponent(trackSerial.trim())}`;
-                    }
-                  }}
-                  style={{
-                    flex: '1 1 220px',
-                    padding: '9px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #a5b4fc',
-                    background: '#fff',
-                    fontSize: '0.9rem',
-                  }}
-                />
+            <div className="portal-track-switcher" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={trackMode === 'order'}
+                className={`portal-track-mode-btn ${trackMode === 'order' ? 'active' : ''}`}
+                onClick={() => setTrackMode('order')}
+              >
+                <FileText size={15} />
+                <span>Theo Mã đơn & SĐT</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={trackMode === 'inverter'}
+                className={`portal-track-mode-btn ${trackMode === 'inverter' ? 'active' : ''}`}
+                onClick={() => setTrackMode('inverter')}
+              >
+                <Cpu size={15} />
+                <span>Theo Số S/N (QR)</span>
+              </button>
+            </div>
+
+            {trackMode === 'inverter' ? (
+              <div className="portal-sn-track-panel">
+                <div className="track-field">
+                  <label htmlFor="track-inverter-sn">Số Serial (S/N) trên tem QR biến tần *</label>
+                  <input
+                    id="track-inverter-sn"
+                    type="text"
+                    placeholder="VD: SN-DEL-15092 hoặc dán mã từ tem QR..."
+                    value={trackSerial}
+                    onChange={(e) => setTrackSerial(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && trackSerial.trim()) {
+                        e.preventDefault();
+                        window.location.hash = `#inverter/${encodeURIComponent(trackSerial.trim())}`;
+                      }
+                    }}
+                  />
+                </div>
+                <p className="portal-sn-track-hint">
+                  Hiển thị đầy đủ thông số thiết bị, lịch sử sửa chữa, trạng thái hiện tại và bảo hành của biến tần.
+                </p>
                 <button
                   type="button"
+                  className="btn-track-submit"
+                  disabled={!trackSerial.trim()}
                   onClick={() => {
                     const cleaned = trackSerial.trim();
                     if (!cleaned) return;
                     window.location.hash = `#inverter/${encodeURIComponent(cleaned)}`;
                   }}
-                  style={{
-                    background: '#4f46e5',
-                    color: '#fff',
-                    border: 'none',
-                    padding: '9px 16px',
-                    borderRadius: '8px',
-                    fontWeight: 700,
-                    fontSize: '0.86rem',
-                    cursor: 'pointer',
-                  }}
                 >
-                  Xem thông tin biến tần
+                  <Search size={18} />
+                  <span>Xem thông tin biến tần</span>
                 </button>
               </div>
-            </div>
-
-            <form onSubmit={handleTrackSubmit} className="track-form">
-              <div className="track-input-row">
-                <div className="track-field">
-                  <label htmlFor="track-order-code">Mã đơn sửa chữa *</label>
-                  <input
-                    id="track-order-code"
-                    type="text"
-                    required
-                    placeholder="VD: SC-20261017-001"
-                    value={trackOrderCode}
-                    onChange={(e) => setTrackOrderCode(e.target.value)}
-                  />
+            ) : (
+              <form onSubmit={handleTrackSubmit} className="track-form">
+                <div className="track-input-row">
+                  <div className="track-field">
+                    <label htmlFor="track-order-code">Mã đơn sửa chữa *</label>
+                    <input
+                      id="track-order-code"
+                      type="text"
+                      required
+                      placeholder="VD: SC-20261017-001"
+                      value={trackOrderCode}
+                      onChange={(e) => setTrackOrderCode(e.target.value)}
+                    />
+                  </div>
+                  <div className="track-field">
+                    <label htmlFor="track-phone">Số điện thoại (hoặc 4 số cuối) *</label>
+                    <input
+                      id="track-phone"
+                      type="text"
+                      required
+                      placeholder="VD: 0912345678 hoặc 5678"
+                      value={trackPhone}
+                      onChange={(e) => setTrackPhone(e.target.value)}
+                    />
+                  </div>
                 </div>
-                <div className="track-field">
-                  <label htmlFor="track-phone">Số điện thoại (hoặc 4 số cuối) *</label>
-                  <input
-                    id="track-phone"
-                    type="text"
-                    required
-                    placeholder="VD: 0912345678 hoặc 5678"
-                    value={trackPhone}
-                    onChange={(e) => setTrackPhone(e.target.value)}
-                  />
-                </div>
-              </div>
 
-              {trackError && (
-                <div className="track-error-banner">
-                  <AlertCircle size={16} />
-                  <span>{trackError}</span>
-                </div>
-              )}
-
-              <button
-                id="btn-portal-search-order"
-                type="submit"
-                className="btn-track-submit"
-                disabled={trackLoading}
-              >
-                {trackLoading ? (
-                  <>
-                    <RefreshCw size={18} className="animate-spin" /> Đang tra cứu...
-                  </>
-                ) : (
-                  <>
-                    <Search size={18} /> Tra cứu tiến độ ngay
-                  </>
+                {trackError && (
+                  <div className="track-error-banner">
+                    <AlertCircle size={16} />
+                    <span>{trackError}</span>
+                  </div>
                 )}
-              </button>
-            </form>
+
+                <button
+                  id="btn-portal-search-order"
+                  type="submit"
+                  className="btn-track-submit"
+                  disabled={trackLoading}
+                >
+                  {trackLoading ? (
+                    <>
+                      <RefreshCw size={18} className="animate-spin" /> Đang tra cứu...
+                    </>
+                  ) : (
+                    <>
+                      <Search size={18} /> Tra cứu tiến độ ngay
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
           </div>
         ) : activeTab === 'requests' && isAuth ? (
           /* VIEW 2.4: CUSTOMER NEW REPAIR REQUESTS */
@@ -1666,79 +1687,116 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
         ) : (
           /* VIEW 3: MY ORDERS LIST (When Authenticated) */
           <div>
-            {/* PENDING & PAYABLE QUOTATIONS BANNER */}
-            {(pendingQuotations.length > 0 || payableQuotations.length > 0) && (
-              <div className="portal-quotations-banner-list">
-                {pendingQuotations.map((q) => (
-                  <div key={q.id} className="portal-quotation-banner is-pending">
-                    <div className="pq-banner-left">
-                      <div className="pq-banner-icon">
-                        <FileText size={20} />
-                      </div>
-                      <div className="pq-banner-info">
-                        <div className="pq-banner-title-row">
-                          <span className="pq-banner-badge">Chờ xác nhận</span>
-                          <strong>Báo giá {q.quoteCode}</strong>
-                          <span className="pq-banner-meta">
-                            • {q.items.length} thiết bị ({q.items.map((it) => it.orderCode).join(', ')})
-                          </span>
-                        </div>
-                        <p className="pq-banner-sub">
-                          Tổng chi phí dự kiến:{' '}
-                          <strong>{q.totalEstimatedAmount.toLocaleString('vi-VN')} đ</strong>.
-                          Vui lòng kiểm tra lỗi kỹ thuật và chọn gói bảo hành để tiến hành sửa chữa.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="pq-banner-cta"
-                      onClick={() => setActiveQuotationModal({ quotation: q })}
-                    >
-                      Xem & Xác nhận ngay
-                    </button>
-                  </div>
-                ))}
+            {/* PENDING & PAYABLE QUOTATIONS ACTION CENTER */}
+            {(pendingQuotations.length > 0 || payableQuotations.length > 0) && (() => {
+              const allActionItems = [
+                ...pendingQuotations.map((q) => ({ kind: 'pending' as const, q })),
+                ...payableQuotations.map((q) => ({ kind: 'payment' as const, q })),
+              ];
+              const visibleItems = showAllQuotations ? allActionItems : allActionItems.slice(0, 1);
+              const hiddenCount = allActionItems.length - visibleItems.length;
 
-                {payableQuotations.map((q) => {
-                  const hasPendingProof = q.paymentProofs?.some((p) => p.status === 'PENDING_VERIFY');
-                  return (
-                    <div key={q.id} className="portal-quotation-banner is-payment">
-                      <div className="pq-banner-left">
-                        <div className="pq-banner-icon payment">
-                          <FileText size={20} />
-                        </div>
-                        <div className="pq-banner-info">
-                          <div className="pq-banner-title-row">
-                            <span className="pq-banner-badge payment">
-                              {hasPendingProof ? 'Đang đối soát CK' : 'Chờ thanh toán'}
-                            </span>
-                            <strong>Báo giá {q.quoteCode}</strong>
-                            <span className="pq-banner-meta">
-                              • {q.items.filter((i) => i.decision === 'APPROVED').length}/{q.items.length} thiết bị đã duyệt
-                            </span>
-                          </div>
-                          <p className="pq-banner-sub">
-                            Số tiền thanh toán:{' '}
-                            <strong>{q.totalApprovedAmount.toLocaleString('vi-VN')} đ</strong>.
-                            {hasPendingProof
-                              ? ' Chứng từ của bạn đã được gửi và đang chờ kế toán xác nhận.'
-                              : ' Bạn có thể quét mã VietQR và tải lên ảnh chuyển khoản khi thuận tiện.'}
-                          </p>
-                        </div>
-                      </div>
+              return (
+                <section className="portal-action-center" aria-label="Báo giá và thanh toán cần xử lý">
+                  <div className="portal-action-center-header">
+                    <div className="portal-action-center-title">
+                      <span className="portal-action-pulse" aria-hidden="true" />
+                      <strong>Cần xử lý ({allActionItems.length})</strong>
+                      <span className="portal-action-summary">
+                        {pendingQuotations.length > 0 ? `${pendingQuotations.length} chờ duyệt` : ''}
+                        {pendingQuotations.length > 0 && payableQuotations.length > 0 ? ' · ' : ''}
+                        {payableQuotations.length > 0 ? `${payableQuotations.length} chờ thanh toán` : ''}
+                      </span>
+                    </div>
+                    {allActionItems.length > 1 && (
                       <button
                         type="button"
-                        className="pq-banner-cta secondary"
-                        onClick={() => setActiveQuotationModal({ quotation: q })}
+                        className="portal-action-toggle-btn"
+                        onClick={() => setShowAllQuotations((prev) => !prev)}
                       >
-                        {hasPendingProof ? 'Xem chứng từ' : 'Thanh toán / QR'}
+                        {showAllQuotations ? 'Thu gọn' : `Xem tất cả (+${hiddenCount})`}
+                        <ChevronDown
+                          size={14}
+                          className={showAllQuotations ? 'portal-chevron rotate' : 'portal-chevron'}
+                        />
                       </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    )}
+                  </div>
+
+                  <div className="portal-quotations-banner-list">
+                    {visibleItems.map(({ kind, q }) => {
+                      if (kind === 'pending') {
+                        return (
+                          <div key={q.id} className="portal-quotation-banner is-pending">
+                            <div className="pq-banner-left">
+                              <div className="pq-banner-icon">
+                                <FileText size={18} />
+                              </div>
+                              <div className="pq-banner-info">
+                                <div className="pq-banner-title-row">
+                                  <span className="pq-banner-badge">Chờ xác nhận</span>
+                                  <strong className="pq-quote-code">{q.quoteCode}</strong>
+                                  <span className="pq-banner-meta">
+                                    • {q.items.length} thiết bị ({q.items.map((it) => it.orderCode).join(', ')})
+                                  </span>
+                                </div>
+                                <p className="pq-banner-sub">
+                                  Dự kiến:{' '}
+                                  <strong>{q.totalEstimatedAmount.toLocaleString('vi-VN')} đ</strong> — Kiểm tra lỗi & chọn gói bảo hành để sửa chữa.
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="pq-banner-cta"
+                              onClick={() => setActiveQuotationModal({ quotation: q })}
+                            >
+                              Xem & Xác nhận ngay
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      const hasPendingProof = q.paymentProofs?.some((p) => p.status === 'PENDING_VERIFY');
+                      return (
+                        <div key={q.id} className="portal-quotation-banner is-payment">
+                          <div className="pq-banner-left">
+                            <div className="pq-banner-icon payment">
+                              <FileText size={18} />
+                            </div>
+                            <div className="pq-banner-info">
+                              <div className="pq-banner-title-row">
+                                <span className="pq-banner-badge payment">
+                                  {hasPendingProof ? 'Đang đối soát CK' : 'Chờ thanh toán'}
+                                </span>
+                                <strong className="pq-quote-code">{q.quoteCode}</strong>
+                                <span className="pq-banner-meta">
+                                  • {q.items.filter((i) => i.decision === 'APPROVED').length}/{q.items.length} thiết bị đã duyệt
+                                </span>
+                              </div>
+                              <p className="pq-banner-sub">
+                                Thanh toán:{' '}
+                                <strong>{q.totalApprovedAmount.toLocaleString('vi-VN')} đ</strong>
+                                {hasPendingProof
+                                  ? ' — Chứng từ đang chờ kế toán xác nhận.'
+                                  : ' — Quét mã VietQR & tải ảnh chuyển khoản.'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="pq-banner-cta secondary"
+                            onClick={() => setActiveQuotationModal({ quotation: q })}
+                          >
+                            {hasPendingProof ? 'Xem chứng từ' : 'Thanh toán / QR'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* METRICS KPI OVERVIEW */}
             {orders.length > 0 && (
@@ -2069,8 +2127,24 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 
                       <div className="order-meta-info">
                         {stepText && (
-                          <div className="meta-row meta-progress-row">
-                            <span className="step-hint-badge">{stepText}</span>
+                          <div className="meta-progress-block">
+                            <div className="meta-row meta-progress-row">
+                              <span className="step-hint-badge">{stepText}</span>
+                              <span className="meta-progress-pct">
+                                {Math.round(((currentStepIdx + 1) / Math.max(activeMainWorkflowSteps.length, 1)) * 100)}%
+                              </span>
+                            </div>
+                            <div className="portal-order-progress-track">
+                              <div
+                                className="portal-order-progress-fill"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    Math.max(8, Math.round(((currentStepIdx + 1) / Math.max(activeMainWorkflowSteps.length, 1)) * 100))
+                                  )}%`,
+                                }}
+                              />
+                            </div>
                           </div>
                         )}
                         {ord.serialNumber && (
@@ -2092,7 +2166,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                         {estimatedStr && (
                           <div className="meta-row">
                             <span>Dự kiến giao:</span>
-                            <span style={{ color: '#2563eb', fontWeight: 600 }}>
+                            <span style={{ color: '#4778b8', fontWeight: 600 }}>
                               {new Date(estimatedStr).toLocaleDateString('vi-VN')}
                             </span>
                           </div>

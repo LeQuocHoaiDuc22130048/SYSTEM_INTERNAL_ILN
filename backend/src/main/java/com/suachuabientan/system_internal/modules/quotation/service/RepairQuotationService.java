@@ -191,7 +191,7 @@ public class RepairQuotationService {
         return createQuotation(
                 request,
                 userDetails != null ? userDetails.getUserId() : null,
-                userDetails != null && userDetails.isManagerOrAbove());
+                canApproveQuotation(userDetails));
     }
 
     private QuotationResponse createQuotation(CreateQuotationRequest request, UUID staffUserId, boolean isManagerOrAbove) {
@@ -312,7 +312,7 @@ public class RepairQuotationService {
                 quotationId,
                 request,
                 userDetails != null ? userDetails.getUserId() : null,
-                userDetails != null && userDetails.isManagerOrAbove());
+                canApproveQuotation(userDetails));
     }
 
     private QuotationResponse updateQuotation(UUID quotationId, UpdateQuotationRequest request, UUID staffUserId, boolean isManagerOrAbove) {
@@ -592,7 +592,7 @@ public class RepairQuotationService {
         return sendQuotation(
                 quotationId,
                 userDetails != null ? userDetails.getUserId() : null,
-                userDetails != null && userDetails.isManagerOrAbove());
+                canApproveQuotation(userDetails));
     }
 
     private QuotationResponse sendQuotation(UUID quotationId, UUID staffUserId, boolean isManagerOrAbove) {
@@ -634,13 +634,23 @@ public class RepairQuotationService {
         return toResponse(saved);
     }
 
+    private boolean canApproveQuotation(CustomUserDetails userDetails) {
+        if (userDetails == null) {
+            return false;
+        }
+        if (userDetails.hasPermission("REPAIR_QUOTATION_APPROVE")) {
+            return true;
+        }
+        return userDetails.getPermissions().isEmpty() && userDetails.isManagerOrAbove();
+    }
+
     @Transactional
     public QuotationResponse reviewQuotationApproval(
             UUID quotationId,
             ReviewQuotationApprovalRequest request,
             CustomUserDetails managerDetails) {
-        if (managerDetails == null || !managerDetails.isManagerOrAbove()) {
-            throw new BusinessException("Chỉ Quản trị viên / Quản lý mới có quyền duyệt báo giá gửi khách hàng", 403);
+        if (!canApproveQuotation(managerDetails)) {
+            throw new BusinessException("Bạn không có quyền duyệt báo giá gửi khách hàng", 403);
         }
         RepairQuotation quotation = findQuotationById(quotationId);
         if (quotation.getStatus() != QuotationStatus.PENDING_APPROVAL) {

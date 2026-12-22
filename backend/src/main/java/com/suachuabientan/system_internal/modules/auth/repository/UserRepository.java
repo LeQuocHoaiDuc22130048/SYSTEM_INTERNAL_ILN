@@ -72,9 +72,31 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
                    COALESCE(TRIM(:keyword), '') = ''
                    OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
                    OR LOWER(u.employeeCode) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
+                   OR LOWER(u.username) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
                  )
             """)
     Page<UserEntity> searchAccounts(@Param("keyword") String keyword, Pageable pageable);
+
+    @Query("""
+            SELECT u FROM UserEntity u
+               WHERE u.isDeleted = false
+                 AND cast(u.role as String) <> 'CUSTOMER'
+                 AND (
+                   COALESCE(TRIM(:role), '') = ''
+                   OR UPPER(cast(u.role as String)) = UPPER(TRIM(:role))
+                 )
+                 AND (
+                   COALESCE(TRIM(:keyword), '') = ''
+                   OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
+                   OR LOWER(u.employeeCode) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
+                   OR LOWER(u.username) LIKE LOWER(CONCAT('%', TRIM(:keyword), '%'))
+                 )
+            """)
+    Page<UserEntity> searchAccountsByRole(
+            @Param("keyword") String keyword,
+            @Param("role") String role,
+            Pageable pageable
+    );
 
 
     @Query("""

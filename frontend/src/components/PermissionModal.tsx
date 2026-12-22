@@ -1,7 +1,7 @@
 import { usePermissionCheck } from '../utils/permissionContext';
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, Shield, RotateCcw, Save, CheckCircle2, XCircle, MinusCircle, Key } from '@/components/icons';
-import { PERMISSION_LABELS } from '../utils/permissions';
+import { PERMISSION_LABELS, PERMISSION_MODULE_LABELS } from '../utils/permissions';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { AccessibleDialog } from './AccessibleDialog';
 import './PermissionModal.css';
@@ -30,19 +30,7 @@ interface PermissionModalProps {
 // ── Module display names ───────────────────────────────────────────────────
 
 const MODULE_LABELS: Record<string, string> = {
-  CUSTOMER: '👥 Khách hàng',
-  DEVICE: '📱 Thiết bị',
-  BANNER: '🖼️ Banner',
-  UPDATE: '📦 Phát hành ứng dụng',
-  DASHBOARD:    '📊 Dashboard',
-  REPAIR:       '🔧 Sửa chữa',
-  INVENTORY:    '📦 Kho hàng',
-  MESSAGING:    '💬 Tin nhắn',
-  NOTIFICATION: '🔔 Thông báo',
-  ATTENDANCE:   '📅 Chấm công',
-  EMPLOYEE:     '👥 Nhân viên',
-  AUTH:         '🔐 Tài khoản',
-  PROFILE:      '👤 Hồ sơ',
+  ...PERMISSION_MODULE_LABELS,
 };
 
 // Trạng thái override: 'inherited' | 'grant' | 'deny'

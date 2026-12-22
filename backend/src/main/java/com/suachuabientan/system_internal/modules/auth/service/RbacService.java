@@ -168,4 +168,118 @@ public class RbacService {
     public void clearUserPermissionOverrides(UUID userId) {
         jdbcTemplate.update("DELETE FROM user_permissions WHERE user_id = ?", userId);
     }
+
+    /**
+     * Danh sách toàn bộ quyền assignable cho tài khoản nội bộ (loại trừ CUSTOMER_PORTAL_VIEW).
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getAssignableInternalPermissions() {
+        return jdbcTemplate.queryForList("""
+                SELECT p.code, p.name, p.module, p.description
+                FROM permissions p
+                WHERE p.assignable = TRUE
+                  AND p.code <> 'CUSTOMER_PORTAL_VIEW'
+                ORDER BY p.module, p.code
+                """);
+    }
+
+    /**
+     * Lấy danh sách mã quyền assignable mặc định của từng role.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, List<String>> getRolePermissionMatrix() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT r.code AS role_code, p.code AS perm_code
+                FROM roles r
+                JOIN role_permissions rp ON rp.role_id = r.id
+                JOIN permissions p ON p.id = rp.permission_id
+                WHERE p.assignable = TRUE
+                  AND p.code <> 'CUSTOMER_PORTAL_VIEW'
+                ORDER BY r.code, p.code
+                """);
+        Map<String, List<String>> matrix = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            String roleCode = (String) row.get("role_code");
+            String permCode = (String) row.get("perm_code");
+            matrix.computeIfAbsent(roleCode, ignored -> new java.util.ArrayList<>()).add(permCode);
+        }
+        return matrix;
+    }
+
+    /**
+     * Lấy tập mã quyền mặc định của 1 role cụ thể.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Set<String> getRolePermissionCodes(String roleCode) {
+        return new java.util.LinkedHashSet<>(jdbcTemplate.queryForList("""
+                SELECT p.code
+                FROM roles r
+                JOIN role_permissions rp ON rp.role_id = r.id
+                JOIN permissions p ON p.id = rp.permission_id
+                WHERE r.code = ?
+                  AND p.assignable = TRUE
+                  AND p.code <> 'CUSTOMER_PORTAL_VIEW'
+                ORDER BY p.code
+                """, String.class, roleCode));
+    }
+
+    /**
+     * Đếm số lượng tài khoản (chưa xóa) theo từng role.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Long> getRoleUserCounts() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT CAST(u.role AS TEXT) AS role_code, COUNT(*) AS cnt
+                FROM users u
+                WHERE u.is_deleted = FALSE
+                GROUP BY u.role
+                """);
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            String roleCode = (String) row.get("role_code");
+            Number cnt = (Number) row.get("cnt");
+            counts.put(roleCode, cnt != null ? cnt.longValue() : 0L);
+        }
+        return counts;
+    }
+
+    /**
+     * Cập nhật toàn bộ tập quyền assignable mặc định cho 1 role nội bộ.
+     */
+    @Transactional
+    public void setRolePermissions(String roleCode, java.util.Set<String> permissionCodes) {
+        Integer roleExists = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM roles WHERE code = ?", Integer.class, roleCode);
+        if (roleExists == null || roleExists == 0) {
+            throw new BusinessException("Vai trò không tồn tại: " + roleCode, 404);
+        }
+
+        var validCodes = new java.util.HashSet<>(jdbcTemplate.queryForList(
+                "SELECT code FROM permissions WHERE assignable = TRUE AND code <> 'CUSTOMER_PORTAL_VIEW'",
+                String.class));
+        if (!validCodes.containsAll(permissionCodes)) {
+            throw new BusinessException("Danh sách chứa mã quyền không hợp lệ", 400);
+        }
+
+        jdbcTemplate.update("""
+                DELETE FROM role_permissions rp
+                USING roles r, permissions p
+                WHERE rp.role_id = r.id
+                  AND rp.permission_id = p.id
+                  AND r.code = ?
+                  AND p.assignable = TRUE
+                  AND p.code <> 'CUSTOMER_PORTAL_VIEW'
+                """, roleCode);
+
+        for (String permCode : permissionCodes) {
+            jdbcTemplate.update("""
+                    INSERT INTO role_permissions (role_id, permission_id)
+                    SELECT r.id, p.id
+                    FROM roles r
+                    JOIN permissions p ON p.code = ?
+                    WHERE r.code = ?
+                    ON CONFLICT DO NOTHING
+                    """, permCode, roleCode);
+        }
+    }
 }

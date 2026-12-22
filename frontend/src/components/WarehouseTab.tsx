@@ -31,9 +31,9 @@ import { UnifiedListPanel } from './warehouse/UnifiedListPanel';
 import './WarehouseTab.css';
 
 
-export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, currentUser, initialMode }) => {
+export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, currentUser: _currentUser, initialMode }) => {
   const canAction = usePermissionCheck();
-  const isAdminUser = ['SUPER_ADMIN', 'ADMIN'].includes((currentUser?.role || '').toUpperCase());
+  const isAdminUser = canAction('INVERTER_TRANSFER_REVIEW');
   const [boards, setBoards] = useState<Board[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');

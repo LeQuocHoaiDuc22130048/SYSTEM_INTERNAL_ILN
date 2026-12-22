@@ -14,7 +14,7 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api/attendance/field-work")
-@PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+@PreAuthorize("hasAuthority('FIELD_WORK_REVIEW') or hasRole('SUPER_ADMIN')")
 @RequiredArgsConstructor
 public class FieldWorkReviewController {
     private final FieldWorkService service;

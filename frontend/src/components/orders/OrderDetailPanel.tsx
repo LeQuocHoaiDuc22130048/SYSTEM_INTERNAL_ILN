@@ -123,7 +123,7 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [reviewingTransfer, setReviewingTransfer] = useState(false);
 
-  const isAdminUser = ['SUPER_ADMIN', 'ADMIN'].includes((currentUser?.role || '').toUpperCase());
+  const isAdminUser = canAction('INVERTER_TRANSFER_REVIEW');
 
   const fetchTransferStatus = React.useCallback(async () => {
     setLoadingTransfer(true);
@@ -714,9 +714,7 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
           canAction('REPAIR_CUSTOMER_PUBLISH') ||
           canAction('REPAIR_UPDATE')
         }
-        isManagerOrAbove={
-          ['SUPER_ADMIN', 'ADMIN', 'MANAGER'].includes((currentUser?.role || '').toUpperCase())
-        }
+        isManagerOrAbove={canAction('REPAIR_QUOTATION_APPROVE')}
         onRefreshOrder={onRefreshOrder}
         showToast={showToast}
       />

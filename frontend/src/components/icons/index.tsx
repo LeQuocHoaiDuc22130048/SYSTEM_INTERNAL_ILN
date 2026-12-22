@@ -202,7 +202,11 @@ function adaptFallbackLucide(IconComponent: BaseLucideIcon, displayName: string)
     style,
     ...rest
   }) => {
-    const svgProps: BaseLucideProps = { size, color, strokeWidth, absoluteStrokeWidth, fill };
+    const svgProps: BaseLucideProps = { size };
+    if (color !== undefined) svgProps.color = color;
+    if (strokeWidth !== undefined) svgProps.strokeWidth = strokeWidth;
+    if (absoluteStrokeWidth !== undefined) svgProps.absoluteStrokeWidth = absoluteStrokeWidth;
+    if (fill !== undefined) svgProps.fill = fill;
     return (
       <motion.span
         className={className}
@@ -215,6 +219,7 @@ function adaptFallbackLucide(IconComponent: BaseLucideIcon, displayName: string)
           justifyContent: 'center',
           lineHeight: 0,
           flexShrink: 0,
+          ...(color ? { color } : null),
           ...style,
         }}
         {...(rest as Record<string, unknown>)}

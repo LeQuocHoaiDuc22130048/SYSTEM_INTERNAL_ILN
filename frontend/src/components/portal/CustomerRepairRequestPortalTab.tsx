@@ -283,17 +283,17 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
 
       {viewMode === 'CREATE' ? (
         <form onSubmit={handleSubmit} className="cfb-form-card">
-          <div style={{ marginBottom: 16 }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Wrench size={18} color="#25437a" />
+          <div className="cfb-card-header">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Wrench size={18} color="#4778b8" />
               Gửi yêu cầu sửa chữa thiết bị mới
             </h3>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>
+            <p>
               Mô tả thiết bị và tình trạng lỗi. Quản lý kỹ thuật sẽ kiểm tra, duyệt tiếp nhận và tự động mở đơn sửa chữa cho bạn theo dõi tiến độ.
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          <div className="cfb-fields-grid">
             <div className="cfb-field">
               <label className="cfb-label">Tên thiết bị cần sửa *</label>
               <input
@@ -327,7 +327,7 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
             </div>
           </div>
 
-          <div className="cfb-field" style={{ marginTop: 12 }}>
+          <div className="cfb-field">
             <label className="cfb-label">Mô tả tình trạng / mã lỗi gặp phải *</label>
             <textarea
               className="cfb-textarea"
@@ -339,41 +339,20 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
             />
           </div>
 
-          <div className="cfb-field" style={{ marginTop: 12 }}>
+          <div className="cfb-field">
             <label className="cfb-label">Mức độ ưu tiên</label>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div className="cfb-priority-row">
               <button
                 type="button"
                 onClick={() => setPriority('NORMAL')}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: 10,
-                  border: priority === 'NORMAL' ? '2px solid #25437a' : '1px solid #cbd5e1',
-                  background: priority === 'NORMAL' ? '#eff6ff' : '#ffffff',
-                  color: '#0f172a',
-                  fontWeight: 600,
-                  fontSize: '0.82rem',
-                  cursor: 'pointer',
-                }}
+                className={`cfb-priority-btn normal ${priority === 'NORMAL' ? 'active' : ''}`}
               >
                 Bình thường
               </button>
               <button
                 type="button"
                 onClick={() => setPriority('URGENT')}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: 10,
-                  border: priority === 'URGENT' ? '2px solid #dc2626' : '1px solid #cbd5e1',
-                  background: priority === 'URGENT' ? '#fef2f2' : '#ffffff',
-                  color: priority === 'URGENT' ? '#b91c1c' : '#0f172a',
-                  fontWeight: 700,
-                  fontSize: '0.82rem',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
+                className={`cfb-priority-btn urgent ${priority === 'URGENT' ? 'active' : ''}`}
               >
                 <AlertTriangle size={14} />
                 Khẩn cấp (máy dừng sản xuất)
@@ -381,23 +360,12 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
             </div>
           </div>
 
-          <div className="cfb-field" style={{ marginTop: 12 }}>
+          <div className="cfb-field">
             <label className="cfb-label">Ảnh chụp hiện trạng / tem máy / màn hình báo lỗi (tối đa 6 ảnh)</label>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '8px 14px',
-                  borderRadius: 10,
-                  border: '1px dashed #94a3b8',
-                  background: '#f8fafc',
-                  cursor: uploading ? 'not-allowed' : 'pointer',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                  color: '#334155',
-                }}
+                className="cfb-upload-btn"
+                style={{ cursor: uploading ? 'not-allowed' : 'pointer' }}
               >
                 <Camera size={15} />
                 {uploading ? 'Đang tải ảnh...' : 'Chọn ảnh đính kèm'}
@@ -412,34 +380,16 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
               </label>
 
               {images.map((url, idx) => (
-                <div
-                  key={`${url}-${idx}`}
-                  style={{ position: 'relative', width: 64, height: 64, borderRadius: 10, overflow: 'hidden', border: '1px solid #cbd5e1' }}
-                >
+                <div key={`${url}-${idx}`} className="cfb-thumb-item">
                   <img
                     src={url}
                     alt={`Ảnh ${idx + 1}`}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
                     onClick={() => onPreviewImage?.(url, `Ảnh yêu cầu sửa chữa #${idx + 1}`)}
                   />
                   <button
                     type="button"
+                    className="cfb-thumb-remove"
                     onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
-                    style={{
-                      position: 'absolute',
-                      top: 2,
-                      right: 2,
-                      width: 20,
-                      height: 20,
-                      borderRadius: '50%',
-                      border: 'none',
-                      background: 'rgba(15,23,42,0.72)',
-                      color: '#fff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                    }}
                     title="Xóa ảnh"
                   >
                     <Trash2 size={11} />
@@ -449,12 +399,11 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
             </div>
           </div>
 
-          <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="cfb-submit-row">
             <button
               type="submit"
               className="cfb-submit-btn"
               disabled={submitting || uploading}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
             >
               <Send size={15} />
               <span>{submitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu sửa chữa'}</span>

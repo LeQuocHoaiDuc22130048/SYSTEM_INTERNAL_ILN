@@ -14,7 +14,9 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
+  const iconProxy = new Proxy({}, { get: () => () => null });
   const localRequire = name => {
+    if (name.startsWith('@/')) return iconProxy;
     if (!name.startsWith('.')) return require(name);
     const base = path.resolve(path.dirname(file), name);
     return load([base + '.ts', base + '.tsx'].find(fs.existsSync));

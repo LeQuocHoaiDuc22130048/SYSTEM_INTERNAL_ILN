@@ -100,8 +100,8 @@ class CustomerRbacEnforcementTest {
     }
 
     @Test
-    @WithMockUser(authorities = "CUSTOMER_UPDATE")
-    void customerUpdateCanReviewRepairRequestAndManageFeedback() throws Exception {
+    @WithMockUser(authorities = "CUSTOMER_REQUEST_REVIEW")
+    void customerRequestReviewCanReviewRepairRequestAndManageFeedback() throws Exception {
         UUID id = UUID.randomUUID();
         when(repairRequestService.reviewRequest(any(), any(), any())).thenReturn(
                 new CustomerRepairRequestResponse(
@@ -121,6 +121,21 @@ class CustomerRbacEnforcementTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"RESOLVED\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(authorities = "CUSTOMER_UPDATE")
+    void customerUpdateAloneCannotReviewRepairRequestOrManageFeedback() throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(post("/api/v1/customers/repair-requests/" + id + "/review")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approved\":false,\"rejectionReason\":\"Test\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/customers/feedbacks/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"RESOLVED\"}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(repairRequestService, feedbackService);
     }
 
     @Test

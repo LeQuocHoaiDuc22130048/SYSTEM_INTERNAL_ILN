@@ -73,7 +73,7 @@ export const InverterListPanel: React.FC<InverterListPanelProps> = ({
   setActiveSubTab,
 }) => {
   const canAction = usePermissionCheck();
-  const canCreate = canAction('BOARD_CREATE') || canAction('WAREHOUSE_MANAGE');
+  const canCreate = canAction('INVERTER_CREATE');
 
   const q = searchTerm.trim().toLowerCase();
   const filtered = inverters.filter((inv) => {

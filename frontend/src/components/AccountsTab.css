@@ -491,6 +491,404 @@
   color: var(--color-text, #475569);
 }
 
+/* ── View Switcher ────────────────────────────────────────────────────── */
+.accounts-view-switcher {
+  display: inline-flex;
+  gap: 0.4rem;
+  padding: 0.3rem;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.accounts-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #475569;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.accounts-view-tab:hover {
+  color: #0f172a;
+}
+
+.accounts-view-tab.active {
+  background: #ffffff;
+  color: var(--color-primary, #25437a);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.accounts-view-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.accounts-view-badge.secondary {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* Clickable stat filter cards */
+.accounts-stat-card.clickable {
+  text-align: left;
+  cursor: pointer;
+}
+
+.accounts-stat-card.clickable.active-filter {
+  border-color: var(--color-primary, #25437a);
+  box-shadow: 0 0 0 2px rgba(37, 67, 122, 0.15);
+}
+
+/* Select filtered button */
+.accounts-select-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.52rem 0.85rem;
+  border-radius: var(--radius-lg, 10px);
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.accounts-select-filter-btn:hover:not(:disabled) {
+  background: #eef2ff;
+  border-color: #818cf8;
+  color: #3730a3;
+}
+
+.accounts-select-filter-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Checkbox column */
+.accounts-checkbox-col {
+  width: 40px;
+  text-align: center !important;
+  padding-right: 0.25rem !important;
+}
+
+.accounts-checkbox-col input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--color-primary, #25437a);
+}
+
+.accounts-checkbox-col input[type="checkbox"]:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.accounts-table tbody tr.row-selected {
+  background: rgba(37, 67, 122, 0.06);
+}
+
+/* Bulk Action Bar */
+.accounts-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.1rem;
+  margin-bottom: 1rem;
+  background: linear-gradient(135deg, #eef2ff 0%, #f0f9ff 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  box-shadow: 0 3px 10px rgba(37, 67, 122, 0.08);
+}
+
+.accounts-bulk-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.accounts-bulk-count {
+  font-size: 0.86rem;
+  color: #1e3a8a;
+}
+
+.accounts-bulk-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.accounts-bulk-clear-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.accounts-bulk-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.accounts-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.48rem 0.9rem;
+  border-radius: 9px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+}
+
+.accounts-bulk-btn.primary {
+  background: var(--color-primary, #25437a);
+  color: #ffffff;
+}
+
+.accounts-bulk-btn.primary:hover {
+  background: #1b325c;
+}
+
+.accounts-bulk-btn.secondary {
+  background: #ffffff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.accounts-bulk-btn.secondary:hover {
+  background: #eff6ff;
+}
+
+.accounts-bulk-btn.danger {
+  background: #ffffff;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
+.accounts-bulk-btn.danger:hover {
+  background: #fef2f2;
+}
+
+/* ── Interactive Role Permission Matrix ───────────────────────────────── */
+.role-matrix-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.role-matrix-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.role-matrix-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--color-text-dark, #0f172a);
+}
+
+.role-matrix-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.role-matrix-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.role-matrix-search {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  min-width: 220px;
+}
+
+.role-matrix-search input {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 0.8rem;
+  color: #0f172a;
+  width: 100%;
+}
+
+.role-matrix-save-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.role-matrix-scroll {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.interactive-role-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.role-col-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  position: relative;
+}
+
+.role-col-meta {
+  font-size: 0.65rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.role-col-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.role-matrix-module-row {
+  background: #f1f5f9 !important;
+}
+
+.role-matrix-module-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  color: var(--color-primary, #25437a);
+}
+
+.role-matrix-perm-cell {
+  min-width: 250px;
+}
+
+.role-matrix-perm-name {
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: #0f172a;
+}
+
+.role-matrix-perm-code {
+  font-size: 0.67rem;
+  color: #64748b;
+  font-family: monospace;
+}
+
+.matrix-group-toggle {
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  transition: all 0.15s;
+}
+
+.matrix-group-toggle.all {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+}
+
+.matrix-group-toggle.some {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.matrix-group-toggle:hover {
+  transform: scale(1.05);
+}
+
+.matrix-group-readonly {
+  font-size: 0.68rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.matrix-cell-btn {
+  width: 30px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  font-weight: 700;
+}
+
+.matrix-cell-btn.checked {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+}
+
+.matrix-cell-btn.changed {
+  box-shadow: 0 0 0 2px #f59e0b;
+}
+
+.matrix-cell-btn:hover {
+  transform: scale(1.08);
+  border-color: var(--color-primary, #25437a);
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   .accounts-table thead th:nth-child(5),

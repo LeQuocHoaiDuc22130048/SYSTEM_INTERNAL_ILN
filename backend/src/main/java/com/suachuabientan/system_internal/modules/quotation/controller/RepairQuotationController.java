@@ -107,7 +107,7 @@ public class RepairQuotationController {
 
     @Operation(summary = "Admin / Quản lý duyệt hoặc yêu cầu chỉnh sửa báo giá do nhân viên lập")
     @PostMapping("/{id}/review-approval")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_QUOTATION_APPROVE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<QuotationResponse>> reviewQuotationApproval(
             @PathVariable UUID id,
             @Valid @RequestBody ReviewQuotationApprovalRequest request,

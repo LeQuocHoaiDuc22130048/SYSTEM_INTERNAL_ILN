@@ -29,7 +29,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Danh sách bảng giá lỗi kỹ thuật & hạng mục sửa chữa")
     @GetMapping("/catalog")
-    @PreAuthorize("hasAnyAuthority('REPAIR_VIEW', 'REPAIR_QUOTATION_MANAGE') or hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyAuthority('REPAIR_VIEW', 'REPAIR_QUOTATION_MANAGE', 'REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<RepairServiceCatalogResponse>>> listCatalog(
             @RequestParam(defaultValue = "false") boolean includeInactive) {
         return ResponseEntity.ok(ApiResponse.success(pricingService.listCatalog(includeInactive)));
@@ -37,7 +37,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Thêm mới lỗi kỹ thuật / hạng mục vào bảng giá chuẩn")
     @PostMapping("/catalog")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairServiceCatalogResponse>> createCatalogItem(
             @Valid @RequestBody RepairServiceCatalogRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
@@ -47,7 +47,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Cập nhật đơn giá / thông tin hạng mục trong bảng giá chuẩn")
     @PutMapping("/catalog/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairServiceCatalogResponse>> updateCatalogItem(
             @PathVariable UUID id,
             @Valid @RequestBody RepairServiceCatalogRequest request,
@@ -59,7 +59,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Xóa hạng mục khỏi bảng giá chuẩn")
     @DeleteMapping("/catalog/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteCatalogItem(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
@@ -69,7 +69,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Danh sách cấu hình các gói bảo hành")
     @GetMapping("/warranty-packages")
-    @PreAuthorize("hasAnyAuthority('REPAIR_VIEW', 'REPAIR_QUOTATION_MANAGE') or hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyAuthority('REPAIR_VIEW', 'REPAIR_QUOTATION_MANAGE', 'REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<RepairWarrantyPackageResponse>>> listWarrantyPackages(
             @RequestParam(defaultValue = "false") boolean includeInactive) {
         return ResponseEntity.ok(ApiResponse.success(pricingService.listWarrantyPackages(includeInactive)));
@@ -77,7 +77,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Thêm mới gói bảo hành")
     @PostMapping("/warranty-packages")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairWarrantyPackageResponse>> createWarrantyPackage(
             @Valid @RequestBody RepairWarrantyPackageRequest request) {
         return ResponseEntity.status(201).body(ApiResponse.created(pricingService.createWarrantyPackage(request)));
@@ -85,7 +85,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Cập nhật phí / thời hạn gói bảo hành")
     @PutMapping("/warranty-packages/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<RepairWarrantyPackageResponse>> updateWarrantyPackage(
             @PathVariable UUID id,
             @Valid @RequestBody RepairWarrantyPackageRequest request) {
@@ -95,7 +95,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Xóa gói bảo hành")
     @DeleteMapping("/warranty-packages/{id}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteWarrantyPackage(@PathVariable UUID id) {
         pricingService.deleteWarrantyPackage(id);
         return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa gói bảo hành"));
@@ -103,7 +103,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Lấy chính sách & điều khoản bảo hành chung của xưởng")
     @GetMapping("/warranty-policy")
-    @PreAuthorize("hasAnyAuthority('REPAIR_VIEW', 'REPAIR_QUOTATION_MANAGE') or hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyAuthority('REPAIR_VIEW', 'REPAIR_QUOTATION_MANAGE', 'REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, String>>> getWarrantyPolicy() {
         String policy = portalSupportConfigService.getSupportConfig().getWarrantyPolicy();
         return ResponseEntity.ok(ApiResponse.success(Map.of("warrantyPolicy", policy != null ? policy : "")));
@@ -111,7 +111,7 @@ public class RepairPricingCatalogController {
 
     @Operation(summary = "Cập nhật chính sách & điều khoản bảo hành chung của xưởng")
     @PutMapping("/warranty-policy")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAuthority('REPAIR_PRICING_MANAGE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, String>>> updateWarrantyPolicy(
             @RequestBody Map<String, String> body,
             @AuthenticationPrincipal CustomUserDetails userDetails) {

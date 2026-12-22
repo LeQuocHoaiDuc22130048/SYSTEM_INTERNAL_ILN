@@ -59,7 +59,7 @@ public class CustomerRepairRequestController {
 
     @Operation(summary = "Duyệt (tạo đơn sửa chữa) hoặc từ chối yêu cầu sửa chữa của khách hàng")
     @PostMapping("/{id}/review")
-    @PreAuthorize("hasAuthority('CUSTOMER_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('CUSTOMER_REQUEST_REVIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<CustomerRepairRequestResponse>> review(
             @PathVariable UUID id,
             @Valid @RequestBody ReviewCustomerRepairRequestDto request,

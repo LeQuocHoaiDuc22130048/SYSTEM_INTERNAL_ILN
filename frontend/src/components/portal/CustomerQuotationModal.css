@@ -65,8 +65,8 @@
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  background: #eef2f8;
-  color: #25437a;
+  background: #e8eff8;
+  color: #263f63;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -130,9 +130,9 @@
 }
 
 .cq-pill-tab.active {
-  border-color: #25437a;
-  background: #eef2f8;
-  color: #25437a;
+  border-color: #4778b8;
+  background: #e8eff8;
+  color: #263f63;
 }
 
 .cq-pill-badge {
@@ -143,8 +143,8 @@
 }
 
 .cq-pill-badge.approved {
-  background: #dcfce7;
-  color: #166534;
+  background: #d1fae5;
+  color: #065f46;
 }
 
 .cq-pill-badge.rejected {
@@ -350,7 +350,7 @@
 .cq-price-subtotal span:last-child {
   font-size: 1rem;
   font-weight: 800;
-  color: #25437a;
+  color: #263f63;
 }
 
 .cq-warranty-grid {
@@ -373,8 +373,8 @@
 }
 
 .cq-warranty-card.selected {
-  border-color: #25437a;
-  background: #eef2f8;
+  border-color: #4778b8;
+  background: #e8eff8;
 }
 
 .cq-warranty-top {
@@ -403,14 +403,14 @@
 }
 
 .cq-warranty-card.selected .cq-radio-dot {
-  border-color: #25437a;
+  border-color: #4778b8;
 }
 
 .cq-radio-dot-inner {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #25437a;
+  background: #263f63;
 }
 
 .cq-warranty-desc {
@@ -423,7 +423,7 @@
   margin-top: 8px;
   font-size: 0.76rem;
   font-weight: 700;
-  color: #25437a;
+  color: #263f63;
 }
 
 .cq-item-decision-row {
@@ -447,19 +447,19 @@
 }
 
 .cq-decision-btn.approve.active {
-  border-color: #16a34a;
-  background: #dcfce7;
-  color: #166534;
+  border-color: #10b981;
+  background: #d1fae5;
+  color: #065f46;
 }
 
 .cq-decision-btn.reject.active {
-  border-color: #dc2626;
+  border-color: #ef4444;
   background: #fee2e2;
   color: #991b1b;
 }
 
 .cq-total-banner {
-  background: linear-gradient(135deg, #25437a 0%, #1a2f57 100%);
+  background: linear-gradient(135deg, #263f63 0%, #4778b8 100%);
   border-radius: 16px;
   padding: 14px;
   color: #ffffff;
@@ -521,7 +521,7 @@
   height: 44px;
   border-radius: 12px;
   border: none;
-  background: #25437a;
+  background: linear-gradient(135deg, #263f63 0%, #4778b8 100%);
   color: #ffffff;
   font-size: 0.85rem;
   font-weight: 700;
@@ -530,7 +530,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  box-shadow: 0 8px 18px -5px rgba(37, 67, 122, 0.45);
+  box-shadow: 0 8px 18px -5px rgba(38, 63, 99, 0.38);
 }
 
 .cq-btn-primary:disabled {
@@ -546,7 +546,7 @@
 }
 
 .cq-hotline a {
-  color: #25437a;
+  color: #263f63;
   font-weight: 700;
   text-decoration: none;
 }
@@ -560,7 +560,7 @@
 
 .cq-qr-frame {
   padding: 8px;
-  border: 2px dashed rgba(37, 67, 122, 0.4);
+  border: 2px dashed rgba(71, 120, 184, 0.45);
   border-radius: 14px;
   background: #ffffff;
   text-align: center;
@@ -568,8 +568,8 @@
 }
 
 .cq-upload-zone {
-  border: 2px dashed rgba(37, 67, 122, 0.35);
-  background: rgba(37, 67, 122, 0.04);
+  border: 2px dashed rgba(71, 120, 184, 0.4);
+  background: rgba(232, 239, 248, 0.55);
   border-radius: 14px;
   padding: 14px;
   text-align: center;

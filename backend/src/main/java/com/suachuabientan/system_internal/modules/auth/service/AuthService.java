@@ -13,6 +13,7 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.entity.UserRegistrationRequestEntity;
 import com.suachuabientan.system_internal.modules.auth.dto.request.AdminResetPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ApproveUserRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.BulkUpdateUserPermissionsRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
@@ -21,7 +22,9 @@ import com.suachuabientan.system_internal.modules.auth.dto.request.LoginRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RefreshTokenRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RegisterRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RequestPasswordResetOtpRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.response.BulkUpdateUserPermissionsResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.LoginResponse;
+import com.suachuabientan.system_internal.modules.auth.dto.response.RolePermissionMatrixResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.UserResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.UserPermissionDetailResponse;
 import com.suachuabientan.system_internal.modules.auth.mapper.UserMapper;
@@ -473,7 +476,9 @@ public class AuthService {
         UserEntity actor = userRepository.findByIdAndIsDeletedFalse(performedByUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người thực hiện"));
 
-        if (actor.getRole() != UserRole.SUPER_ADMIN && actor.getRole() != UserRole.ADMIN) {
+        if (actor.getRole() != UserRole.SUPER_ADMIN
+                && actor.getRole() != UserRole.ADMIN
+                && !rbacService.getPermissionCodes(performedByUserId).contains("ACCOUNT_CREATE")) {
             throw new BusinessException("Bạn không có quyền tạo tài khoản hệ thống", 403);
         }
 
@@ -551,10 +556,18 @@ public class AuthService {
     }
 
     /**
-     * Danh sách tất cả user (có filter keyword) — chỉ ADMIN+ mới được xem.
+     * Danh sách tất cả user (có filter keyword & role) — chỉ ADMIN+ mới được xem.
      */
     @Transactional(readOnly = true)
     public Page<UserResponse> getUsers(String keyword, Pageable pageable) {
+        return getUsers(keyword, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<UserResponse> getUsers(String keyword, String role, Pageable pageable) {
+        if (StringUtils.hasText(role)) {
+            return userRepository.searchAccountsByRole(keyword, role.trim(), pageable).map(userMapper::toResponse);
+        }
         return userRepository.searchAccounts(keyword, pageable).map(userMapper::toResponse);
     }
 
@@ -709,6 +722,256 @@ public class AuthService {
                 targetUserId, overrides, previousPermissions, effectivePermissions, performedByUserId);
 
         return getUserPermissions(targetUserId);
+    }
+
+    /**
+     * Ma trận quyền mặc định của các vai trò nội bộ (đọc trực tiếp từ DB).
+     */
+    @Transactional(readOnly = true)
+    public RolePermissionMatrixResponse getRolePermissionMatrix() {
+        List<RolePermissionMatrixResponse.PermissionCatalogItem> catalog = rbacService
+                .getAssignableInternalPermissions()
+                .stream()
+                .map(row -> new RolePermissionMatrixResponse.PermissionCatalogItem(
+                        (String) row.get("code"),
+                        (String) row.get("name"),
+                        (String) row.get("module"),
+                        (String) row.get("description")
+                ))
+                .toList();
+
+        List<String> allCodes = catalog.stream()
+                .map(RolePermissionMatrixResponse.PermissionCatalogItem::code)
+                .toList();
+        Map<String, List<String>> rolePerms = rbacService.getRolePermissionMatrix();
+        Map<String, Long> userCounts = rbacService.getRoleUserCounts();
+
+        List<UserRole> internalRoles = List.of(
+                UserRole.SUPER_ADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.TECHNICIAN,
+                UserRole.WAREHOUSE,
+                UserRole.EMPLOYEE,
+                UserRole.ATTENDANCE
+        );
+
+        List<RolePermissionMatrixResponse.RolePermissionEntry> roles = internalRoles.stream()
+                .map(role -> {
+                    String code = role.name();
+                    List<String> codes = role == UserRole.SUPER_ADMIN
+                            ? allCodes
+                            : rolePerms.getOrDefault(code, List.of());
+                    return new RolePermissionMatrixResponse.RolePermissionEntry(
+                            code,
+                            code,
+                            role != UserRole.SUPER_ADMIN,
+                            userCounts.getOrDefault(code, 0L),
+                            codes
+                    );
+                })
+                .toList();
+
+        return new RolePermissionMatrixResponse(catalog, roles);
+    }
+
+    /**
+     * Cập nhật tập quyền mặc định theo Role — chỉ SUPER_ADMIN.
+     * Tất cả tài khoản thuộc Role sẽ tự động kế thừa (vẫn giữ nguyên override riêng của từng user).
+     */
+    @Transactional
+    public RolePermissionMatrixResponse updateRolePermissions(
+            String roleCodeRaw,
+            java.util.Set<String> permissionCodes,
+            UUID performedByUserId) {
+        UserEntity actor = userRepository.findByIdAndIsDeletedFalse(performedByUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người thực hiện"));
+        if (actor.getRole() != UserRole.SUPER_ADMIN) {
+            throw new BusinessException("Chỉ SUPER_ADMIN mới được sửa quyền mặc định theo vai trò", 403);
+        }
+
+        UserRole targetRole;
+        try {
+            targetRole = UserRole.valueOf(roleCodeRaw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("Vai trò không hợp lệ: " + roleCodeRaw, 400);
+        }
+
+        if (targetRole == UserRole.SUPER_ADMIN || targetRole == UserRole.CUSTOMER) {
+            throw new BusinessException("Không thể chỉnh sửa quyền mặc định của vai trò " + targetRole.name(), 400);
+        }
+
+        java.util.Set<String> cleanedCodes = permissionCodes == null
+                ? java.util.Set.of()
+                : permissionCodes.stream()
+                        .filter(StringUtils::hasText)
+                        .map(String::trim)
+                        .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+
+        rbacService.setRolePermissions(targetRole.name(), cleanedCodes);
+        log.info("Cập nhật quyền mặc định cho role {}: count={}, by={}",
+                targetRole.name(), cleanedCodes.size(), performedByUserId);
+
+        return getRolePermissionMatrix();
+    }
+
+    /**
+     * Phân quyền hàng loạt cho nhiều tài khoản nội bộ trong một giao dịch:
+     *  - OVERRIDE: áp dụng cùng một tập GRANT/DENY/INHERIT overrides cho tất cả tài khoản đã chọn.
+     *  - RESET_ALL: xóa toàn bộ override riêng, đưa tất cả tài khoản đã chọn về mặc định theo Role.
+     *  - COPY_FROM_USER: sao chép tập quyền hiệu lực từ 1 tài khoản mẫu sang tất cả tài khoản đã chọn.
+     */
+    @Transactional
+    public BulkUpdateUserPermissionsResponse bulkUpdateUserPermissions(
+            BulkUpdateUserPermissionsRequest request,
+            UUID performedByUserId) {
+        UserEntity actor = userRepository.findByIdAndIsDeletedFalse(performedByUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người thực hiện"));
+
+        String mode = request.mode() == null ? "" : request.mode().trim().toUpperCase();
+        if (!java.util.Set.of("OVERRIDE", "RESET_ALL", "COPY_FROM_USER").contains(mode)) {
+            throw new BusinessException("Chế độ phân quyền không hợp lệ: " + request.mode(), 400);
+        }
+
+        boolean isSuperAdmin = actor.getRole() == UserRole.SUPER_ADMIN;
+        List<String> actorPermissions = isSuperAdmin ? List.of() : rbacService.getPermissionCodes(performedByUserId);
+        if (!isSuperAdmin) {
+            String requiredPerm = "RESET_ALL".equals(mode) ? "PERMISSION_RESET" : "PERMISSION_UPDATE";
+            if (!actorPermissions.contains(requiredPerm)) {
+                throw new BusinessException("Bạn không có quyền quản trị phân quyền hàng loạt", 403);
+            }
+        }
+
+        Map<String, Boolean> overridePayload = request.overrides();
+        if ("OVERRIDE".equals(mode)) {
+            if (overridePayload == null || overridePayload.isEmpty()) {
+                throw new BusinessException("Vui lòng chọn ít nhất một quyền để áp dụng hàng loạt", 400);
+            }
+            if (Boolean.TRUE.equals(overridePayload.get("CUSTOMER_PORTAL_VIEW"))) {
+                throw new BusinessException("Quyền CUSTOMER_PORTAL_VIEW chỉ áp dụng cho tài khoản khách hàng", 400);
+            }
+            if (!isSuperAdmin) {
+                for (var entry : overridePayload.entrySet()) {
+                    if (Boolean.TRUE.equals(entry.getValue())
+                            && (!actorPermissions.contains(entry.getKey())
+                            || java.util.Set.of("PERMISSION_UPDATE", "PERMISSION_RESET").contains(entry.getKey()))) {
+                        throw new BusinessException("Không thể cấp quyền vượt quá quyền của người thực hiện", 403);
+                    }
+                }
+            }
+        }
+
+        java.util.Set<String> sourceEffective = null;
+        List<String> allAssignableCodes = null;
+        Map<String, java.util.Set<String>> roleDefaultsCache = new java.util.HashMap<>();
+        if ("COPY_FROM_USER".equals(mode)) {
+            if (request.sourceUserId() == null) {
+                throw new BusinessException("Vui lòng chọn tài khoản mẫu để sao chép quyền", 400);
+            }
+            UserEntity sourceUser = userRepository.findByIdAndIsDeletedFalse(request.sourceUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản mẫu"));
+            if (sourceUser.getRole() == UserRole.CUSTOMER) {
+                throw new BusinessException("Không thể sao chép quyền từ tài khoản khách hàng", 400);
+            }
+            allAssignableCodes = rbacService.getAssignableInternalPermissions().stream()
+                    .map(row -> (String) row.get("code"))
+                    .toList();
+            sourceEffective = sourceUser.getRole() == UserRole.SUPER_ADMIN
+                    ? new java.util.LinkedHashSet<>(allAssignableCodes)
+                    : rbacService.getPermissionCodes(sourceUser.getId()).stream()
+                            .filter(c -> !"CUSTOMER_PORTAL_VIEW".equals(c))
+                            .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+        }
+
+        List<UUID> uniqueUserIds = request.userIds().stream().distinct().toList();
+        List<UUID> updatedIds = new java.util.ArrayList<>();
+        List<BulkUpdateUserPermissionsResponse.SkippedUserItem> skipped = new java.util.ArrayList<>();
+
+        for (UUID targetUserId : uniqueUserIds) {
+            if (targetUserId == null) {
+                continue;
+            }
+            UserEntity target = userRepository.findByIdAndIsDeletedFalse(targetUserId).orElse(null);
+            if (target == null) {
+                skipped.add(new BulkUpdateUserPermissionsResponse.SkippedUserItem(
+                        targetUserId, "Không xác định", "Tài khoản không tồn tại"));
+                continue;
+            }
+            if (targetUserId.equals(performedByUserId)) {
+                skipped.add(new BulkUpdateUserPermissionsResponse.SkippedUserItem(
+                        targetUserId, target.getFullName(), "Không thể tự thay đổi quyền của bản thân"));
+                continue;
+            }
+            if (target.getRole() == UserRole.SUPER_ADMIN) {
+                skipped.add(new BulkUpdateUserPermissionsResponse.SkippedUserItem(
+                        targetUserId, target.getFullName(), "Không thể thay đổi quyền SUPER_ADMIN"));
+                continue;
+            }
+            if (target.getRole() == UserRole.CUSTOMER) {
+                skipped.add(new BulkUpdateUserPermissionsResponse.SkippedUserItem(
+                        targetUserId, target.getFullName(), "Tài khoản khách hàng không áp dụng phân quyền nội bộ"));
+                continue;
+            }
+            if ("COPY_FROM_USER".equals(mode) && targetUserId.equals(request.sourceUserId())) {
+                skipped.add(new BulkUpdateUserPermissionsResponse.SkippedUserItem(
+                        targetUserId, target.getFullName(), "Là tài khoản mẫu đang sao chép"));
+                continue;
+            }
+
+            var previousPermissions = isSuperAdmin
+                    ? java.util.Set.<String>of()
+                    : new java.util.HashSet<>(rbacService.getPermissionCodes(targetUserId));
+
+            if ("RESET_ALL".equals(mode)) {
+                rbacService.clearUserPermissionOverrides(targetUserId);
+            } else if ("OVERRIDE".equals(mode)) {
+                rbacService.setUserPermissionOverrides(targetUserId, overridePayload, performedByUserId);
+            } else {
+                java.util.Set<String> targetRolePerms = roleDefaultsCache.computeIfAbsent(
+                        target.getRole().name(),
+                        rbacService::getRolePermissionCodes
+                );
+                Map<String, Boolean> computedOverrides = new java.util.LinkedHashMap<>();
+                for (String code : allAssignableCodes) {
+                    boolean want = sourceEffective.contains(code);
+                    boolean fromRole = targetRolePerms.contains(code);
+                    if (want == fromRole) {
+                        computedOverrides.put(code, null);
+                    } else {
+                        computedOverrides.put(code, want);
+                    }
+                }
+                rbacService.setUserPermissionOverrides(targetUserId, computedOverrides, performedByUserId);
+            }
+
+            if (!isSuperAdmin) {
+                var gained = new java.util.HashSet<>(rbacService.getPermissionCodes(targetUserId));
+                gained.removeAll(previousPermissions);
+                if (gained.contains("PERMISSION_UPDATE")
+                        || gained.contains("PERMISSION_RESET")
+                        || !actorPermissions.containsAll(gained)) {
+                    throw new BusinessException(
+                            "Không thể cấp hoặc khôi phục quyền vượt quá quyền của người thực hiện cho " + target.getFullName(),
+                            403);
+                }
+            }
+
+            updatedIds.add(targetUserId);
+        }
+
+        if (updatedIds.isEmpty() && !skipped.isEmpty()) {
+            throw new BusinessException(skipped.get(0).reason(), 400);
+        }
+
+        log.info("Phân quyền hàng loạt mode={}: updated={}, skipped={}, by={}",
+                mode, updatedIds.size(), skipped.size(), performedByUserId);
+
+        return new BulkUpdateUserPermissionsResponse(
+                updatedIds.size(),
+                skipped.size(),
+                updatedIds,
+                skipped
+        );
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

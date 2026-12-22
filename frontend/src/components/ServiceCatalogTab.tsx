@@ -71,9 +71,9 @@ const renderServiceIcon = (iconKey?: string, size = 24) => {
 
 export const ServiceCatalogTab: React.FC<ServiceCatalogTabProps> = ({ showToast }) => {
   const canAction = usePermissionCheck();
-  const canCreate = canAction('BANNER_CREATE');
-  const canUpdate = canAction('BANNER_UPDATE');
-  const canDelete = canAction('BANNER_DELETE');
+  const canCreate = canAction('SERVICE_CATALOG_CREATE');
+  const canUpdate = canAction('SERVICE_CATALOG_UPDATE');
+  const canDelete = canAction('SERVICE_CATALOG_DELETE');
 
   const [services, setServices] = useState<ServiceCatalogItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);

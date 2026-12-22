@@ -109,6 +109,25 @@ enum AppPermission {
   manageCustomerAccounts,
   publishRepairCustomerUpdates,
   manageRepairQuotations,
+  approveRepairQuotations,
+  manageRepairPricing,
+  manageRepairWorkflow,
+  reviewCustomerRequests,
+  createInverters,
+  updateInverters,
+  deleteInverters,
+  checkoutInverters,
+  returnInverters,
+  requestInverterTransfer,
+  reviewInverterTransfer,
+  viewServiceCatalog,
+  createServiceCatalog,
+  updateServiceCatalog,
+  deleteServiceCatalog,
+  reviewFieldWork,
+  manageMediaCleanup,
+  useSystemTerminal,
+  createAccounts,
   manageNotifications,
 }
 
@@ -310,6 +329,44 @@ extension AppPermissionBackendCode on AppPermission {
         return 'REPAIR_CUSTOMER_PUBLISH';
       case AppPermission.manageRepairQuotations:
         return 'REPAIR_QUOTATION_MANAGE';
+      case AppPermission.approveRepairQuotations:
+        return 'REPAIR_QUOTATION_APPROVE';
+      case AppPermission.manageRepairPricing:
+        return 'REPAIR_PRICING_MANAGE';
+      case AppPermission.manageRepairWorkflow:
+        return 'REPAIR_WORKFLOW_MANAGE';
+      case AppPermission.reviewCustomerRequests:
+        return 'CUSTOMER_REQUEST_REVIEW';
+      case AppPermission.createInverters:
+        return 'INVERTER_CREATE';
+      case AppPermission.updateInverters:
+        return 'INVERTER_UPDATE';
+      case AppPermission.deleteInverters:
+        return 'INVERTER_DELETE';
+      case AppPermission.checkoutInverters:
+        return 'INVERTER_CHECKOUT';
+      case AppPermission.returnInverters:
+        return 'INVERTER_RETURN';
+      case AppPermission.requestInverterTransfer:
+        return 'INVERTER_TRANSFER_REQUEST';
+      case AppPermission.reviewInverterTransfer:
+        return 'INVERTER_TRANSFER_REVIEW';
+      case AppPermission.viewServiceCatalog:
+        return 'SERVICE_CATALOG_VIEW';
+      case AppPermission.createServiceCatalog:
+        return 'SERVICE_CATALOG_CREATE';
+      case AppPermission.updateServiceCatalog:
+        return 'SERVICE_CATALOG_UPDATE';
+      case AppPermission.deleteServiceCatalog:
+        return 'SERVICE_CATALOG_DELETE';
+      case AppPermission.reviewFieldWork:
+        return 'FIELD_WORK_REVIEW';
+      case AppPermission.manageMediaCleanup:
+        return 'MEDIA_CLEANUP_MANAGE';
+      case AppPermission.useSystemTerminal:
+        return 'SYSTEM_TERMINAL';
+      case AppPermission.createAccounts:
+        return 'ACCOUNT_CREATE';
       case AppPermission.manageNotifications:
         return 'NOTIFICATION_MANAGE';
       case AppPermission.viewWarehouse:

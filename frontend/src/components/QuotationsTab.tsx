@@ -66,15 +66,13 @@ interface QuotationsTabProps {
 
 export const QuotationsTab: React.FC<QuotationsTabProps> = ({
   showToast,
-  currentUser,
+  currentUser: _currentUser,
   refreshTrigger = 0,
 }) => {
   const canAction = usePermissionCheck();
   const canManage = useMemo(() => canManageQuotations(canAction), [canAction]);
-  const canConfigureCatalog = useMemo(() => {
-    const role = (currentUser?.role || '').toUpperCase();
-    return role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'MANAGER';
-  }, [currentUser?.role]);
+  const canConfigureCatalog = useMemo(() => canAction('REPAIR_PRICING_MANAGE'), [canAction]);
+  const canApproveQuotations = useMemo(() => canAction('REPAIR_QUOTATION_APPROVE'), [canAction]);
 
   const [quotations, setQuotations] = useState<QuotationResponse[]>([]);
   const [unquotedOrders, setUnquotedOrders] = useState<PendingQuotationOrderResponse[]>([]);
@@ -834,7 +832,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                             onClick={() => void handleSendDraft(selectedQuotation)}
                           >
                             <Send size={13} style={{ display: 'inline', marginRight: 4 }} />
-                            {canConfigureCatalog ? 'Gửi khách hàng' : 'Gửi quản lý duyệt'}
+                            {canApproveQuotations ? 'Gửi khách hàng' : 'Gửi quản lý duyệt'}
                           </button>
                         )}
                         {(selectedQuotation.status === 'DRAFT' ||
@@ -890,7 +888,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
                         )}
                       </div>
 
-                      {canConfigureCatalog ? (
+                      {canApproveQuotations ? (
                         rejectingApprovalId === selectedQuotation.id ? (
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                             <input
@@ -1343,7 +1341,7 @@ export const QuotationsTab: React.FC<QuotationsTabProps> = ({
         initialCustomerName={createForCustomer?.name || null}
         pinnedOrder={pinnedOrder}
         editingQuotation={editingQuotation}
-        isManagerOrAbove={canConfigureCatalog}
+        isManagerOrAbove={canApproveQuotations}
         onCreated={(saved, sentNow) => {
           showToast?.(
             saved.status === 'PENDING_APPROVAL'

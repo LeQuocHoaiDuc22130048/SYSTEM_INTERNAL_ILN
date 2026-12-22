@@ -24,7 +24,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/terminal")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('ADMIN') or hasAuthority('SYSTEM_TERMINAL')")
+@PreAuthorize("hasAuthority('SYSTEM_TERMINAL') or hasRole('SUPER_ADMIN')")
 public class TerminalController {
 
     private final TerminalCommandService commandService;

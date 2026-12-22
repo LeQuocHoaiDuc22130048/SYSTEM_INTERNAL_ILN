@@ -95,7 +95,7 @@ export const InverterDetailPanel: React.FC<InverterDetailPanelProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: '6px' }}>
-          {(canAction('BOARD_UPDATE') || canAction('WAREHOUSE_MANAGE')) && (
+          {canAction('INVERTER_UPDATE') && (
             <button
               type="button"
               className="btn-action-outline"
@@ -105,7 +105,7 @@ export const InverterDetailPanel: React.FC<InverterDetailPanelProps> = ({
               <Edit2 size={14} /> Sửa
             </button>
           )}
-          {(canAction('BOARD_DELETE') || canAction('WAREHOUSE_DELETE') || canAction('WAREHOUSE_MANAGE')) &&
+          {canAction('INVERTER_DELETE') &&
             inverter.status !== 'CHECKED_OUT' && (
               <button
                 type="button"
@@ -193,7 +193,7 @@ export const InverterDetailPanel: React.FC<InverterDetailPanelProps> = ({
 
       {/* Primary Action Buttons */}
       <div style={{ display: 'flex', gap: '8px' }}>
-        {inverter.status === 'AVAILABLE' && (canAction('BOARD_CHECKOUT') || canAction('WAREHOUSE_MANAGE')) && (
+        {inverter.status === 'AVAILABLE' && canAction('INVERTER_CHECKOUT') && (
           <button
             type="button"
             onClick={() => onCheckout(inverter)}
@@ -215,7 +215,7 @@ export const InverterDetailPanel: React.FC<InverterDetailPanelProps> = ({
             <ArrowUpRight size={16} /> Xuất / Cho mượn biến tần
           </button>
         )}
-        {inverter.status === 'CHECKED_OUT' && (canAction('BOARD_RETURN') || canAction('WAREHOUSE_MANAGE')) && (
+        {inverter.status === 'CHECKED_OUT' && canAction('INVERTER_RETURN') && (
           <button
             type="button"
             onClick={() => onReturn(inverter)}

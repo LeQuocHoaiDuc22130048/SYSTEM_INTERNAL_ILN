@@ -76,14 +76,14 @@ public class ServiceCatalogController {
     // ─── ADMIN ENDPOINTS (quản lý trên Website Admin) ───
 
     @Operation(summary = "Lấy tất cả dịch vụ cho trang quản trị website")
-    @PreAuthorize("hasAuthority('BANNER_VIEW') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_VIEW') or hasRole('SUPER_ADMIN')")
     @GetMapping("/api/v1/services/all")
     public ResponseEntity<ApiResponse<List<ServiceCatalogItemDto>>> getAllServicesAdmin() {
         return ResponseEntity.ok(ApiResponse.success(serviceCatalogService.getAllServices()));
     }
 
     @Operation(summary = "Tạo mới dịch vụ (JSON)")
-    @PreAuthorize("hasAuthority('BANNER_CREATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_CREATE') or hasRole('SUPER_ADMIN')")
     @PostMapping(value = "/api/v1/services", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<ServiceCatalogItemDto>> createServiceJson(
             @RequestBody @Valid UpsertServiceCatalogItemDto dto,
@@ -94,7 +94,7 @@ public class ServiceCatalogController {
     }
 
     @Operation(summary = "Tạo mới dịch vụ kèm ảnh minh họa (Multipart)")
-    @PreAuthorize("hasAuthority('BANNER_CREATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_CREATE') or hasRole('SUPER_ADMIN')")
     @PostMapping(value = "/api/v1/services", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<ServiceCatalogItemDto>> createServiceMultipart(
             @RequestParam("title") String title,
@@ -131,7 +131,7 @@ public class ServiceCatalogController {
     }
 
     @Operation(summary = "Cập nhật chi tiết dịch vụ (JSON)")
-    @PreAuthorize("hasAuthority('BANNER_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_UPDATE') or hasRole('SUPER_ADMIN')")
     @PutMapping(value = "/api/v1/services/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<ServiceCatalogItemDto>> updateServiceJson(
             @PathVariable UUID id,
@@ -142,7 +142,7 @@ public class ServiceCatalogController {
     }
 
     @Operation(summary = "Cập nhật chi tiết dịch vụ kèm ảnh (Multipart)")
-    @PreAuthorize("hasAuthority('BANNER_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_UPDATE') or hasRole('SUPER_ADMIN')")
     @PutMapping(value = "/api/v1/services/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<ServiceCatalogItemDto>> updateServiceMultipart(
             @PathVariable UUID id,
@@ -179,7 +179,7 @@ public class ServiceCatalogController {
     }
 
     @Operation(summary = "Bật/tắt hiển thị dịch vụ")
-    @PreAuthorize("hasAuthority('BANNER_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_UPDATE') or hasRole('SUPER_ADMIN')")
     @PatchMapping("/api/v1/services/{id}/toggle")
     public ResponseEntity<ApiResponse<ServiceCatalogItemDto>> toggleService(
             @PathVariable UUID id,
@@ -189,7 +189,7 @@ public class ServiceCatalogController {
     }
 
     @Operation(summary = "Xóa dịch vụ (soft delete)")
-    @PreAuthorize("hasAuthority('BANNER_DELETE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAuthority('SERVICE_CATALOG_DELETE') or hasRole('SUPER_ADMIN')")
     @DeleteMapping("/api/v1/services/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteService(
             @PathVariable UUID id,

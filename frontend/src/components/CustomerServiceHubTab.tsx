@@ -80,7 +80,7 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
   const [previewImg, setPreviewImg] = useState<string | null>(null);
 
   const canReview = useMemo(() => {
-    return hasPermission(currentUser ?? null, 'CUSTOMER_UPDATE');
+    return hasPermission(currentUser ?? null, 'CUSTOMER_REQUEST_REVIEW');
   }, [currentUser]);
 
   const fetchRequests = useCallback(async (silent = false) => {

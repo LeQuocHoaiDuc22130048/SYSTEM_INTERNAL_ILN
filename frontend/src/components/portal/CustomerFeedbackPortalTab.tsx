@@ -266,39 +266,39 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
             <div className="cfb-type-grid">
               <button
                 type="button"
-                className={`cfb-type-card ${feedbackType === 'SERVICE_QUALITY' ? 'active quality' : ''}`}
+                className={`cfb-type-card type-quality ${feedbackType === 'SERVICE_QUALITY' ? 'active quality' : ''}`}
                 onClick={() => {
                   setFeedbackType('SERVICE_QUALITY');
                   setSelectedTags([]);
                 }}
               >
-                <Star size={18} />
+                <Star size={18} className="cfb-type-icon" />
                 <strong>Đánh giá dịch vụ</strong>
                 <span>Chất lượng sửa chữa & phục vụ</span>
               </button>
 
               <button
                 type="button"
-                className={`cfb-type-card ${feedbackType === 'WARRANTY_ISSUE' ? 'active warranty' : ''}`}
+                className={`cfb-type-card type-warranty ${feedbackType === 'WARRANTY_ISSUE' ? 'active warranty' : ''}`}
                 onClick={() => {
                   setFeedbackType('WARRANTY_ISSUE');
                   setSelectedTags([]);
                 }}
               >
-                <ShieldAlert size={18} />
+                <ShieldAlert size={18} className="cfb-type-icon" />
                 <strong>Báo lỗi / Bảo hành</strong>
                 <span>Sự cố sau sửa chữa, hỗ trợ gấp</span>
               </button>
 
               <button
                 type="button"
-                className={`cfb-type-card ${feedbackType === 'SUGGESTION' ? 'active suggestion' : ''}`}
+                className={`cfb-type-card type-suggestion ${feedbackType === 'SUGGESTION' ? 'active suggestion' : ''}`}
                 onClick={() => {
                   setFeedbackType('SUGGESTION');
                   setSelectedTags([]);
                 }}
               >
-                <Lightbulb size={18} />
+                <Lightbulb size={18} className="cfb-type-icon" />
                 <strong>Đóng góp ý kiến</strong>
                 <span>Đề xuất cải tiến dịch vụ</span>
               </button>
