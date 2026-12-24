@@ -15,7 +15,34 @@ export interface PortalSupportConfig {
   bankBin?: string;
   bankAccountNumber?: string;
   bankAccountHolder?: string;
+  warrantyPolicy?: string;
+  aboutSectionTitle?: string;
+  aboutCardTitle?: string;
+  aboutSheetTitle?: string;
+  aboutDescription?: string;
+  aboutHighlights?: string[];
+  aboutImageUrl?: string;
+  aboutWorkshopName?: string;
+  aboutWebsiteUrl?: string;
+  aboutEmail?: string;
+  aboutVisible?: boolean;
   updatedAt?: string;
+}
+
+export interface UpdateAboutUsRequest {
+  aboutSectionTitle?: string;
+  aboutCardTitle?: string;
+  aboutSheetTitle?: string;
+  aboutDescription?: string;
+  aboutHighlights?: string[];
+  aboutImageUrl?: string;
+  clearImage?: boolean;
+  aboutWorkshopName?: string;
+  aboutWebsiteUrl?: string;
+  aboutEmail?: string;
+  aboutVisible?: boolean;
+  workshopAddress?: string;
+  workingHours?: string;
 }
 
 export interface UpdatePortalSupportConfigRequest {
@@ -59,6 +86,53 @@ export async function updatePortalSupportConfig(
   if (!res.ok) {
     const errorJson = await res.json().catch(() => ({}));
     throw new Error(errorJson.message || 'Không thể cập nhật cấu hình kênh hỗ trợ');
+  }
+  const json = await res.json();
+  return json.data;
+}
+
+export async function getAboutUsConfig(): Promise<PortalSupportConfig> {
+  const res = await fetch(`${API_BASE}/admin/portal-config/about`, {
+    headers: getAuthHeaders(),
+  });
+  if (res.ok) {
+    const json = await res.json();
+    return json.data;
+  }
+  const pubRes = await fetch(`${API_BASE}/portal/support-info`, {
+    headers: getAuthHeaders(),
+  });
+  if (!pubRes.ok) {
+    throw new Error('Không thể tải thông tin Giới thiệu về chúng tôi');
+  }
+  const pubJson = await pubRes.json();
+  return pubJson.data;
+}
+
+export async function updateAboutUsConfig(
+  req: UpdateAboutUsRequest,
+  imageFile?: File | null
+): Promise<PortalSupportConfig> {
+  let res: Response;
+  if (imageFile) {
+    const fd = new FormData();
+    fd.append('data', new Blob([JSON.stringify(req)], { type: 'application/json' }));
+    fd.append('image', imageFile);
+    res = await fetch(`${API_BASE}/admin/portal-config/about`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: fd,
+    });
+  } else {
+    res = await fetch(`${API_BASE}/admin/portal-config/about`, {
+      method: 'PUT',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+  }
+  if (!res.ok) {
+    const errorJson = await res.json().catch(() => ({}));
+    throw new Error(errorJson.message || 'Không thể cập nhật thông tin Giới thiệu về chúng tôi');
   }
   const json = await res.json();
   return json.data;

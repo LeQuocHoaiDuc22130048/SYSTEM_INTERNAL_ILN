@@ -6,7 +6,7 @@ export function canAccessTab(user: UserInfo | null, tab: string): boolean {
     dashboard: ['DASHBOARD_VIEW'], monthly: ['ATTENDANCE_REPORT_VIEW'], daily: ['ATTENDANCE_REPORT_VIEW'],
     schedule: ['SCHEDULE_VIEW', 'SCHEDULE_UPDATE', 'ATTENDANCE_REPORT_VIEW'],
     orders: ['REPAIR_VIEW'], quotations: ['REPAIR_VIEW'], customers: ['CUSTOMER_VIEW'], 'customer-requests': ['CUSTOMER_VIEW'], warehouse: ['WAREHOUSE_VIEW'], locations: ['WAREHOUSE_VIEW'],
-    devices: ['DEVICE_VIEW'], banners: ['BANNER_VIEW'], services: ['SERVICE_CATALOG_VIEW'], updates: ['APP_UPDATE_VIEW'],
+    devices: ['DEVICE_VIEW'], banners: ['BANNER_VIEW'], services: ['SERVICE_CATALOG_VIEW'], 'about-us': ['SERVICE_CATALOG_VIEW', 'BANNER_VIEW', 'CUSTOMER_ACCOUNT_MANAGE'], updates: ['APP_UPDATE_VIEW'],
     accounts: ['PERMISSION_VIEW', 'EMPLOYEE_STATUS_UPDATE', 'ACCOUNT_CREATE'],
     notifications: ['NOTIFICATION_MANAGE'],
     terminal: ['SYSTEM_TERMINAL'],

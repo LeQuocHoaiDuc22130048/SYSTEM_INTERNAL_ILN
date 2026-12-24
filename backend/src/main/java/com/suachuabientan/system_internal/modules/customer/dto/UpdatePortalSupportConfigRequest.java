@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -43,4 +45,24 @@ public class UpdatePortalSupportConfigRequest {
     private String bankAccountHolder;
 
     private String warrantyPolicy;
+
+    private String aboutSectionTitle;
+
+    private String aboutCardTitle;
+
+    private String aboutSheetTitle;
+
+    private String aboutDescription;
+
+    private List<String> aboutHighlights;
+
+    private String aboutImageUrl;
+
+    private String aboutWorkshopName;
+
+    private String aboutWebsiteUrl;
+
+    private String aboutEmail;
+
+    private Boolean aboutVisible;
 }

@@ -342,4 +342,167 @@ void main() {
       await expectAndDismissGuestModal();
     },
   );
+
+  testWidgets(
+    'About Us card and detail sheet render dynamic content from /api/v1/portal/support-info',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final apiClient = ApiClient(
+        baseUrl: 'https://test.api',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/banners') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          if (request.url.path == '/api/v1/portal/repair-workflow/steps') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          if (request.url.path == '/api/v1/portal/support-info') {
+            return http.Response(
+              jsonEncode({
+                'data': {
+                  'workshopAddress': '99 Xa Lộ Hà Nội, TP. Thủ Đức',
+                  'workingHours': '07:30 - 18:30 (T2 - T7)',
+                  'aboutVisible': true,
+                  'aboutSectionTitle': 'Về chúng tôi',
+                  'aboutCardTitle': 'LikeNew Engineering',
+                  'aboutSheetTitle': 'Hồ sơ năng lực LikeNew',
+                  'aboutDescription':
+                      'Chuyên gia sửa chữa biến tần năng lượng mặt trời toàn quốc.',
+                  'aboutHighlights': [
+                    'Đo kiểm bằng thiết bị chuẩn hãng',
+                    'Bảo hành minh bạch điện tử',
+                  ],
+                  'aboutWorkshopName': 'Trung tâm Kỹ thuật Thủ Đức',
+                  'aboutWebsiteUrl': 'https://likenew.vn',
+                  'aboutEmail': 'contact@likenew.vn',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          return http.Response(jsonEncode({}), 200);
+        }),
+      );
+      final auth = AuthProvider(apiClient: apiClient);
+      final notifications = NotificationProvider(api: apiClient);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: notifications),
+            ChangeNotifierProvider(
+              create: (_) => ChatProvider(
+                api: apiClient,
+                notificationProvider: notifications,
+              ),
+            ),
+            ChangeNotifierProvider(create: (_) => NetworkProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CustomerPortalMobilePage(
+              isGuest: true,
+              onLogout: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Về chúng tôi'), findsOneWidget);
+      expect(find.text('LikeNew Engineering'), findsOneWidget);
+      expect(find.text('99 Xa Lộ Hà Nội, TP. Thủ Đức'), findsOneWidget);
+
+      await tester.drag(
+        find.byKey(const ValueKey('customer_home_list_view')),
+        const Offset(0, -240),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home_about_card')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('home_about_sheet')), findsOneWidget);
+      expect(find.text('Hồ sơ năng lực LikeNew'), findsOneWidget);
+      expect(
+        find.text(
+          'Chuyên gia sửa chữa biến tần năng lượng mặt trời toàn quốc.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Đo kiểm bằng thiết bị chuẩn hãng'), findsOneWidget);
+      expect(find.text('Bảo hành minh bạch điện tử'), findsOneWidget);
+      expect(find.text('Trung tâm Kỹ thuật Thủ Đức'), findsOneWidget);
+      expect(find.text('https://likenew.vn'), findsOneWidget);
+      expect(find.text('contact@likenew.vn'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'About Us section hides on Home screen when aboutVisible is false',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final apiClient = ApiClient(
+        baseUrl: 'https://test.api',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/banners') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          if (request.url.path == '/api/v1/portal/repair-workflow/steps') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          if (request.url.path == '/api/v1/portal/support-info') {
+            return http.Response(
+              jsonEncode({
+                'data': {
+                  'aboutVisible': false,
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          return http.Response(jsonEncode({}), 200);
+        }),
+      );
+      final auth = AuthProvider(apiClient: apiClient);
+      final notifications = NotificationProvider(api: apiClient);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: notifications),
+            ChangeNotifierProvider(
+              create: (_) => ChatProvider(
+                api: apiClient,
+                notificationProvider: notifications,
+              ),
+            ),
+            ChangeNotifierProvider(create: (_) => NetworkProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CustomerPortalMobilePage(
+              isGuest: true,
+              onLogout: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('home_about_card')), findsNothing);
+      expect(find.byKey(const ValueKey('home_about_learn_more')), findsNothing);
+    },
+  );
 }

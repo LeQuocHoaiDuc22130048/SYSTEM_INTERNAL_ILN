@@ -99,6 +99,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   static const String defaultHotlinePhone = '0964 266 771'; // Số điện thoại hỗ trợ kỹ thuật
   static const String defaultWorkshopAddress =
       '243 Quốc Lộ 1A, Khu phố 4, Phường Tam Bình, TP. Hồ Chí Minh, Việt Nam';
+  static const String defaultAboutSectionTitle = 'Giới thiệu về chúng tôi';
+  static const String defaultAboutCardTitle = 'Inverter Like New';
+  static const String defaultAboutSheetTitle = 'Giới thiệu về Inverter Like New';
+  static const String defaultAboutDescription =
+      'Đơn vị chuyên sâu trong sửa chữa, bảo trì và bảo hành biến tần năng lượng mặt trời & công nghiệp tại Việt Nam với quy trình minh bạch, thiết bị đo kiểm chuẩn hãng và đội ngũ kỹ sư giàu kinh nghiệm.';
+  static const String defaultAboutWorkshopName = 'Trung tâm kỹ thuật LikeNew';
   static const double workshopLatitude = 10.854611;
   static const double workshopLongitude = 106.703212;
 
@@ -110,16 +116,27 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   double _workshopLat = workshopLatitude;
   double _workshopLng = workshopLongitude;
 
+  bool _aboutVisible = true;
+  String _aboutSectionTitle = defaultAboutSectionTitle;
+  String _aboutCardTitle = defaultAboutCardTitle;
+  String _aboutSheetTitle = defaultAboutSheetTitle;
+  String _aboutDescription = defaultAboutDescription;
+  List<String> _aboutHighlights = const [];
+  String? _aboutImageUrl;
+  String _aboutWorkshopName = defaultAboutWorkshopName;
+  String? _aboutWebsiteUrl;
+  String? _aboutEmail;
+
   @override
   void initState() {
     super.initState();
     _fetchWorkflowSteps();
     _fetchBanners();
     _fetchServiceCatalog();
+    _fetchSupportConfig();
     if (widget.isGuest) {
       _isLoading = false;
     } else {
-      _fetchSupportConfig();
       _fetchOrders();
       _fetchQuotations();
       _fetchAccountProfile();
@@ -748,8 +765,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   Future<void> _fetchSupportConfig() async {
     final api = context.read<AuthProvider>().api;
     try {
-      final res = await api.get('/api/v1/customer/support-info');
+      final raw = await api.get('/api/v1/portal/support-info');
       if (!mounted) return;
+      final res = raw is Map<String, dynamic> &&
+              raw['data'] is Map<String, dynamic>
+          ? raw['data'] as Map<String, dynamic>
+          : raw;
       if (res is Map<String, dynamic>) {
         setState(() {
           final hNum = res['hotlineNumber']?.toString().trim();
@@ -792,6 +813,51 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           final lngVal = res['longitude'];
           if (lngVal is num) {
             _workshopLng = lngVal.toDouble();
+          }
+
+          final visibleVal = res['aboutVisible'];
+          if (visibleVal is bool) {
+            _aboutVisible = visibleVal;
+          }
+          final sectionTitle = res['aboutSectionTitle']?.toString().trim();
+          if (sectionTitle != null && sectionTitle.isNotEmpty) {
+            _aboutSectionTitle = sectionTitle;
+          }
+          final cardTitle = res['aboutCardTitle']?.toString().trim();
+          if (cardTitle != null && cardTitle.isNotEmpty) {
+            _aboutCardTitle = cardTitle;
+          }
+          final sheetTitle = res['aboutSheetTitle']?.toString().trim();
+          if (sheetTitle != null && sheetTitle.isNotEmpty) {
+            _aboutSheetTitle = sheetTitle;
+          }
+          final aboutDesc = res['aboutDescription']?.toString().trim();
+          if (aboutDesc != null && aboutDesc.isNotEmpty) {
+            _aboutDescription = aboutDesc;
+          }
+          final rawHighlights = res['aboutHighlights'];
+          if (rawHighlights is List) {
+            _aboutHighlights = rawHighlights
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList();
+          }
+          if (res.containsKey('aboutImageUrl')) {
+            final imgUrl = res['aboutImageUrl']?.toString().trim();
+            _aboutImageUrl = (imgUrl != null && imgUrl.isNotEmpty) ? imgUrl : null;
+          }
+          final workshopName = res['aboutWorkshopName']?.toString().trim();
+          if (workshopName != null && workshopName.isNotEmpty) {
+            _aboutWorkshopName = workshopName;
+          }
+          if (res.containsKey('aboutWebsiteUrl')) {
+            final website = res['aboutWebsiteUrl']?.toString().trim();
+            _aboutWebsiteUrl =
+                (website != null && website.isNotEmpty) ? website : null;
+          }
+          if (res.containsKey('aboutEmail')) {
+            final email = res['aboutEmail']?.toString().trim();
+            _aboutEmail = (email != null && email.isNotEmpty) ? email : null;
           }
         });
       }
@@ -5926,53 +5992,55 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   const SizedBox(height: 24),
 
                   // 3. GIỚI THIỆU VỀ CHÚNG TÔI (Header + Architectural Visual Card)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Giới thiệu về chúng tôi',
-                          style: AppTypography.primary(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: headingColor,
-                            letterSpacing: -0.2,
+                  if (_aboutVisible) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _aboutSectionTitle,
+                            style: AppTypography.primary(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: headingColor,
+                              letterSpacing: -0.2,
+                            ),
                           ),
                         ),
-                      ),
-                      InkWell(
-                        key: const ValueKey('home_about_learn_more'),
-                        onTap: () => _showAboutUsSheet(isDark: isDark),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Tìm hiểu thêm',
-                                style: AppTypography.primary(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
+                        InkWell(
+                          key: const ValueKey('home_about_learn_more'),
+                          onTap: () => _showAboutUsSheet(isDark: isDark),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Tìm hiểu thêm',
+                                  style: AppTypography.primary(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: linkColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  LucideIcons.arrowRight,
+                                  size: 15,
                                   color: linkColor,
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(
-                                LucideIcons.arrowRight,
-                                size: 15,
-                                color: linkColor,
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildHomeAboutUsCard(isDark: isDark),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _buildHomeAboutUsCard(isDark: isDark),
+                  ],
 
                   // 4. LIVE CUSTOMER STATUS MODULES (khi khách hàng đã đăng nhập)
                   if (!widget.isGuest) ...[
@@ -5996,6 +6064,22 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
 
   Widget _buildHomeAboutUsCard({required bool isDark}) {
     final border = isDark ? AppColors.borderDark : const Color(0xFFE3ECF8);
+    String? resolvedCoverUrl;
+    if (_aboutImageUrl != null && _aboutImageUrl!.isNotEmpty) {
+      try {
+        resolvedCoverUrl =
+            context.read<AuthProvider>().api.resolveUrl(_aboutImageUrl!);
+      } catch (_) {
+        resolvedCoverUrl = null;
+      }
+    }
+
+    Widget buildDefaultAsset() => Image.asset(
+          'assets/images/home_about_building.png',
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(18),
@@ -6023,11 +6107,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(
-                  'assets/images/home_about_building.png',
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                ),
+                if (resolvedCoverUrl != null)
+                  Image.network(
+                    resolvedCoverUrl,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => buildDefaultAsset(),
+                  )
+                else
+                  buildDefaultAsset(),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -6058,7 +6146,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Inverter Like New',
+                              _aboutCardTitle,
                               style: AppTypography.primary(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w800,
@@ -6101,12 +6189,37 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
+  Future<void> _launchAboutExternalUrl(String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return;
+    final uri = Uri.tryParse(
+      trimmed.contains('://') ? trimmed : 'https://$trimmed',
+    );
+    if (uri == null) return;
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _launchAboutEmail(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) return;
+    final uri = Uri(scheme: 'mailto', path: trimmed);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    }
+  }
+
   void _showAboutUsSheet({required bool isDark}) {
     final surface = isDark ? AppColors.surfaceDark : Colors.white;
     final textPrimary =
         isDark ? AppColors.textPrimaryDark : const Color(0xFF132668);
     final textSecondary =
         isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final chipBg = isDark
+        ? AppColors.brandBlue.withValues(alpha: 0.16)
+        : const Color(0xFFEFF6FF);
+    final chipFg = isDark ? AppColors.brandCyan : const Color(0xFF1769E0);
 
     showModalBottomSheet<void>(
       context: context,
@@ -6143,7 +6256,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'Giới thiệu về Inverter Like New',
+                    _aboutSheetTitle,
                     style: AppTypography.primary(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -6152,13 +6265,127 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Đơn vị chuyên sâu trong sửa chữa, bảo trì và bảo hành biến tần năng lượng mặt trời & công nghiệp tại Việt Nam với quy trình minh bạch, thiết bị đo kiểm chuẩn hãng và đội ngũ kỹ sư giàu kinh nghiệm.',
+                    _aboutDescription,
                     style: AppTypography.primary(
                       fontSize: 13.5,
                       color: textSecondary,
                       height: 1.5,
                     ),
                   ),
+                  if (_aboutHighlights.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    ..._aboutHighlights.map(
+                      (hl) => Padding(
+                        padding: const EdgeInsets.only(bottom: 7),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Icon(
+                                LucideIcons.circleCheck,
+                                size: 15,
+                                color: isDark
+                                    ? const Color(0xFF4ADE80)
+                                    : const Color(0xFF16A34A),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                hl,
+                                style: AppTypography.primary(
+                                  fontSize: 13,
+                                  color: textPrimary,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  if ((_aboutWebsiteUrl != null && _aboutWebsiteUrl!.isNotEmpty) ||
+                      (_aboutEmail != null && _aboutEmail!.isNotEmpty)) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (_aboutWebsiteUrl != null &&
+                            _aboutWebsiteUrl!.isNotEmpty)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () =>
+                                _launchAboutExternalUrl(_aboutWebsiteUrl!),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: chipBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.globe,
+                                      size: 14, color: chipFg),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      _aboutWebsiteUrl!,
+                                      style: AppTypography.primary(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: chipFg,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (_aboutEmail != null && _aboutEmail!.isNotEmpty)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _launchAboutEmail(_aboutEmail!),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: chipBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.mail,
+                                      size: 14, color: chipFg),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      _aboutEmail!,
+                                      style: AppTypography.primary(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: chipFg,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   _buildHomeWorkshopQuickCard(isDark: isDark),
                 ],
@@ -6953,7 +7180,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Trung tâm kỹ thuật LikeNew',
+                  _aboutWorkshopName,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,

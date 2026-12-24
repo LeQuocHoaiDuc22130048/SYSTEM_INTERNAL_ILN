@@ -65,6 +65,36 @@ public class PortalSupportConfig {
     @Column(name = "warranty_policy", columnDefinition = "TEXT")
     private String warrantyPolicy;
 
+    @Column(name = "about_section_title", length = 150)
+    private String aboutSectionTitle;
+
+    @Column(name = "about_card_title", length = 200)
+    private String aboutCardTitle;
+
+    @Column(name = "about_sheet_title", length = 250)
+    private String aboutSheetTitle;
+
+    @Column(name = "about_description", columnDefinition = "TEXT")
+    private String aboutDescription;
+
+    @Column(name = "about_highlights_json", columnDefinition = "TEXT")
+    private String aboutHighlightsJson;
+
+    @Column(name = "about_image_url", length = 1000)
+    private String aboutImageUrl;
+
+    @Column(name = "about_workshop_name", length = 200)
+    private String aboutWorkshopName;
+
+    @Column(name = "about_website_url", length = 500)
+    private String aboutWebsiteUrl;
+
+    @Column(name = "about_email", length = 200)
+    private String aboutEmail;
+
+    @Column(name = "about_visible")
+    private Boolean aboutVisible;
+
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;

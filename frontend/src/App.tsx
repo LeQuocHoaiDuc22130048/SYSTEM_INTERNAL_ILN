@@ -20,6 +20,7 @@ import { DeviceTab } from './components/DeviceTab';
 import { UpdateTab } from './components/UpdateTab';
 import { BannerTab } from './components/BannerTab';
 import { ServiceCatalogTab } from './components/ServiceCatalogTab';
+import { AboutUsTab } from './components/AboutUsTab';
 import { Sidebar } from './components/Sidebar';
 import { OrdersTab } from './components/OrdersTab';
 import { QuotationsTab } from './components/QuotationsTab';
@@ -51,12 +52,12 @@ import { fetchWorkScheduleConfig, normalizeConfig } from './utils/workScheduleAp
 type DataSource = 'api' | 'error' | 'loading';
 
 /** Tab đang hiển thị */
-type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'services' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
+type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'services' | 'about-us' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
 
 const ALL_VALID_TABS: ActiveTab[] = [
   'dashboard', 'orders', 'quotations', 'customers', 'customer-requests',
   'warehouse', 'locations', 'monthly', 'daily', 'schedule',
-  'devices', 'updates', 'banners', 'services',
+  'devices', 'updates', 'banners', 'services', 'about-us',
   'accounts', 'notifications', 'terminal', 'media-cleanup',
 ];
 
@@ -878,6 +879,11 @@ function App() {
             />
           ) : activeTab === 'services' ? (
             <ServiceCatalogTab
+              showToast={showToast}
+              currentUser={currentUser}
+            />
+          ) : activeTab === 'about-us' ? (
+            <AboutUsTab
               showToast={showToast}
               currentUser={currentUser}
             />
