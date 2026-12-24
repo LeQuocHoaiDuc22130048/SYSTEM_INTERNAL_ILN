@@ -84,6 +84,13 @@ public interface BoardItemRepository extends JpaRepository<BoardItem, UUID> {
             """)
     long countByStatus(@Param("status") BoardStatus status);
 
+    @Query("""
+                SELECT b.status, COUNT(b) FROM BoardItem b
+                WHERE b.isDeleted = false
+                GROUP BY b.status
+            """)
+    java.util.List<Object[]> countGroupedByStatus();
+
     @Query("SELECT b FROM BoardItem b WHERE b.isDeleted = false AND (" +
            "LOWER(TRIM(COALESCE(b.location, ''))) = LOWER(TRIM(:locationCode)) OR " +
            "LOWER(TRIM(COALESCE(b.location, ''))) = LOWER(TRIM(REPLACE(REPLACE(:locationCode, '_QR', ''), '_qr', '')))" +

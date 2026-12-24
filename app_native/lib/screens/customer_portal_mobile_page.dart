@@ -10,6 +10,7 @@ import '../models/app_banner.dart';
 import '../models/repair_quotation.dart';
 import '../models/repair_workflow_step.dart';
 import '../models/service_catalog_item.dart';
+import '../services/google_auth_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_typography.dart';
@@ -82,6 +83,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   bool _feedbackIsUrgent = false;
   final Set<String> _feedbackSelectedTags = {};
   final TextEditingController _feedbackContentController = TextEditingController();
+  final TextEditingController _feedbackContactEmailController = TextEditingController();
+  final TextEditingController _feedbackContactPhoneController = TextEditingController();
+  String _feedbackPreferredChannel = 'IN_APP_CHAT'; // 'IN_APP_CHAT', 'EMAIL', 'ZALO'
   final List<XFile> _feedbackImages = [];
   bool _isSubmittingFeedback = false;
 
@@ -126,6 +130,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   String _aboutWorkshopName = defaultAboutWorkshopName;
   String? _aboutWebsiteUrl;
   String? _aboutEmail;
+  String? _zaloUrl;
 
   @override
   void initState() {
@@ -322,6 +327,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   void dispose() {
     _searchController.dispose();
     _feedbackContentController.dispose();
+    _feedbackContactEmailController.dispose();
+    _feedbackContactPhoneController.dispose();
     _feedbackPageTick.dispose();
     _isHeaderScrolled.dispose();
     super.dispose();
@@ -858,6 +865,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           if (res.containsKey('aboutEmail')) {
             final email = res['aboutEmail']?.toString().trim();
             _aboutEmail = (email != null && email.isNotEmpty) ? email : null;
+          }
+          if (res.containsKey('zaloUrl')) {
+            final zalo = res['zaloUrl']?.toString().trim();
+            _zaloUrl = (zalo != null && zalo.isNotEmpty) ? zalo : null;
           }
         });
       }
@@ -1475,12 +1486,212 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+
+              // Option 3: Nhắn qua Zalo
+              InkWell(
+                key: const ValueKey('contact_option_zalo'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openZaloSupport();
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF0C4A6E).withValues(alpha: 0.4)
+                        : const Color(0xFFF0F9FF),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF0284C7).withValues(alpha: 0.5)
+                          : const Color(0xFFBAE6FD),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0068FF),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          LucideIcons.externalLink,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Nhắn qua Zalo',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0C4A6E),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Mở Zalo hỗ trợ kỹ thuật nhanh bằng số $_hotlineNumber.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark
+                                    ? const Color(0xFF7DD3FC)
+                                    : const Color(0xFF0369A1),
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: Color(0xFF0284C7),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Option 4: Gửi Email hỗ trợ
+              InkWell(
+                key: const ValueKey('contact_option_email'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openEmailSupport();
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF78350F).withValues(alpha: 0.35)
+                        : const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFFD97706).withValues(alpha: 0.5)
+                          : const Color(0xFFFDE68A),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          LucideIcons.mail,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Gửi Email hỗ trợ',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF78350F),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _aboutEmail != null
+                                  ? 'Gửi thư đến $_aboutEmail hoặc nhận phản hồi qua Email.'
+                                  : 'Gửi phản hồi chi tiết và chọn nhận câu trả lời qua Email.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark
+                                    ? const Color(0xFFFCD34D)
+                                    : const Color(0xFFB45309),
+                                height: 1.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: Color(0xFFD97706),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 10),
             ],
           ),
         ),
       ),
     );
+  }
+
+  String _resolvedZaloUrl() {
+    if (_zaloUrl != null && _zaloUrl!.trim().isNotEmpty) {
+      return _zaloUrl!.trim();
+    }
+    final digits = _hotlineNumber.replaceAll(RegExp(r'\D'), '');
+    return 'https://zalo.me/$digits';
+  }
+
+  Future<void> _openZaloSupport() async {
+    final uri = Uri.tryParse(_resolvedZaloUrl());
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _openEmailSupport() async {
+    if (_aboutEmail != null && _aboutEmail!.trim().isNotEmpty) {
+      final uri = Uri(
+        scheme: 'mailto',
+        path: _aboutEmail!.trim(),
+        queryParameters: {'subject': 'Yêu cầu hỗ trợ khách hàng - Inverter Like New'},
+      );
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        return;
+      }
+    }
+    setState(() {
+      _feedbackPreferredChannel = 'EMAIL';
+      _feedbackViewMode = 'CREATE';
+    });
+    await _openFeedbackPage();
+  }
+
+  String _feedbackChannelLabel(String? channel) {
+    switch ((channel ?? 'IN_APP_CHAT').toUpperCase()) {
+      case 'EMAIL':
+        return 'Email';
+      case 'ZALO':
+        return 'Zalo';
+      case 'IN_APP_CHAT':
+      default:
+        return 'Chat trực tiếp';
+    }
   }
 
   Future<void> _openSupportChatPage() async {
@@ -1655,9 +1866,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final modelController = TextEditingController();
     final serialController = TextEditingController();
     final issueController = TextEditingController();
+    final phoneController = TextEditingController();
     final addressController = TextEditingController(
       text: _accountProfile?['companyAddress']?.toString() ?? '',
     );
+    final existingPhone = (_accountProfile?['phone']?.toString() ??
+            context.read<AuthProvider>().currentUser?.phone ??
+            '')
+        .trim();
+    final needsPhone = existingPhone.isEmpty;
 
     showModalBottomSheet<void>(
       context: context,
@@ -1784,6 +2001,24 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
                   ),
                 ),
+                if (needsPhone) ...[
+                  const SizedBox(height: 14),
+                  const Text('Số điện thoại liên hệ (*)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155))),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      hintText: 'Nhập SĐT để xưởng liên hệ xác nhận...',
+                      hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
@@ -1800,10 +2035,20 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       final serial = serialController.text.trim();
                       final issue = issueController.text.trim();
                       final address = addressController.text.trim();
+                      final suppliedPhone = phoneController.text.trim();
                       if (model.isEmpty || issue.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text('Vui lòng nhập Model máy và mô tả lỗi thiết bị.'),
+                            backgroundColor: Color(0xFFDC2626),
+                          ),
+                        );
+                        return;
+                      }
+                      if (needsPhone && !RegExp(r'^[0-9+\s.-]{9,15}$').hasMatch(suppliedPhone)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Vui lòng nhập số điện thoại liên hệ hợp lệ (tối thiểu 9 chữ số).'),
                             backgroundColor: Color(0xFFDC2626),
                           ),
                         );
@@ -1821,8 +2066,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                             if (serial.isNotEmpty) 'serialNumber': serial,
                             'issueDescription': fullIssue,
                             'priority': 'NORMAL',
+                            if (needsPhone) 'contactPhone': suppliedPhone,
                           },
                         );
+                        if (needsPhone) {
+                          _fetchAccountProfile();
+                        }
                         if (!ctx.mounted) return;
                         final code = res is Map<String, dynamic>
                             ? res['requestCode']?.toString()
@@ -2878,8 +3127,371 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
+  bool get _hasAccountPassword {
+    if (_accountProfile != null && _accountProfile!.containsKey('hasPassword')) {
+      return _accountProfile!['hasPassword'] != false;
+    }
+    return context.read<AuthProvider>().currentUser?.hasPassword ?? true;
+  }
+
+  bool get _isGoogleLinked {
+    if (_accountProfile != null && _accountProfile!.containsKey('googleLinked')) {
+      return _accountProfile!['googleLinked'] == true;
+    }
+    return context.read<AuthProvider>().currentUser?.googleLinked ?? false;
+  }
+
+  String? get _googleEmail {
+    final raw = _accountProfile?['googleEmail']?.toString().trim();
+    if (raw != null && raw.isNotEmpty) return raw;
+    if (_isGoogleLinked) {
+      final email = _accountProfile?['email']?.toString().trim();
+      if (email != null && email.isNotEmpty) return email;
+      return context.read<AuthProvider>().currentUser?.email;
+    }
+    return null;
+  }
+
+  Future<void> _handleLinkGoogleFromProfile() async {
+    if (!_requireLogin('liên kết tài khoản Google')) return;
+    final auth = context.read<AuthProvider>();
+    try {
+      await auth.linkGoogleAccount();
+      await _fetchAccountProfile();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đã liên kết tài khoản Google thành công!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } on GoogleAuthCancelledException {
+      // Người dùng tự đóng hộp thoại Google
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: Colors.red),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không thể liên kết tài khoản Google. Vui lòng thử lại.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showLinkExistingProfileDialog(BuildContext context) async {
+    if (!_requireLogin('liên kết hồ sơ khách hàng cũ')) return;
+    final phoneController = TextEditingController(
+      text: _accountProfile?['phone']?.toString() ?? '',
+    );
+    final orderCodeController = TextEditingController();
+    bool isSubmitting = false;
+    String? dialogError;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !isSubmitting,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(LucideIcons.link2, color: Color(0xFF0EA5E9)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Liên kết hồ sơ khách hàng cũ',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Nhập số điện thoại và mã đơn sửa chữa bất kỳ bạn từng gửi tại xưởng để đồng bộ toàn bộ lịch sử đơn cũ về tài khoản này.',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
+                ),
+                const SizedBox(height: 12),
+                if (dialogError != null)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Text(
+                      dialogError!,
+                      style: TextStyle(color: Colors.red.shade800, fontSize: 13),
+                    ),
+                  ),
+                TextField(
+                  controller: phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: 'Số điện thoại trên đơn cũ *',
+                    hintText: 'VD: 0912345678',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: orderCodeController,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: InputDecoration(
+                    labelText: 'Mã đơn sửa chữa *',
+                    hintText: 'VD: RO-20261015-001',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1769E0),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final phone = phoneController.text.trim();
+                      final orderCode = orderCodeController.text.trim();
+                      if (phone.isEmpty || orderCode.isEmpty) {
+                        setDialogState(() => dialogError = 'Vui lòng nhập đầy đủ SĐT và mã đơn sửa chữa.');
+                        return;
+                      }
+                      setDialogState(() {
+                        isSubmitting = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final api = context.read<AuthProvider>().api;
+                        await api.post(
+                          '/api/v1/customer/link-existing-profile',
+                          body: {'phone': phone, 'orderCode': orderCode},
+                        );
+                        await Future.wait([
+                          _fetchAccountProfile(),
+                          _fetchOrders(),
+                          _fetchQuotations(),
+                        ]);
+                        if (ctx.mounted) {
+                          Navigator.of(ctx).pop();
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Đã liên kết hồ sơ khách hàng cũ và đồng bộ đơn hàng thành công!'),
+                              backgroundColor: Colors.green,
+                            ),
+                          );
+                        }
+                      } on ApiException catch (e) {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          dialogError = e.message;
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          dialogError = 'Không thể liên kết hồ sơ cũ. Vui lòng thử lại.';
+                        });
+                      }
+                    },
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Xác minh & Liên kết'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDeleteCustomerAccountDialog(BuildContext context) async {
+    if (!_requireLogin('xóa tài khoản')) return;
+    final hasPwd = _hasAccountPassword;
+    final passwordController = TextEditingController();
+    final reasonController = TextEditingController();
+    bool confirmed = false;
+    bool isSubmitting = false;
+    String? dialogError;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !isSubmitting,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(LucideIcons.alertTriangle, color: Colors.red),
+              SizedBox(width: 10),
+              Text('Xóa tài khoản', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hasPwd
+                      ? 'Hành động này không thể hoàn tác. Nhập mật khẩu hiện tại để xác nhận xóa và vô hiệu hóa tài khoản của bạn.'
+                      : 'Hành động này không thể hoàn tác. Vì tài khoản của bạn đăng nhập bằng Google, hệ thống sẽ yêu cầu xác thực lại với Google để xóa tài khoản.',
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
+                ),
+                const SizedBox(height: 12),
+                if (dialogError != null)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Text(
+                      dialogError!,
+                      style: TextStyle(color: Colors.red.shade800, fontSize: 13),
+                    ),
+                  ),
+                if (hasPwd) ...[
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: 'Mật khẩu xác nhận *',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextField(
+                  controller: reasonController,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: 'Lý do (tùy chọn)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  value: confirmed,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Tôi hiểu và đồng ý xóa vĩnh viễn quyền truy cập tài khoản này',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  onChanged: isSubmitting
+                      ? null
+                      : (v) => setDialogState(() => confirmed = v ?? false),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      if (!confirmed) {
+                        setDialogState(() => dialogError = 'Vui lòng đánh dấu xác nhận đồng ý xóa tài khoản.');
+                        return;
+                      }
+                      if (hasPwd && passwordController.text.isEmpty) {
+                        setDialogState(() => dialogError = 'Vui lòng nhập mật khẩu xác nhận.');
+                        return;
+                      }
+                      setDialogState(() {
+                        isSubmitting = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final auth = context.read<AuthProvider>();
+                        String? googleToken;
+                        if (!hasPwd) {
+                          googleToken = await auth.googleAuth.obtainIdToken();
+                        }
+                        await auth.deleteAccount(
+                          password: hasPwd ? passwordController.text : null,
+                          googleIdToken: googleToken,
+                          reason: reasonController.text.trim().isEmpty
+                              ? null
+                              : reasonController.text.trim(),
+                        );
+                        if (ctx.mounted) {
+                          Navigator.of(ctx).pop();
+                        }
+                        await widget.onLogout();
+                      } on GoogleAuthCancelledException {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          dialogError = 'Đã hủy xác thực Google.';
+                        });
+                      } on ApiException catch (e) {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          dialogError = e.message;
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          dialogError = 'Không thể xóa tài khoản. Vui lòng thử lại.';
+                        });
+                      }
+                    },
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text(hasPwd ? 'Xóa tài khoản' : 'Xác thực Google & Xóa'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showChangePasswordDialog(BuildContext context) async {
     if (!_requireLogin('đổi mật khẩu')) return;
+    final hasPwd = _hasAccountPassword;
     final currentPwdController = TextEditingController();
     final newPwdController = TextEditingController();
     final confirmPwdController = TextEditingController();
@@ -2893,11 +3505,14 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(LucideIcons.keyRound, color: Color(0xFF2563EB)),
-              SizedBox(width: 10),
-              Text('Đổi mật khẩu', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const Icon(LucideIcons.keyRound, color: Color(0xFF2563EB)),
+              const SizedBox(width: 10),
+              Text(
+                hasPwd ? 'Đổi mật khẩu' : 'Thiết lập mật khẩu',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
             ],
           ),
           content: SingleChildScrollView(
@@ -2925,16 +3540,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       ],
                     ),
                   ),
-                TextField(
-                  controller: currentPwdController,
-                  obscureText: !showPassword,
-                  decoration: InputDecoration(
-                    labelText: 'Mật khẩu hiện tại *',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                if (hasPwd) ...[
+                  TextField(
+                    controller: currentPwdController,
+                    obscureText: !showPassword,
+                    decoration: InputDecoration(
+                      labelText: 'Mật khẩu hiện tại *',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: newPwdController,
                   obscureText: !showPassword,
@@ -2989,7 +3606,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       final newPwd = newPwdController.text;
                       final confirmPwd = confirmPwdController.text;
 
-                      if (currentPwd.isEmpty || newPwd.isEmpty || confirmPwd.isEmpty) {
+                      if ((hasPwd && currentPwd.isEmpty) || newPwd.isEmpty || confirmPwd.isEmpty) {
                         setDialogState(() => dialogError = 'Vui lòng nhập đầy đủ các trường.');
                         return;
                       }
@@ -3011,21 +3628,33 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         dialogError = null;
                       });
 
-                      final api = context.read<AuthProvider>().api;
+                      final auth = context.read<AuthProvider>();
                       try {
-                        await api.post(
-                          '/api/v1/customer/change-password',
-                          body: {
-                            'currentPassword': currentPwd,
-                            'newPassword': newPwd,
-                            'confirmPassword': confirmPwd,
-                          },
-                        );
+                        if (hasPwd) {
+                          await auth.api.post(
+                            '/api/v1/customer/change-password',
+                            body: {
+                              'currentPassword': currentPwd,
+                              'newPassword': newPwd,
+                              'confirmPassword': confirmPwd,
+                            },
+                          );
+                        } else {
+                          await auth.setPassword(
+                            newPassword: newPwd,
+                            confirmPassword: confirmPwd,
+                          );
+                          await _fetchAccountProfile();
+                        }
                         if (context.mounted) {
                           Navigator.of(ctx).pop();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Đổi mật khẩu thành công!'),
+                            SnackBar(
+                              content: Text(
+                                hasPwd
+                                    ? 'Đổi mật khẩu thành công!'
+                                    : 'Thiết lập mật khẩu thành công!',
+                              ),
                               backgroundColor: Colors.green,
                             ),
                           );
@@ -3038,13 +3667,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       } catch (_) {
                         setDialogState(() {
                           isSubmitting = false;
-                          dialogError = 'Không thể đổi mật khẩu. Vui lòng thử lại.';
+                          dialogError = hasPwd
+                              ? 'Không thể đổi mật khẩu. Vui lòng thử lại.'
+                              : 'Không thể thiết lập mật khẩu. Vui lòng thử lại.';
                         });
                       }
                     },
               child: isSubmitting
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Cập nhật'),
+                  : Text(hasPwd ? 'Cập nhật' : 'Lưu mật khẩu'),
             ),
           ],
         ),
@@ -5682,6 +6313,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         onOpenSupport: _openSupportPage,
         onOpenNotifications: () => _openNotificationsPage(),
         onChangePassword: () => _showChangePasswordDialog(context),
+        hasPassword: _hasAccountPassword,
+        googleLinked: _isGoogleLinked,
+        googleEmail: _googleEmail,
+        onLinkGoogle: _handleLinkGoogleFromProfile,
+        onLinkExistingProfile: () => _showLinkExistingProfileDialog(context),
+        onDeleteAccount: () => _showDeleteCustomerAccountDialog(context),
         onLogout: () => _confirmLogout(context),
       );
     }
@@ -8167,9 +8804,88 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Widget _buildFeedbackCreateForm() {
+    final authUser = context.read<AuthProvider>().currentUser;
+    final profileEmail = (_accountProfile?['email']?.toString() ?? authUser?.email ?? '').trim();
+    final profilePhone = (_accountProfile?['phone']?.toString() ?? authUser?.phone ?? '').trim();
+    if (_feedbackContactEmailController.text.isEmpty && profileEmail.isNotEmpty) {
+      _feedbackContactEmailController.text = profileEmail;
+    }
+    if (_feedbackContactPhoneController.text.isEmpty && profilePhone.isNotEmpty) {
+      _feedbackContactPhoneController.text = profilePhone;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Thanh liên hệ nhanh đa kênh (Chat trực tiếp / Zalo / Email)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Cần trao đổi ngay? Chọn kênh liên hệ nhanh:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                        foregroundColor: const Color(0xFF2563EB),
+                        side: const BorderSide(color: Color(0xFFBFDBFE)),
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: _openSupportChatPage,
+                      icon: const Icon(LucideIcons.messageCircle, size: 14),
+                      label: const Text('Chat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                        foregroundColor: const Color(0xFF0068FF),
+                        side: const BorderSide(color: Color(0xFFBAE6FD)),
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: _openZaloSupport,
+                      icon: const Icon(LucideIcons.externalLink, size: 14),
+                      label: const Text('Zalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                        foregroundColor: const Color(0xFFB45309),
+                        side: const BorderSide(color: Color(0xFFFDE68A)),
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: _openEmailSupport,
+                      icon: const Icon(LucideIcons.mail, size: 14),
+                      label: const Text('Email', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
         // 1. Phân loại phản hồi
         const Text(
           '1. Mục đích phản hồi*',
@@ -8485,6 +9201,67 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           const SizedBox(height: 10),
         ],
 
+        // 7b. Kênh ưu tiên nhận phản hồi
+        const Text(
+          'Kênh Quý khách muốn nhận phản hồi*',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            _buildPreferredChannelCard(
+              value: 'IN_APP_CHAT',
+              label: 'Chat trực tiếp',
+              icon: LucideIcons.messageCircle,
+              color: const Color(0xFF2563EB),
+            ),
+            const SizedBox(width: 8),
+            _buildPreferredChannelCard(
+              value: 'EMAIL',
+              label: 'Qua Email',
+              icon: LucideIcons.mail,
+              color: const Color(0xFFD97706),
+            ),
+            const SizedBox(width: 8),
+            _buildPreferredChannelCard(
+              value: 'ZALO',
+              label: 'Qua Zalo',
+              icon: LucideIcons.externalLink,
+              color: const Color(0xFF0068FF),
+            ),
+          ],
+        ),
+        if (_feedbackPreferredChannel == 'EMAIL') ...[
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _feedbackContactEmailController,
+            keyboardType: TextInputType.emailAddress,
+            decoration: InputDecoration(
+              labelText: 'Email nhận phản hồi*',
+              hintText: 'nhap-email@example.com',
+              prefixIcon: const Icon(LucideIcons.mail, size: 16),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ] else if (_feedbackPreferredChannel == 'ZALO') ...[
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _feedbackContactPhoneController,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+              labelText: 'Số điện thoại Zalo nhận phản hồi*',
+              hintText: '09xxxxxxxx',
+              prefixIcon: const Icon(LucideIcons.phone, size: 16),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ],
+        const SizedBox(height: 18),
+
         // 8. Nút Gửi phản hồi
         SizedBox(
           width: double.infinity,
@@ -8511,6 +9288,48 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildPreferredChannelCard({
+    required String value,
+    required String label,
+    required IconData icon,
+    required Color color,
+  }) {
+    final selected = _feedbackPreferredChannel == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _feedbackPreferredChannel = value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? color.withValues(alpha: 0.1) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? color : const Color(0xFFE2E8F0),
+              width: selected ? 1.8 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 18, color: selected ? color : const Color(0xFF64748B)),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: selected ? color : const Color(0xFF334155),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -8679,6 +9498,28 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       return;
     }
 
+    final contactEmail = _feedbackContactEmailController.text.trim();
+    final contactPhone = _feedbackContactPhoneController.text.trim();
+    if (_feedbackPreferredChannel == 'EMAIL' &&
+        (contactEmail.isEmpty || !contactEmail.contains('@'))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFFDC2626),
+          content: Text('Vui lòng nhập Email hợp lệ để nhận phản hồi qua Email.'),
+        ),
+      );
+      return;
+    }
+    if (_feedbackPreferredChannel == 'ZALO' && contactPhone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFFDC2626),
+          content: Text('Vui lòng nhập số điện thoại Zalo để nhận phản hồi qua Zalo.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSubmittingFeedback = true);
 
     final selectedOrderModel = _feedbackSelectedOrderCode != null
@@ -8731,6 +9572,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         'content': content.isNotEmpty ? content : _feedbackSelectedTags.join(', '),
         'images': uploadedImageUrls,
         'isUrgent': _feedbackIsUrgent,
+        'preferredChannel': _feedbackPreferredChannel,
+        if (contactEmail.isNotEmpty) 'contactEmail': contactEmail,
+        if (contactPhone.isNotEmpty) 'contactPhone': contactPhone,
       };
 
       final res = await api.post('/api/v1/customer/feedbacks', body: payload);
@@ -8828,6 +9672,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final isResolved = status == 'RESOLVED';
     final isInProgress = status == 'IN_PROGRESS';
     final reply = fb['reply']?.toString();
+    final rawReplies = fb['replies'];
+    final replies = rawReplies is List
+        ? rawReplies.whereType<Map<String, dynamic>>().toList()
+        : <Map<String, dynamic>>[];
+    final preferredChannel = fb['preferredChannel']?.toString() ?? 'IN_APP_CHAT';
     final rating = fb['rating'] as int? ?? 5;
     final tags = (fb['tags'] as List?)?.map((e) => e.toString()).toList() ?? [];
 
@@ -8890,6 +9739,18 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       child: const Text('KHẨN CẤP', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFFDC2626))),
                     ),
                   ],
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      _feedbackChannelLabel(preferredChannel),
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF1D4ED8)),
+                    ),
+                  ),
                 ],
               ),
               Container(
@@ -8966,51 +9827,143 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           ],
 
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: reply != null ? const Color(0xFF93C5FD) : const Color(0xFFE2E8F0),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          if (replies.isNotEmpty) ...[
+            ...replies.map((r) {
+              final rChannels = (r['channels'] as List?)
+                      ?.map((e) => e.toString())
+                      .where((e) => e.isNotEmpty)
+                      .toList() ??
+                  const <String>[];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF93C5FD)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      reply != null ? LucideIcons.messageSquareCheck : LucideIcons.clock,
-                      size: 14,
-                      color: reply != null ? const Color(0xFF2563EB) : const Color(0xFF64748B),
+                    Row(
+                      children: [
+                        const Icon(LucideIcons.messageSquareCheck, size: 14, color: Color(0xFF2563EB)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${r['senderName'] ?? 'CSKH LikeNew'} phản hồi:',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1E40AF),
+                            ),
+                          ),
+                        ),
+                        if (r['createdAt'] != null)
+                          Text(
+                            r['createdAt'].toString(),
+                            style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                          ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(height: 6),
                     Text(
-                      reply != null ? 'Bộ phận Kỹ thuật / CSKH LikeNew phản hồi:' : 'Đang chờ bộ phận kỹ thuật tiếp nhận...',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: reply != null ? const Color(0xFF1E40AF) : const Color(0xFF64748B),
-                      ),
+                      r['message']?.toString() ?? '',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF1E293B), height: 1.35),
                     ),
+                    if (rChannels.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: rChannels
+                            .map(
+                              (ch) => Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'Qua ${_feedbackChannelLabel(ch)}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
                   ],
                 ),
-                if (reply != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    reply,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF1E293B), height: 1.35),
+              );
+            }),
+          ] else
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: reply != null ? const Color(0xFF93C5FD) : const Color(0xFFE2E8F0),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        reply != null ? LucideIcons.messageSquareCheck : LucideIcons.clock,
+                        size: 14,
+                        color: reply != null ? const Color(0xFF2563EB) : const Color(0xFF64748B),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        reply != null ? 'Bộ phận Kỹ thuật / CSKH LikeNew phản hồi:' : 'Đang chờ bộ phận kỹ thuật tiếp nhận...',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: reply != null ? const Color(0xFF1E40AF) : const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
                   ),
-                  if (fb['replyAt'] != null) ...[
-                    const SizedBox(height: 4),
+                  if (reply != null) ...[
+                    const SizedBox(height: 6),
                     Text(
-                      fb['replyAt'],
-                      style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                      reply,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF1E293B), height: 1.35),
                     ),
+                    if (fb['replyAt'] != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        fb['replyAt'],
+                        style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                      ),
+                    ],
                   ],
                 ],
-              ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: _openSupportChatPage,
+              icon: const Icon(LucideIcons.messageCircle, size: 13, color: Color(0xFF2563EB)),
+              label: const Text(
+                'Chat trực tiếp với CSKH',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF2563EB)),
+              ),
             ),
           ),
         ],

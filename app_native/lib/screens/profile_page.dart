@@ -8,6 +8,7 @@ import '../app/app_routes.dart';
 import '../app/theme_provider.dart';
 import '../models/app_permission.dart';
 import '../models/user.dart';
+import '../services/google_auth_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../utils/api_client.dart';
@@ -1483,6 +1484,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final formKey = GlobalKey<FormState>();
     final passwordController = TextEditingController();
     final reasonController = TextEditingController();
+    final requiresGoogleReauth = !user.hasPassword && user.googleLinked;
 
     try {
       await showDialog<void>(
@@ -1494,7 +1496,7 @@ class _ProfilePageState extends State<ProfilePage> {
           final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
 
           Future<void> submit(StateSetter setDialogState) async {
-            if (!formKey.currentState!.validate()) return;
+            if (!requiresGoogleReauth && !formKey.currentState!.validate()) return;
             if (!confirmedCheckbox) {
               _showSnackBar(
                 'Vui lòng đánh dấu xác nhận đồng ý xóa tài khoản.',
@@ -1505,10 +1507,19 @@ class _ProfilePageState extends State<ProfilePage> {
 
             setDialogState(() => isDeleting = true);
             try {
+              String? googleIdToken;
+              if (requiresGoogleReauth) {
+                googleIdToken = await context
+                    .read<AuthProvider>()
+                    .googleAuth
+                    .obtainIdToken();
+                if (!mounted) return;
+              }
               await context.read<NotificationProvider>().prepareForLogout();
               if (!mounted) return;
               await context.read<AuthProvider>().deleteAccount(
-                password: passwordController.text,
+                password: requiresGoogleReauth ? null : passwordController.text,
+                googleIdToken: googleIdToken,
                 reason: reasonController.text.trim().isEmpty
                     ? null
                     : reasonController.text.trim(),
@@ -1519,6 +1530,10 @@ class _ProfilePageState extends State<ProfilePage> {
               _showSnackBar(
                 'Tài khoản của bạn đã được xóa và vô hiệu hóa thành công.',
               );
+            } on GoogleAuthCancelledException {
+              if (dialogContext.mounted) {
+                _showSnackBar('Đã hủy xác thực Google.', isError: true);
+              }
             } on ApiException catch (error) {
               if (dialogContext.mounted) {
                 _showSnackBar(error.message, isError: true);
@@ -1605,7 +1620,9 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          'Xác minh mật khẩu để tiếp tục:',
+                          requiresGoogleReauth
+                              ? 'Tài khoản này đăng nhập bằng Google. Nhấn Xác nhận để xác thực lại với Google trước khi xóa:'
+                              : 'Xác minh mật khẩu để tiếp tục:',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1614,37 +1631,39 @@ class _ProfilePageState extends State<ProfilePage> {
                                 : AppColors.textPrimaryLight,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        TextFormField(
-                          controller: passwordController,
-                          decoration: InputDecoration(
-                            labelText: 'Mật khẩu hiện tại *',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                obscurePassword
-                                    ? LucideIcons.eyeOff
-                                    : LucideIcons.eye,
-                                size: 18,
+                        if (!requiresGoogleReauth) ...[
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: passwordController,
+                            decoration: InputDecoration(
+                              labelText: 'Mật khẩu hiện tại *',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              onPressed: () {
-                                setDialogState(() {
-                                  obscurePassword = !obscurePassword;
-                                });
-                              },
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  obscurePassword
+                                      ? LucideIcons.eyeOff
+                                      : LucideIcons.eye,
+                                  size: 18,
+                                ),
+                                onPressed: () {
+                                  setDialogState(() {
+                                    obscurePassword = !obscurePassword;
+                                  });
+                                },
+                              ),
                             ),
+                            obscureText: obscurePassword,
+                            textInputAction: TextInputAction.next,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Vui lòng nhập mật khẩu xác nhận.';
+                              }
+                              return null;
+                            },
                           ),
-                          obscureText: obscurePassword,
-                          textInputAction: TextInputAction.next,
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'Vui lòng nhập mật khẩu xác nhận.';
-                            }
-                            return null;
-                          },
-                        ),
+                        ],
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: reasonController,

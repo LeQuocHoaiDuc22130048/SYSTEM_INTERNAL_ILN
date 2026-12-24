@@ -22,6 +22,8 @@ import {
 import './CustomerFeedbackPortalTab.css';
 
 interface CustomerRepairRequestPortalTabProps {
+  customerPhone?: string | null;
+  onPhoneSaved?: () => void;
   onPreviewImage?: (url: string, caption?: string) => void;
   onOpenOrderById?: (orderId: string) => void;
 }
@@ -40,6 +42,8 @@ const formatDateTime = (iso?: string | null) => {
 };
 
 export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPortalTabProps> = ({
+  customerPhone,
+  onPhoneSaved,
   onPreviewImage,
   onOpenOrderById,
 }) => {
@@ -51,7 +55,9 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
   const [deviceName, setDeviceName] = useState('');
   const [deviceType, setDeviceType] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
   const [issueDescription, setIssueDescription] = useState('');
+  const missingPhone = !customerPhone || !customerPhone.trim();
   const [priority, setPriority] = useState<'NORMAL' | 'URGENT'>('NORMAL');
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -99,6 +105,10 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
       setErrorMsg('Vui lòng nhập đầy đủ Tên thiết bị và Mô tả tình trạng lỗi.');
       return;
     }
+    if (missingPhone && !/^[0-9+\s.-]{9,15}$/.test(contactPhone.trim())) {
+      setErrorMsg('Vui lòng nhập số điện thoại liên hệ hợp lệ (tối thiểu 9 chữ số).');
+      return;
+    }
     setSubmitting(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -109,9 +119,13 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
       issueDescription: issueDescription.trim(),
       priority,
       images,
+      ...(missingPhone ? { contactPhone: contactPhone.trim() } : {}),
     });
     setSubmitting(false);
     if (res.success && res.data) {
+      if (missingPhone && onPhoneSaved) {
+        onPhoneSaved();
+      }
       setSuccessMsg(
         res.message ||
           `Đã gửi yêu cầu ${res.data.requestCode}. Quản lý sẽ kiểm tra và tiếp nhận tạo đơn sớm nhất.`
@@ -119,6 +133,7 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
       setDeviceName('');
       setDeviceType('');
       setSerialNumber('');
+      setContactPhone('');
       setIssueDescription('');
       setPriority('NORMAL');
       setImages([]);
@@ -325,6 +340,19 @@ export const CustomerRepairRequestPortalTab: React.FC<CustomerRepairRequestPorta
                 onChange={(e) => setSerialNumber(e.target.value)}
               />
             </div>
+            {missingPhone && (
+              <div className="cfb-field">
+                <label className="cfb-label">Số điện thoại liên hệ *</label>
+                <input
+                  type="tel"
+                  className="cfb-input"
+                  required
+                  placeholder="Nhập SĐT để xưởng liên hệ xác nhận..."
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                />
+              </div>
+            )}
           </div>
 
           <div className="cfb-field">

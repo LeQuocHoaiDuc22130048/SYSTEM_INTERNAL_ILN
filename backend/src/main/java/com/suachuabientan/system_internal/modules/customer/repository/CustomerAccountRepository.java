@@ -15,4 +15,7 @@ public interface CustomerAccountRepository extends JpaRepository<CustomerAccount
     Optional<CustomerAccount> findByUserIdAndActiveTrueAndIsDeletedFalse(UUID userId);
     Optional<CustomerAccount> findByIdAndIsDeletedFalse(UUID id);
     boolean existsByCustomerIdAndActiveTrueAndIsDeletedFalse(UUID customerId);
+    boolean existsByCustomerIdAndActiveTrueAndIsDeletedFalseAndIdNot(UUID customerId, UUID excludeId);
+    long countByCustomerIdAndIsDeletedFalseAndIdNot(UUID customerId, UUID excludeId);
+    List<CustomerAccount> findByEmailIgnoreCaseAndIsDeletedFalse(String email);
 }

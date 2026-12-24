@@ -93,6 +93,6 @@ test('dashboard KPI layout, shortened copy, unified empty states, and header fil
   assert.match(css, /\.stat-card\s*\{[^}]*min-height:\s*92px/s);
   assert.doesNotMatch(css, /@media\s*\(max-width:\s*380px\)\s*\{\s*\.dashboard-stats-grid\s*\{\s*grid-template-columns:\s*1fr/);
   assert.ok(fieldWorkTsx.includes('field-work-banner'));
-  assert.ok(fieldWorkTsx.includes('if (admin && (!loaded || (requests.length === 0 && !error))) {\n    return null;'));
+  assert.match(fieldWorkTsx, /if \(admin && \(!loaded \|\| \(requests\.length === 0 && !error\)\)\) \{\r?\n\s*return null;/);
 });
 

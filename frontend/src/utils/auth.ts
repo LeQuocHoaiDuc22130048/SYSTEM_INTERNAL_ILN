@@ -61,6 +61,8 @@ export function createTimeoutController(timeoutMs = REQUEST_TIMEOUT_MS) {
  * Biến lưu trữ Promise làm mới token đang chạy để tránh gọi nhiều API refresh đồng thời (race condition)
  */
 let refreshPromise: Promise<string | null> | null = null;
+let interceptorInstalled = false;
+let rawFetchRef: typeof window.fetch | null = null;
 
 async function doRefreshToken(): Promise<string | null> {
   const refreshToken = localStorage.getItem('refreshToken');
@@ -69,8 +71,8 @@ async function doRefreshToken(): Promise<string | null> {
   }
 
   try {
-    const originalFetch = window.fetch;
-    const refreshResponse = await originalFetch('/api/v1/auth/refresh', {
+    const nativeFetch = rawFetchRef ?? window.fetch.bind(window);
+    const refreshResponse = await nativeFetch('/api/v1/auth/refresh', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -110,11 +112,17 @@ async function doRefreshToken(): Promise<string | null> {
 let lastForbiddenSyncAt = 0;
 
 /**
- * Thiết lập interceptor cho window.fetch toàn cục để tự động refresh token khi gặp lỗi 401 (Unauthorized),
- * đồng thời đồng bộ lại danh sách quyền ngay lập tức khi nhận 403 (Forbidden) để tránh UI hiển thị quyền cũ.
+ * Thiết lập interceptor cho window.fetch toàn cục (idempotent — an toàn với HMR)
+ * để tự động refresh token khi gặp lỗi 401 (Unauthorized),
+ * đồng thời đồng bộ lại danh sách quyền ngay lập tức khi nhận 403 (Forbidden).
  */
 export function setupFetchInterceptor() {
-  const originalFetch = window.fetch;
+  if (interceptorInstalled) {
+    return;
+  }
+  interceptorInstalled = true;
+  const originalFetch = window.fetch.bind(window);
+  rawFetchRef = originalFetch;
   window.fetch = async function (input, init) {
     const response = await originalFetch(input, init);
     const url = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : (input as Request).url);

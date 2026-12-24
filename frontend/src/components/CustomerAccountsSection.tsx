@@ -18,7 +18,9 @@ import {
 import type { Customer, CustomerAccount, CreateCustomerAccountRequest } from '../types/customer';
 import {
   getCustomerAccounts,
+  getCustomers,
   createCustomerAccount,
+  reassignCustomerAccount,
   resetCustomerPassword,
   updateCustomerAccountStatus,
 } from '../utils/customerApi';
@@ -28,6 +30,7 @@ interface CustomerAccountsSectionProps {
   customer: Customer;
   showToast: (msg: string) => void;
   canManage: boolean;
+  onAccountReassigned?: () => void;
 }
 
 function generateRandomPassword(): string {
@@ -49,6 +52,7 @@ export const CustomerAccountsSection: React.FC<CustomerAccountsSectionProps> = (
   customer,
   showToast,
   canManage,
+  onAccountReassigned,
 }) => {
   const [accounts, setAccounts] = useState<CustomerAccount[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -77,6 +81,53 @@ export const CustomerAccountsSection: React.FC<CustomerAccountsSectionProps> = (
   const [resetTargetAccount, setResetTargetAccount] = useState<CustomerAccount | null>(null);
   const [newPassword, setNewPassword] = useState<string>('');
   const [resetting, setResetting] = useState<boolean>(false);
+
+  // Reassign Account Modal
+  const [reassignTargetAccount, setReassignTargetAccount] = useState<CustomerAccount | null>(null);
+  const [reassignKeyword, setReassignKeyword] = useState<string>('');
+  const [reassignCandidates, setReassignCandidates] = useState<Customer[]>([]);
+  const [reassignSearching, setReassignSearching] = useState<boolean>(false);
+  const [selectedTargetCustomerId, setSelectedTargetCustomerId] = useState<string>('');
+  const [mergeSourceIfEmpty, setMergeSourceIfEmpty] = useState<boolean>(true);
+  const [reassigning, setReassigning] = useState<boolean>(false);
+
+  const searchReassignCustomers = useCallback(async (kw: string) => {
+    setReassignSearching(true);
+    const res = await getCustomers({ keyword: kw, active: true, page: 0, size: 15 });
+    setReassignSearching(false);
+    if (res.success && res.data) {
+      setReassignCandidates(res.data.content.filter((c) => c.id !== customer.id));
+    }
+  }, [customer.id]);
+
+  const handleOpenReassign = (acc: CustomerAccount) => {
+    setReassignTargetAccount(acc);
+    setReassignKeyword('');
+    setSelectedTargetCustomerId('');
+    setMergeSourceIfEmpty(true);
+    void searchReassignCustomers('');
+  };
+
+  const handleConfirmReassign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reassignTargetAccount || !selectedTargetCustomerId || reassigning) return;
+    setReassigning(true);
+    const res = await reassignCustomerAccount(
+      customer.id,
+      reassignTargetAccount.id,
+      selectedTargetCustomerId,
+      mergeSourceIfEmpty
+    );
+    setReassigning(false);
+    if (res.success) {
+      showToast(res.message || 'Đã chuyển tài khoản sang hồ sơ khách hàng đích');
+      setReassignTargetAccount(null);
+      void fetchAccounts();
+      onAccountReassigned?.();
+    } else {
+      showToast(res.message || 'Không thể chuyển tài khoản');
+    }
+  };
 
   // Fetch accounts list
   const fetchAccounts = useCallback(async () => {
@@ -305,6 +356,24 @@ export const CustomerAccountsSection: React.FC<CustomerAccountsSectionProps> = (
                       <Lock size={12} /> Đang khóa
                     </span>
                   )}
+                  {acc.googleLinked && (
+                    <span
+                      className="account-badge"
+                      style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}
+                      title="Tài khoản đã liên kết đăng nhập Google"
+                    >
+                      Google
+                    </span>
+                  )}
+                  {acc.hasPassword === false && (
+                    <span
+                      className="account-badge"
+                      style={{ background: '#f8fafc', color: '#475569', border: '1px solid #cbd5e1' }}
+                      title="Tài khoản chưa thiết lập mật khẩu (chỉ đăng nhập qua Google)"
+                    >
+                      Chưa có MK
+                    </span>
+                  )}
                   {acc.mustChangePassword && (
                     <span className="account-badge warn" title="Khách cần đổi mật khẩu ở lần đăng nhập tiếp theo">
                       Cần đổi MK
@@ -325,6 +394,16 @@ export const CustomerAccountsSection: React.FC<CustomerAccountsSectionProps> = (
 
               {canManage && (
                 <div className="account-actions">
+                  <button
+                    type="button"
+                    className="btn-account-action"
+                    style={{ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}
+                    onClick={() => handleOpenReassign(acc)}
+                    title="Chuyển tài khoản này sang hồ sơ khách hàng khác"
+                  >
+                    <Share2 size={14} />
+                    Chuyển hồ sơ
+                  </button>
                   <button
                     type="button"
                     className="btn-account-action reset"
@@ -351,6 +430,117 @@ export const CustomerAccountsSection: React.FC<CustomerAccountsSectionProps> = (
       )}
 
       {/* CREATE MODAL */}
+      {reassignTargetAccount && (
+        <div className="modal-overlay" style={{ zIndex: 1150 }}>
+          <div className="modal-content modal-account-form" style={{ maxWidth: '520px' }}>
+            <div className="modal-header">
+              <h3>
+                <Share2 size={18} className="text-blue-500" />
+                Chuyển tài khoản sang hồ sơ khác
+              </h3>
+              <button
+                type="button"
+                className="btn-close-modal"
+                onClick={() => !reassigning && setReassignTargetAccount(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReassign}>
+              <div className="modal-body form-body">
+                <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#475569' }}>
+                  Tài khoản: <strong>{reassignTargetAccount.username}</strong> ({reassignTargetAccount.email || reassignTargetAccount.contactName})
+                </p>
+                <div className="form-group">
+                  <label>Tìm hồ sơ khách hàng đích</label>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Nhập tên, SĐT, email hoặc mã khách hàng..."
+                      value={reassignKeyword}
+                      onChange={(e) => setReassignKeyword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-account-action"
+                      onClick={() => void searchReassignCustomers(reassignKeyword)}
+                      disabled={reassignSearching}
+                    >
+                      {reassignSearching ? 'Đang tìm...' : 'Tìm'}
+                    </button>
+                  </div>
+                </div>
+                <div style={{ maxHeight: '220px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px' }}>
+                  {reassignCandidates.length === 0 ? (
+                    <div style={{ padding: '14px', textAlign: 'center', fontSize: '0.82rem', color: '#64748b' }}>
+                      Không tìm thấy hồ sơ khách hàng phù hợp
+                    </div>
+                  ) : (
+                    reassignCandidates.map((cand) => (
+                      <label
+                        key={cand.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '8px',
+                          padding: '8px',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          background: selectedTargetCustomerId === cand.id ? '#eff6ff' : 'transparent',
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="reassignTargetCustomer"
+                          value={cand.id}
+                          checked={selectedTargetCustomerId === cand.id}
+                          onChange={() => setSelectedTargetCustomerId(cand.id)}
+                          style={{ marginTop: '3px' }}
+                        />
+                        <div style={{ fontSize: '0.83rem' }}>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                            {cand.customerName} <span style={{ color: '#64748b', fontWeight: 400 }}>({cand.customerCode})</span>
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                            {cand.phone || 'Chưa có SĐT'} {cand.email ? `• ${cand.email}` : ''}
+                          </div>
+                        </div>
+                      </label>
+                    ))
+                  )}
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', fontSize: '0.82rem', color: '#334155', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={mergeSourceIfEmpty}
+                    onChange={(e) => setMergeSourceIfEmpty(e.target.checked)}
+                  />
+                  Tự động gộp dữ liệu và đóng hồ sơ cũ ({customer.customerCode}) nếu không còn tài khoản nào khác
+                </label>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn-cancel"
+                  onClick={() => setReassignTargetAccount(null)}
+                  disabled={reassigning}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="btn-submit"
+                  disabled={!selectedTargetCustomerId || reassigning}
+                >
+                  {reassigning ? 'Đang chuyển...' : 'Xác nhận chuyển'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {isCreateOpen && (
         <div className="modal-overlay" style={{ zIndex: 1100 }}>
           <div className="modal-content modal-account-form">

@@ -5,8 +5,10 @@ import com.suachuabientan.system_internal.modules.customer.dto.CreateCustomerAcc
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerAccountCreatedResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerAccountResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerStatusRequest;
+import com.suachuabientan.system_internal.modules.customer.dto.ReassignCustomerAccountRequest;
 import com.suachuabientan.system_internal.modules.customer.dto.ResetCustomerPasswordRequest;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerAccountService;
+import com.suachuabientan.system_internal.modules.customer.service.CustomerMergeService;
 import com.suachuabientan.system_internal.security.model.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +29,7 @@ import java.util.UUID;
 public class CustomerAccountController {
 
     private final CustomerAccountService accountService;
+    private final CustomerMergeService customerMergeService;
 
     @Operation(summary = "Tạo tài khoản đăng nhập trực tiếp cho khách hàng")
     @PostMapping
@@ -71,6 +74,26 @@ public class CustomerAccountController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(ApiResponse.success(
                 accountService.setStatus(customerId, accountId, request.active(), userDetails.getUserId())
+        ));
+    }
+
+    @Operation(summary = "Chuyển tài khoản khách hàng sang hồ sơ khách hàng khác")
+    @PatchMapping("/{accountId}/reassign")
+    @PreAuthorize("hasAuthority('CUSTOMER_ACCOUNT_MANAGE') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerAccountResponse>> reassignAccount(
+            @PathVariable UUID customerId,
+            @PathVariable UUID accountId,
+            @Valid @RequestBody ReassignCustomerAccountRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                customerMergeService.reassignAccount(
+                        customerId,
+                        accountId,
+                        request.targetCustomerId(),
+                        Boolean.TRUE.equals(request.mergeSourceIfEmpty()),
+                        userDetails.getUserId()
+                ),
+                "Đã chuyển tài khoản sang hồ sơ khách hàng đích"
         ));
     }
 }

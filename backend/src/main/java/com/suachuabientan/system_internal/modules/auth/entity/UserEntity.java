@@ -26,10 +26,14 @@ public class UserEntity extends BaseEntity {
     @Column(nullable = false, unique = true, length = 50)
     private String username;
 
-
-
-    @Column(name = "password_hash", nullable = false)
+    @Column(name = "password_hash")
     private String passwordHash;
+
+    @Column(name = "google_sub", length = 255)
+    private String googleSub;
+
+    @Column(length = 254)
+    private String email;
 
     // ── Thông tin cá nhân (bắt buộc) ─────────────────────────────────────
 
@@ -118,6 +122,14 @@ public class UserEntity extends BaseEntity {
 
     public boolean canLogin() {
         return isActive();
+    }
+
+    public boolean hasPassword() {
+        return this.passwordHash != null && !this.passwordHash.isBlank();
+    }
+
+    public boolean isGoogleLinked() {
+        return this.googleSub != null && !this.googleSub.isBlank();
     }
 
     public void approve(UUID approvedByUserId) {

@@ -103,6 +103,12 @@ public class RepairQuotationService {
     private RepairWorkflowService repairWorkflowService;
     private RepairDeviceRepository repairDeviceRepository;
     private UserRepository userRepository;
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionTemplate(org.springframework.transaction.support.TransactionTemplate transactionTemplate) {
+        this.transactionTemplate = transactionTemplate;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setConfirmationRepository(RepairOrderConfirmationRepository confirmationRepository) {
@@ -933,52 +939,72 @@ public class RepairQuotationService {
         return toResponse(saved);
     }
 
-    @Transactional
+    /**
+     * Uploads payment proof file to MinIO OUTSIDE the database transaction to avoid
+     * holding HikariCP connections open during network I/O.
+     */
     public PaymentProofResponse submitPaymentProof(
             UUID quotationId,
             UUID customerUserId,
             MultipartFile file,
             BigDecimal amount,
             String note) {
-        CustomerAccount account = requireCustomerAccount(customerUserId);
-        RepairQuotation quotation = quotationRepository.findByIdAndCustomerIdAndIsDeletedFalse(quotationId, account.getCustomerId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy báo giá: " + quotationId));
-
-        if (quotation.getStatus() != QuotationStatus.APPROVED && quotation.getStatus() != QuotationStatus.PARTIAL_APPROVED) {
-            throw new BusinessException("Chỉ có thể tải chứng từ thanh toán sau khi đã duyệt ít nhất 1 thiết bị trong báo giá");
-        }
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Vui lòng chọn ảnh hoặc file PDF chứng từ thanh toán");
         }
+
+        // Validate ownership and quotation state before streaming to MinIO
+        executeInTx(() -> {
+            CustomerAccount account = requireCustomerAccount(customerUserId);
+            RepairQuotation quotation = quotationRepository.findByIdAndCustomerIdAndIsDeletedFalse(quotationId, account.getCustomerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy báo giá: " + quotationId));
+            if (quotation.getStatus() != QuotationStatus.APPROVED && quotation.getStatus() != QuotationStatus.PARTIAL_APPROVED) {
+                throw new BusinessException("Chỉ có thể tải chứng từ thanh toán sau khi đã duyệt ít nhất 1 thiết bị trong báo giá");
+            }
+            return null;
+        });
 
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase(Locale.ROOT) : "";
         RepairMediaType mediaType = originalName.endsWith(".pdf") ? RepairMediaType.DOCUMENT : RepairMediaType.IMAGE;
         RepairMediaStorageService.StoredMedia stored = repairMediaStorageService.store(file, mediaType);
 
-        BigDecimal resolvedAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0)
-                ? amount
-                : quotation.getTotalApprovedAmount();
+        return executeInTx(() -> {
+            CustomerAccount account = requireCustomerAccount(customerUserId);
+            RepairQuotation quotation = quotationRepository.findByIdAndCustomerIdAndIsDeletedFalse(quotationId, account.getCustomerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy báo giá: " + quotationId));
 
-        RepairPaymentProof proof = RepairPaymentProof.builder()
-                .quotationId(quotation.getId())
-                .amount(resolvedAmount)
-                .transferContent(quotation.getQuoteCode())
-                .proofFileUrl(stored.publicUrl())
-                .proofFileName(stored.originalFileName())
-                .note(note != null && !note.isBlank() ? note.trim() : null)
-                .status(PaymentProofStatus.PENDING_VERIFY)
-                .build();
+            BigDecimal resolvedAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0)
+                    ? amount
+                    : quotation.getTotalApprovedAmount();
 
-        RepairPaymentProof saved = paymentProofRepository.save(proof);
-        syncOrderConfirmationsFromQuotation(quotation, customerUserId, saved);
+            RepairPaymentProof proof = RepairPaymentProof.builder()
+                    .quotationId(quotation.getId())
+                    .amount(resolvedAmount)
+                    .transferContent(quotation.getQuoteCode())
+                    .proofFileUrl(stored.publicUrl())
+                    .proofFileName(stored.originalFileName())
+                    .note(note != null && !note.isBlank() ? note.trim() : null)
+                    .status(PaymentProofStatus.PENDING_VERIFY)
+                    .build();
 
-        notifyStaffForQuotationEvent(quotation,
-                NotificationType.PAYMENT_PROOF_SUBMITTED,
-                "Khách đã gửi chứng từ thanh toán",
-                String.format("%s đã tải lên chứng từ cho báo giá %s (%,.0f đ).",
-                        quotation.getCustomerName(), quotation.getQuoteCode(), resolvedAmount));
+            RepairPaymentProof saved = paymentProofRepository.save(proof);
+            syncOrderConfirmationsFromQuotation(quotation, customerUserId, saved);
 
-        return toPaymentProofResponse(saved);
+            notifyStaffForQuotationEvent(quotation,
+                    NotificationType.PAYMENT_PROOF_SUBMITTED,
+                    "Khách đã gửi chứng từ thanh toán",
+                    String.format("%s đã tải lên chứng từ cho báo giá %s (%,.0f đ).",
+                            quotation.getCustomerName(), quotation.getQuoteCode(), resolvedAmount));
+
+            return toPaymentProofResponse(saved);
+        });
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

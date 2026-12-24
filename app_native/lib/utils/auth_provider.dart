@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import '../services/attendance_device_service.dart';
+import '../services/google_auth_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/app_permission.dart';
@@ -9,12 +10,14 @@ import 'api_client.dart';
 
 class AuthProvider extends ChangeNotifier {
   final ApiClient api;
+  final GoogleAuthService googleAuth;
   static const _userCacheKey = 'cached_user_info';
   final _secureStorage = const FlutterSecureStorage();
 
-  AuthProvider({ApiClient? apiClient})
+  AuthProvider({ApiClient? apiClient, GoogleAuthService? googleAuthService})
     : api =
-          apiClient ?? ApiClient(secureStorage: const FlutterSecureStorage()) {
+          apiClient ?? ApiClient(secureStorage: const FlutterSecureStorage()),
+      googleAuth = googleAuthService ?? GoogleAuthService() {
     tablets = AttendanceDeviceService(api);
     api.onSessionExpired = _expireSession;
     api.onForbidden = _handleForbiddenResponse;
@@ -41,10 +44,13 @@ class AuthProvider extends ChangeNotifier {
     } else {
       _currentUser = _currentUser!.copyWith(
         name: refreshed.name.isNotEmpty ? refreshed.name : _currentUser!.name,
+        email: refreshed.email.isNotEmpty ? refreshed.email : _currentUser!.email,
         role: refreshed.role,
         status: refreshed.status,
         avatar: refreshed.avatar ?? _currentUser!.avatar,
         department: refreshed.department ?? _currentUser!.department,
+        hasPassword: refreshed.hasPassword,
+        googleLinked: refreshed.googleLinked,
         permissions: refreshed.permissions ?? _currentUser!.permissions,
       );
     }
@@ -127,6 +133,83 @@ class AuthProvider extends ChangeNotifier {
         'Login success for username=${_currentUser?.username}, role=${_currentUser?.roleLabel}',
       );
       Future.microtask(loadMe);
+    });
+  }
+
+  Future<void> loginWithGoogle({String? idToken}) async {
+    await _run(() async {
+      _log('Google login started');
+      final token = idToken ?? await googleAuth.obtainIdToken();
+      final data = await api.post(
+        '/api/v1/auth/google',
+        body: {
+          'idToken': token,
+          'deviceInfo': 'flutter-google',
+        },
+      );
+
+      if (data is! Map<String, dynamic>) {
+        throw ApiException(500, 'Phản hồi đăng nhập Google không hợp lệ.');
+      }
+
+      api.accessToken = data['accessToken']?.toString();
+      api.refreshToken = data['refreshToken']?.toString();
+      _profileError = null;
+      _logoutWarning = null;
+
+      final userInfo = data['userInfo'];
+      if (api.accessToken == null || userInfo is! Map<String, dynamic>) {
+        throw ApiException(500, 'Thiếu thông tin phiên đăng nhập Google.');
+      }
+
+      _currentUser = User.fromLoginJson(userInfo);
+      _startTablet();
+      await _secureStorage.write(
+        key: _userCacheKey,
+        value: jsonEncode(_currentUser!.toJson()),
+      );
+      _log(
+        'Google login success for username=${_currentUser?.username}, email=${_currentUser?.email}',
+      );
+      Future.microtask(loadMe);
+    });
+  }
+
+  Future<void> linkGoogleAccount({String? idToken}) async {
+    await _run(() async {
+      final token = idToken ?? await googleAuth.obtainIdToken();
+      final data = await api.post(
+        '/api/v1/auth/google/link',
+        body: {'idToken': token},
+      );
+      if (data is Map<String, dynamic>) {
+        _applyRefreshedUserInfo(data);
+      } else {
+        await loadMe();
+      }
+    });
+  }
+
+  Future<void> setPassword({
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    await _run(() async {
+      await api.post(
+        '/api/v1/auth/set-password',
+        body: {
+          'newPassword': newPassword,
+          'confirmPassword': confirmPassword,
+        },
+      );
+      if (_currentUser != null) {
+        _currentUser = _currentUser!.copyWith(hasPassword: true);
+        await _secureStorage.write(
+          key: _userCacheKey,
+          value: jsonEncode(_currentUser!.toJson()),
+        );
+      }
+      notifyListeners();
     });
   }
 
@@ -291,18 +374,25 @@ class AuthProvider extends ChangeNotifier {
     });
   }
 
-  Future<void> deleteAccount({required String password, String? reason}) async {
+  Future<void> deleteAccount({
+    String? password,
+    String? googleIdToken,
+    String? reason,
+  }) async {
     await _run(() async {
       _log('Delete account started for username=${_currentUser?.username}');
       await api.delete(
         '/api/v1/auth/me',
         body: {
-          'password': password,
+          if (password != null && password.isNotEmpty) 'password': password,
+          if (googleIdToken != null && googleIdToken.isNotEmpty)
+            'googleIdToken': googleIdToken,
           if (reason != null && reason.trim().isNotEmpty)
             'reason': reason.trim(),
         },
       );
 
+      unawaited(googleAuth.signOutQuietly());
       api.accessToken = null;
       api.refreshToken = null;
       _currentUser = null;
@@ -340,6 +430,9 @@ class AuthProvider extends ChangeNotifier {
         if (authData is Map<String, dynamic>) {
           employeeData['permissions'] = authData['permissions'];
           employeeData['role'] = authData['role'];
+          employeeData['email'] = authData['email'] ?? employeeData['email'];
+          employeeData['hasPassword'] = authData['hasPassword'];
+          employeeData['googleLinked'] = authData['googleLinked'];
         }
         final loadedUser = User.fromJson(employeeData);
         _currentUser = loadedUser.permissions == null && _currentUser != null
@@ -402,6 +495,7 @@ class AuthProvider extends ChangeNotifier {
       }
     }
 
+    unawaited(googleAuth.signOutQuietly());
     api.accessToken = null;
     api.refreshToken = null;
     _currentUser = null;

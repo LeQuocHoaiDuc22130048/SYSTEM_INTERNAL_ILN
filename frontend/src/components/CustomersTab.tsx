@@ -36,6 +36,7 @@ import {
   getCustomers,
   getCustomerById,
   createCustomer,
+  mergeCustomerProfiles,
   updateCustomer,
   updateCustomerStatus,
   getCustomerRepairOrders,
@@ -105,6 +106,51 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
   // Status toggle confirmation
   const [statusTargetCustomer, setStatusTargetCustomer] = useState<Customer | null>(null);
   const [statusToggling, setStatusToggling] = useState<boolean>(false);
+
+  // Merge duplicate customer modal state
+  const [isMergeModalOpen, setIsMergeModalOpen] = useState<boolean>(false);
+  const [mergeSearch, setMergeSearch] = useState<string>('');
+  const [mergeCandidates, setMergeCandidates] = useState<Customer[]>([]);
+  const [mergeSearching, setMergeSearching] = useState<boolean>(false);
+  const [selectedSourceMergeId, setSelectedSourceMergeId] = useState<string>('');
+  const [merging, setMerging] = useState<boolean>(false);
+
+  const searchMergeCandidates = useCallback(async (kw: string, targetId: string) => {
+    setMergeSearching(true);
+    const res = await getCustomers({ keyword: kw, page: 0, size: 20 });
+    setMergeSearching(false);
+    if (res.success && res.data) {
+      setMergeCandidates(res.data.content.filter((c) => c.id !== targetId));
+    }
+  }, []);
+
+  const handleOpenMergeModal = () => {
+    if (!selectedCustomer) return;
+    setMergeSearch('');
+    setSelectedSourceMergeId('');
+    setIsMergeModalOpen(true);
+    void searchMergeCandidates('', selectedCustomer.id);
+  };
+
+  const handleConfirmMerge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCustomer || !selectedSourceMergeId || merging) return;
+    setMerging(true);
+    const res = await mergeCustomerProfiles(selectedCustomer.id, selectedSourceMergeId);
+    setMerging(false);
+    if (res.success && res.data) {
+      const m = res.data;
+      showToast(
+        `Đã gộp hồ sơ thành công (chuyển ${m.movedOrders} đơn, ${m.movedAccounts} tài khoản, ${m.movedRepairRequests} yêu cầu)!`
+      );
+      setIsMergeModalOpen(false);
+      setSelectedCustomer(m.targetCustomer);
+      void fetchCustomersList();
+      void fetchOrders(m.targetCustomer.id, 0);
+    } else {
+      showToast(res.message || 'Không thể gộp hồ sơ khách hàng');
+    }
+  };
 
   // Debounce search term by 300ms
   useEffect(() => {
@@ -1006,6 +1052,17 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
                       <Plus size={16} /> Gán đơn đã có
                     </button>))
                   )}
+                  {selectedCustomer.active && (canAction('CUSTOMER_UPDATE') || canAction('CUSTOMER_ACCOUNT_MANAGE')) && (
+                    <button
+                      type="button"
+                      className="btn-page"
+                      style={{ color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                      onClick={handleOpenMergeModal}
+                    >
+                      <Users size={14} />
+                      Gộp hồ sơ trùng
+                    </button>
+                  )}
                       {canAction('CUSTOMER_UPDATE') && (<button
                         type="button"
                         className="btn-page"
@@ -1104,6 +1161,9 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
                   customer={selectedCustomer}
                   showToast={showToast}
                   canManage={canManage || canAction('CUSTOMER_ACCOUNT_MANAGE')}
+                  onAccountReassigned={() => {
+                    void fetchCustomersList();
+                  }}
                 />
               )}
             </div>
@@ -1191,6 +1251,109 @@ export const CustomersTab: React.FC<CustomersTabProps> = ({
                 {statusTargetCustomer.active ? 'Xác nhận ngừng hoạt động' : 'Xác nhận kích hoạt'}
               </button>) }
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Merge Duplicate Customer Modal */}
+      {isMergeModalOpen && selectedCustomer && (
+        <div className="customer-modal-backdrop" style={{ zIndex: 1120 }}>
+          <div className="customer-modal-card" style={{ maxWidth: '560px' }}>
+            <div className="customer-modal-header">
+              <h3>
+                <Users size={18} />
+                Gộp hồ sơ trùng vào: {selectedCustomer.customerName}
+              </h3>
+              <button
+                type="button"
+                className="btn-close-modal"
+                onClick={() => !merging && setIsMergeModalOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmMerge}>
+              <div className="customer-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569', lineHeight: 1.5 }}>
+                  Chọn <strong>hồ sơ trùng (nguồn)</strong> cần gộp vào hồ sơ chính{' '}
+                  <strong>{selectedCustomer.customerName} ({selectedCustomer.customerCode})</strong>. Toàn bộ đơn sửa chữa, tài khoản Google/Portal, báo giá, yêu cầu sửa chữa, phản hồi và thiết bị sẽ được chuyển sang hồ sơ chính và hồ sơ trùng sẽ bị đóng.
+                </p>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Tìm hồ sơ trùng theo tên, SĐT, email, mã KH..."
+                    value={mergeSearch}
+                    onChange={(e) => setMergeSearch(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-page"
+                    onClick={() => void searchMergeCandidates(mergeSearch, selectedCustomer.id)}
+                    disabled={mergeSearching}
+                  >
+                    {mergeSearching ? 'Đang tìm...' : 'Tìm'}
+                  </button>
+                </div>
+                <div style={{ maxHeight: '240px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px' }}>
+                  {mergeCandidates.length === 0 ? (
+                    <div style={{ padding: '16px', textAlign: 'center', fontSize: '0.82rem', color: '#64748b' }}>
+                      Không tìm thấy hồ sơ khách hàng nào khác
+                    </div>
+                  ) : (
+                    mergeCandidates.map((cand) => (
+                      <label
+                        key={cand.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '8px',
+                          padding: '8px',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          background: selectedSourceMergeId === cand.id ? '#eff6ff' : 'transparent',
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="mergeSourceCustomer"
+                          value={cand.id}
+                          checked={selectedSourceMergeId === cand.id}
+                          onChange={() => setSelectedSourceMergeId(cand.id)}
+                          style={{ marginTop: '3px' }}
+                        />
+                        <div style={{ fontSize: '0.83rem' }}>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                            {cand.customerName}{' '}
+                            <span style={{ color: '#64748b', fontWeight: 400 }}>({cand.customerCode})</span>
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                            {cand.phone || 'Chưa có SĐT'} {cand.email ? `• ${cand.email}` : ''} {!cand.active ? '• Ngừng HĐ' : ''}
+                          </div>
+                        </div>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+              <div className="customer-modal-footer">
+                <button
+                  type="button"
+                  className="btn-cancel"
+                  disabled={merging}
+                  onClick={() => setIsMergeModalOpen(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="btn-submit"
+                  disabled={!selectedSourceMergeId || merging}
+                >
+                  {merging ? 'Đang gộp...' : 'Xác nhận gộp hồ sơ'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -57,9 +57,18 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const [warrantyFilter, setWarrantyFilter] = useState<string>('ALL');
   const [dateFilter, setDateFilter] = useState<string>('');
 
-  // Infinite scroll / Lazy loading
-  const [visibleCount, setVisibleCount] = useState<number>(20);
+  // Infinite scroll / Server-side pagination
+  const [visibleCount, setVisibleCount] = useState<number>(30);
+  const [serverPage, setServerPage] = useState<number>(0);
+  const [hasMoreServerPages, setHasMoreServerPages] = useState<boolean>(false);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const listWrapperRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
 
   // Selected Order details
   const [selectedOrder, setSelectedOrder] = useState<RepairOrder | null>(null);
@@ -120,45 +129,54 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     setIsPreviewModalOpen(true);
   };
 
-  // Fetch orders (hỗ trợ silent refresh và nạp đầy đủ tất cả các trang, không giới hạn 200 đơn)
+  const buildOrdersQuery = useCallback(
+    (page: number) => {
+      const params = new URLSearchParams({
+        page: String(page),
+        size: '30',
+      });
+      if (debouncedSearch) {
+        params.set('keyword', debouncedSearch);
+      }
+      if (statusFilter !== 'ALL' && !statusFilter.startsWith('STEP:')) {
+        params.set('status', statusFilter);
+      } else if (statusFilter.startsWith('STEP:')) {
+        const targetStepId = statusFilter.slice(5);
+        const stepObj = workflowSteps.find((s) => s.id === targetStepId);
+        if (stepObj?.mappedStatus && stepObj.mappedStatus !== 'PENDING' && stepObj.mappedStatus !== 'CHECKING') {
+          params.set('status', stepObj.mappedStatus);
+        }
+      }
+      return params.toString();
+    },
+    [debouncedSearch, statusFilter, workflowSteps]
+  );
+
+  // Fetch orders với phân trang phía server (30 đơn/trang + nạp thêm khi cuộn)
   const fetchOrders = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const pageSize = 1000;
-      const response = await fetch(`/api/v1/repair-orders?page=0&size=${pageSize}`, {
+      const response = await fetch(`/api/v1/repair-orders?${buildOrdersQuery(0)}`, {
         headers: getAuthHeaders(),
       });
       if (response.ok) {
         const result = await response.json();
-        let allOrders: RepairOrder[] = [];
         if (result?.data?.content) {
-          allOrders = [...result.data.content];
+          const content: RepairOrder[] = result.data.content;
           const totalPages = result.data.totalPages || 1;
-          const totalElements = result.data.totalElements ?? allOrders.length;
+          const totalElements = result.data.totalElements ?? content.length;
+          setOrders(content);
           setTotalOrdersInDb(totalElements);
-
-          // Nếu có nhiều trang, fetch song song các trang còn lại để hiển thị đầy đủ 100%
-          if (totalPages > 1) {
-            const pagePromises = [];
-            for (let p = 1; p < totalPages; p++) {
-              pagePromises.push(
-                fetch(`/api/v1/repair-orders?page=${p}&size=${pageSize}`, {
-                  headers: getAuthHeaders(),
-                }).then((res) => (res.ok ? res.json() : null))
-              );
-            }
-            const otherResults = await Promise.all(pagePromises);
-            for (const r of otherResults) {
-              if (r?.data?.content && Array.isArray(r.data.content)) {
-                allOrders = allOrders.concat(r.data.content);
-              }
-            }
-          }
+          setServerPage(0);
+          setHasMoreServerPages(totalPages > 1);
+          setVisibleCount(Math.max(30, content.length));
         } else if (Array.isArray(result?.data)) {
-          allOrders = result.data;
-          setTotalOrdersInDb(allOrders.length);
+          setOrders(result.data);
+          setTotalOrdersInDb(result.data.length);
+          setServerPage(0);
+          setHasMoreServerPages(false);
+          setVisibleCount(Math.max(30, result.data.length));
         }
-        setOrders(allOrders);
       } else {
         showToast('Không thể tải danh sách đơn hàng');
       }
@@ -168,7 +186,35 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     } finally {
       if (!isSilent) setLoading(false);
     }
-  }, [showToast]);
+  }, [buildOrdersQuery, showToast]);
+
+  const loadMoreOrders = useCallback(async () => {
+    if (loadingMore || !hasMoreServerPages) return;
+    setLoadingMore(true);
+    const nextPage = serverPage + 1;
+    try {
+      const response = await fetch(`/api/v1/repair-orders?${buildOrdersQuery(nextPage)}`, {
+        headers: getAuthHeaders(),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        const incoming: RepairOrder[] = result?.data?.content || [];
+        const totalPages = result?.data?.totalPages || 1;
+        setOrders((prev) => {
+          const seen = new Set(prev.map((o) => o.id));
+          const merged = [...prev, ...incoming.filter((o) => !seen.has(o.id))];
+          setVisibleCount(merged.length);
+          return merged;
+        });
+        setServerPage(nextPage);
+        setHasMoreServerPages(nextPage + 1 < totalPages);
+      }
+    } catch (e) {
+      console.error('Lỗi tải thêm đơn hàng:', e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasMoreServerPages, serverPage, buildOrdersQuery]);
 
   // Fetch employees (for assignment dropdown)
   const fetchEmployees = useCallback(async () => {
@@ -365,7 +411,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
     if (scrollTop + clientHeight >= scrollHeight - 60) {
       if (visibleCount < filteredOrders.length) {
-        setVisibleCount((prev) => Math.min(prev + 20, filteredOrders.length));
+        setVisibleCount((prev) => Math.min(prev + 30, filteredOrders.length));
+      } else if (hasMoreServerPages && !loadingMore) {
+        void loadMoreOrders();
       }
     }
   };

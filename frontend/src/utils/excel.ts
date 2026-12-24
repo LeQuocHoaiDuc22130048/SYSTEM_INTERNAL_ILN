@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 import type { EmployeeMonthlyStats, EmployeeHistoryResponse } from '../mockData';
 import type { WorkHoliday } from '../types/workSchedule';
 
@@ -13,7 +13,8 @@ export async function exportAttendanceExcel(
   year: number,
   holidays?: Record<string | number, WorkHoliday>
 ): Promise<void> {
-  const workbook = new ExcelJS.Workbook();
+  const { default: ExcelJSRuntime } = await import('exceljs');
+  const workbook = new ExcelJSRuntime.Workbook();
   const worksheet = workbook.addWorksheet(`Chấm công Tháng ${month.toString().padStart(2, '0')}`);
 
   // Đảm bảo luôn hiển thị lưới dòng kẻ (Gridlines) trong Excel
@@ -374,7 +375,8 @@ export async function exportEmployeeHistoryExcel(
   month: number,
   year: number
 ): Promise<void> {
-  const workbook = new ExcelJS.Workbook();
+  const { default: ExcelJSRuntime } = await import('exceljs');
+  const workbook = new ExcelJSRuntime.Workbook();
   const worksheet = workbook.addWorksheet(`Chấm công ${historyData.employee.name}`);
 
   worksheet.views = [{ showGridLines: true }];

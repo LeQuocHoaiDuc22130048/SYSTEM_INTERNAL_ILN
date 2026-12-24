@@ -99,6 +99,155 @@ public class CustomerSupportChatService {
         messagingService.markAsRead(conversation.getId(), customerUserId);
     }
 
+    // ── Admin / CSKH Support Chat APIs ────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<ConversationResponse> listSupportConversationsForStaff(UUID staffUserId, String keyword) {
+        String cleanKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        List<Conversation> conversations = conversationRepository
+                .findSupportGroupConversations(SUPPORT_GROUP_PREFIX, cleanKeyword);
+        return conversations.stream()
+                .map(c -> responseMapper.toConversationResponse(c, staffUserId))
+                .toList();
+    }
+
+    @Transactional
+    public ConversationResponse getOrCreateSupportConversationByCustomerId(UUID customerId, UUID staffUserId) {
+        UUID customerUserId = resolvePrimaryCustomerUserId(customerId);
+        Conversation conversation = resolveOrCreateConversation(customerUserId);
+        ensureStaffMemberPresent(conversation.getId(), staffUserId);
+        return responseMapper.toConversationResponse(conversation, staffUserId);
+    }
+
+    @Transactional
+    public Page<MessageResponse> getMessagesForStaff(UUID conversationId, UUID staffUserId, Pageable pageable) {
+        Conversation conversation = requireSupportConversation(conversationId);
+        ensureStaffMemberPresent(conversation.getId(), staffUserId);
+        return messagingService.getMessages(conversation.getId(), staffUserId, pageable);
+    }
+
+    @Transactional
+    public MessageResponse sendMessageAsStaff(UUID conversationId, SendMessageRequest request, UUID staffUserId) {
+        Conversation conversation = requireSupportConversation(conversationId);
+        ensureStaffMemberPresent(conversation.getId(), staffUserId);
+        return messagingService.sendMessage(conversation.getId(), request, staffUserId);
+    }
+
+    @Transactional
+    public MessageResponse sendMediaMessageAsStaff(
+            UUID conversationId,
+            MultipartFile file,
+            String content,
+            String messageType,
+            UUID parentMessageId,
+            UUID staffUserId) {
+        Conversation conversation = requireSupportConversation(conversationId);
+        ensureStaffMemberPresent(conversation.getId(), staffUserId);
+        return messagingService.sendMediaMessage(
+                conversation.getId(),
+                file,
+                content,
+                messageType,
+                parentMessageId,
+                staffUserId
+        );
+    }
+
+    @Transactional
+    public void markAsReadAsStaff(UUID conversationId, UUID staffUserId) {
+        Conversation conversation = requireSupportConversation(conversationId);
+        ensureStaffMemberPresent(conversation.getId(), staffUserId);
+        messagingService.markAsRead(conversation.getId(), staffUserId);
+    }
+
+    @Transactional
+    public ChatDispatchResult pushFeedbackReplyToCustomerChat(
+            UUID customerId,
+            UUID staffUserId,
+            String orderCode,
+            String feedbackTypeName,
+            String replyMessage) {
+        if (customerId == null) {
+            return new ChatDispatchResult(null, null, false, "Phản hồi không gắn với tài khoản khách hàng");
+        }
+        try {
+            UUID customerUserId = resolvePrimaryCustomerUserId(customerId);
+            Conversation conversation = resolveOrCreateConversation(customerUserId);
+            UUID senderId = staffUserId != null ? staffUserId : resolveFallbackStaffUserId(customerUserId);
+            if (senderId == null) {
+                return new ChatDispatchResult(conversation.getId(), null, false, "Không xác định được tài khoản nhân viên gửi tin");
+            }
+            ensureStaffMemberPresent(conversation.getId(), senderId);
+
+            String header = StringUtils.hasText(orderCode)
+                    ? "[Phản hồi CSKH • " + orderCode.trim() + "]"
+                    : "[Phản hồi CSKH" + (StringUtils.hasText(feedbackTypeName) ? " • " + feedbackTypeName.trim() : "") + "]";
+            String content = header + "\n" + (replyMessage != null ? replyMessage.trim() : "");
+
+            SendMessageRequest msgReq = new SendMessageRequest(content, null, "TEXT", null, null);
+            MessageResponse sent = messagingService.sendMessage(conversation.getId(), msgReq, senderId);
+            return new ChatDispatchResult(conversation.getId(), sent.id(), true, null);
+        } catch (Exception ex) {
+            return new ChatDispatchResult(null, null, false, ex.getMessage());
+        }
+    }
+
+    private Conversation requireSupportConversation(UUID conversationId) {
+        Conversation conversation = conversationRepository.findByIdAndIsDeletedFalse(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cuộc trò chuyện hỗ trợ: " + conversationId));
+        if (conversation.getType() != ConversationType.GROUP
+                || conversation.getName() == null
+                || !conversation.getName().startsWith(SUPPORT_GROUP_PREFIX)) {
+            throw new BusinessException("Cuộc trò chuyện này không thuộc kênh hỗ trợ khách hàng", 403);
+        }
+        return conversation;
+    }
+
+    private UUID resolvePrimaryCustomerUserId(UUID customerId) {
+        List<CustomerAccount> accounts = customerAccountRepository
+                .findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(customerId)
+                .stream()
+                .filter(CustomerAccount::isActive)
+                .toList();
+        if (accounts.isEmpty()) {
+            throw new BusinessException("Khách hàng này chưa có tài khoản Portal/App đang hoạt động để chat trực tiếp", 400);
+        }
+        return accounts.stream()
+                .filter(CustomerAccount::isPrimary)
+                .findFirst()
+                .orElse(accounts.get(0))
+                .getUserId();
+    }
+
+    private UUID resolveFallbackStaffUserId(UUID excludeUserId) {
+        List<UserEntity> staff = findSupportStaff(excludeUserId);
+        return staff.isEmpty() ? null : staff.get(0).getId();
+    }
+
+    private void ensureStaffMemberPresent(UUID conversationId, UUID staffUserId) {
+        if (staffUserId == null) {
+            return;
+        }
+        boolean alreadyMember = conversationMemberRepository.findByConversationId(conversationId)
+                .stream()
+                .anyMatch(m -> staffUserId.equals(m.getUserId()));
+        if (alreadyMember) {
+            return;
+        }
+        conversationMemberRepository.save(ConversationMember.builder()
+                .conversationId(conversationId)
+                .userId(staffUserId)
+                .joinAt(Instant.now())
+                .lastReadAt(null)
+                .isAdmin(true)
+                .role(ConversationMemberRole.ADMIN)
+                .canChat(true)
+                .notificationsMuted(false)
+                .build());
+    }
+
+    public record ChatDispatchResult(UUID conversationId, UUID messageId, boolean sent, String error) {}
+
     private Conversation resolveOrCreateConversation(UUID customerUserId) {
         List<Conversation> existing = conversationRepository.findByMember(customerUserId);
         if (!existing.isEmpty()) {

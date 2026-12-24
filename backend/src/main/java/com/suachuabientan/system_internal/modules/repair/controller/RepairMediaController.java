@@ -1,17 +1,22 @@
 package com.suachuabientan.system_internal.modules.repair.controller;
 
+import com.suachuabientan.system_internal.common.exception.BusinessException;
+import com.suachuabientan.system_internal.common.util.MediaUrlSigner;
 import com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService;
+import com.suachuabientan.system_internal.security.model.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 
 @RestController
 @RequestMapping("/api/v1/repair-media")
@@ -19,8 +24,28 @@ import org.springframework.web.bind.annotation.RestController;
 public class RepairMediaController {
     private final RepairMediaStorageService repairMediaStorageService;
 
+    private MediaUrlSigner mediaUrlSigner;
+
+    @Autowired(required = false)
+    public void setMediaUrlSigner(MediaUrlSigner mediaUrlSigner) {
+        this.mediaUrlSigner = mediaUrlSigner;
+    }
+
     @GetMapping("/{storedName:.+}")
-    public ResponseEntity<Resource> getMedia(@PathVariable String storedName) {
+    public ResponseEntity<Resource> getMedia(
+            @PathVariable String storedName,
+            @RequestParam(required = false) Long exp,
+            @RequestParam(required = false) String sig,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+
+        boolean authenticatedUser = userDetails != null && userDetails.isAccountNonLocked();
+        boolean validSignedUrl = mediaUrlSigner != null
+                && mediaUrlSigner.verifyRepairMediaSignature(storedName, exp, sig);
+
+        if (!authenticatedUser && !validSignedUrl) {
+            throw new BusinessException("Yêu cầu xác thực hoặc đường dẫn media đã hết hạn", 401);
+        }
+
         RepairMediaStorageService.DownloadedMedia media = repairMediaStorageService.load(storedName);
         MediaType mediaType = resolveMediaType(storedName, media.contentType());
         return ResponseEntity.ok()

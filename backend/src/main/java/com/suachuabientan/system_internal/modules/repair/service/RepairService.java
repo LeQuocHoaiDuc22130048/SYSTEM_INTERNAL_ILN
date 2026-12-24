@@ -15,9 +15,12 @@ import com.suachuabientan.system_internal.modules.repair.dto.request.CreateRepai
 import com.suachuabientan.system_internal.modules.repair.dto.request.UpdateRepairOrderRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.request.ReorderRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.request.UpdateStatusRequest;
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairDashboardSummaryResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairDeviceResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairOrderResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairTimelineResponse;
+import com.suachuabientan.system_internal.modules.warehouse.enums.BoardStatus;
+import com.suachuabientan.system_internal.modules.warehouse.repository.BoardItemRepository;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairImage;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
@@ -40,14 +43,19 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
@@ -70,6 +78,8 @@ public class RepairService {
     private MediaLifecycleService mediaLifecycleService;
     private RepairWorkflowService repairWorkflowService;
     private CustomerAccountRepository customerAccountRepository;
+    private BoardItemRepository boardItemRepository;
+    private TransactionTemplate transactionTemplate;
 
     @Autowired(required = false)
     public void setMediaLifecycleService(MediaLifecycleService mediaLifecycleService) {
@@ -84,6 +94,16 @@ public class RepairService {
     @Autowired(required = false)
     public void setCustomerAccountRepository(CustomerAccountRepository customerAccountRepository) {
         this.customerAccountRepository = customerAccountRepository;
+    }
+
+    @Autowired(required = false)
+    public void setBoardItemRepository(BoardItemRepository boardItemRepository) {
+        this.boardItemRepository = boardItemRepository;
+    }
+
+    @Autowired(required = false)
+    public void setTransactionTemplate(TransactionTemplate transactionTemplate) {
+        this.transactionTemplate = transactionTemplate;
     }
 
     // ── Tạo đơn ──────────────────────────────────────────────
@@ -158,10 +178,82 @@ public class RepairService {
         }
         String statusStr = status != null ? status.name() : null;
         String assignedToStr = assignedTo != null ? assignedTo.toString() : null;
-        return repairOrderRepository
-                .searchOrders(keyword, statusStr, assignedToStr, staffIdStr,
-                        customerId == null ? null : customerId.toString(), unlinkedOnly, pageable)
-                .map(this::toResponse);
+        Page<RepairOrder> page = repairOrderRepository.searchOrders(
+                keyword, statusStr, assignedToStr, staffIdStr,
+                customerId == null ? null : customerId.toString(), unlinkedOnly, pageable);
+        List<RepairOrderResponse> content = toResponsesBatch(page.getContent());
+        return new PageImpl<>(content, pageable, page.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public RepairDashboardSummaryResponse getDashboardSummary(
+            Instant fromTime, Instant toTime, CustomUserDetails userDetails) {
+        String staffIdStr = null;
+        if (userDetails != null && !userDetails.isManagerOrAbove()) {
+            staffIdStr = userDetails.getUserId().toString();
+        }
+
+        List<RepairOrder> orders = repairOrderRepository.findDashboardOrdersInRange(fromTime, toTime, staffIdStr);
+        long totalOrders = orders.size();
+        long inProgressOrders = 0;
+        long completedOrders = 0;
+        long unassignedOrders = 0;
+
+        List<RepairDashboardSummaryResponse.OrderSummaryItem> items = new ArrayList<>(orders.size());
+        for (RepairOrder order : orders) {
+            RepairStatus st = order.getStatus();
+            String statusName = st != null ? st.name() : "";
+            if (st == RepairStatus.IN_PROGRESS || st == RepairStatus.CHECKING
+                    || st == RepairStatus.CHECKED || st == RepairStatus.WAITING_FOR_CHECK) {
+                inProgressOrders++;
+            } else if (st == RepairStatus.COMPLETED) {
+                completedOrders++;
+            }
+
+            boolean hasAssignee = order.getAssignedTo() != null
+                    || (order.getAssignees() != null && !order.getAssignees().isEmpty());
+            boolean closed = st == RepairStatus.COMPLETED || st == RepairStatus.DELIVERED
+                    || st == RepairStatus.CANCELLED || st == RepairStatus.RETURNED;
+            if (!closed && st != RepairStatus.IN_PROGRESS && !hasAssignee) {
+                unassignedOrders++;
+            }
+
+            items.add(new RepairDashboardSummaryResponse.OrderSummaryItem(
+                    order.getId(),
+                    order.getOrderCode(),
+                    order.getDeviceName(),
+                    order.getCustomerName(),
+                    statusName,
+                    hasAssignee,
+                    order.getCreatedAt()
+            ));
+        }
+
+        long totalBoards = 0;
+        long availableBoards = 0;
+        long maintenanceBoards = 0;
+        if (boardItemRepository != null) {
+            for (Object[] row : boardItemRepository.countGroupedByStatus()) {
+                if (row == null || row.length < 2 || row[1] == null) continue;
+                long cnt = ((Number) row[1]).longValue();
+                totalBoards += cnt;
+                String statusCode = row[0] instanceof BoardStatus bs ? bs.name() : String.valueOf(row[0]).toUpperCase();
+                if ("AVAILABLE".equals(statusCode)) {
+                    availableBoards += cnt;
+                } else if ("MAINTENANCE".equals(statusCode) || "IN_REPAIR".equals(statusCode)) {
+                    maintenanceBoards += cnt;
+                }
+            }
+        }
+
+        return new RepairDashboardSummaryResponse(
+                totalOrders,
+                inProgressOrders,
+                completedOrders,
+                unassignedOrders,
+                new RepairDashboardSummaryResponse.BoardStats(totalBoards, availableBoards, maintenanceBoards),
+                items
+        );
     }
 
     @Transactional(readOnly = true)
@@ -450,33 +542,30 @@ public class RepairService {
             }
         }
         java.util.Map<UUID, List<RepairOrderResponse.ImageInfo>> mediaByTimelineId = loadTimelineMediaMap(orderId);
-        return repairTimelineRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
-                .stream()
-                .map(tl -> toTimelineResponse(tl, mediaByTimelineId.getOrDefault(tl.getId(), List.of())))
+        List<RepairTimeline> timelines = repairTimelineRepository.findByOrderIdOrderByCreatedAtDesc(orderId);
+        Map<UUID, RepairTimelineResponse.PerformerInfo> performerMap = batchLoadPerformers(timelines);
+        return timelines.stream()
+                .map(tl -> toTimelineResponse(tl, mediaByTimelineId.getOrDefault(tl.getId(), List.of()), performerMap))
                 .toList();
     }
 
-    @Transactional
     public RepairOrderResponse.ImageInfo uploadStatusMedia(
             UUID orderId, MultipartFile file, String caption, CustomUserDetails userDetails) {
         return uploadStatusMedia(orderId, file, null, caption, userDetails);
     }
 
-    @Transactional
+    /**
+     * Streams media to MinIO OUTSIDE the database transaction to avoid holding
+     * HikariCP connections open during large uploads; only metadata persistence
+     * runs inside a short transaction.
+     */
     public RepairOrderResponse.ImageInfo uploadStatusMedia(
             UUID orderId,
             MultipartFile file,
             RepairMediaType requestedType,
             String caption,
             CustomUserDetails userDetails) {
-        RepairOrder order = findOrderById(orderId);
-        if (userDetails != null && !userDetails.isManagerOrAbove()) {
-            UUID userId = userDetails.getUserId();
-            if (!userId.equals(order.getReceivedBy()) && !userId.equals(order.getAssignedTo()) &&
-                    (order.getAssignees() == null || !order.getAssignees().contains(userId))) {
-                throw new BusinessException("Bạn không có quyền tải ảnh hoặc video trạng thái cho đơn hàng này", 403);
-            }
-        }
+        validateOrderMediaAccess(orderId, userDetails, "Bạn không có quyền tải ảnh hoặc video trạng thái cho đơn hàng này");
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Vui lòng chọn tệp ảnh hoặc video hợp lệ", 400);
         }
@@ -484,24 +573,26 @@ public class RepairService {
         RepairMediaType resolvedType = repairMediaStorageService.resolveStatusMediaType(file, requestedType);
         RepairMediaStorageService.StoredMedia storedMedia = repairMediaStorageService.store(file, resolvedType);
 
-        RepairImage media = RepairImage.builder()
-                .orderId(orderId)
-                .imageUrl(storedMedia.publicUrl())
-                .mediaType(resolvedType)
-                .caption(caption != null && !caption.isBlank() ? caption.strip() : null)
-                .uploadedBy(uploadedBy)
-                .uploadedAt(Instant.now())
-                .build();
+        return executeInTransaction(() -> {
+            RepairImage media = RepairImage.builder()
+                    .orderId(orderId)
+                    .imageUrl(storedMedia.publicUrl())
+                    .mediaType(resolvedType)
+                    .caption(caption != null && !caption.isBlank() ? caption.strip() : null)
+                    .uploadedBy(uploadedBy)
+                    .uploadedAt(Instant.now())
+                    .build();
 
-        RepairImage saved = repairImageRepository.save(media);
-        if (mediaLifecycleService != null) {
-            mediaLifecycleService.attachReferenceByUrl(
-                    saved.getImageUrl(),
-                    MediaReferenceType.REPAIR_IMAGE,
-                    saved.getId().toString());
-        }
+            RepairImage saved = repairImageRepository.save(media);
+            if (mediaLifecycleService != null) {
+                mediaLifecycleService.attachReferenceByUrl(
+                        saved.getImageUrl(),
+                        MediaReferenceType.REPAIR_IMAGE,
+                        saved.getId().toString());
+            }
 
-        return toImageInfo(saved);
+            return toImageInfo(saved);
+        });
     }
 
     // ── Ảnh đính kèm ─────────────────────────────────────────
@@ -542,41 +633,60 @@ public class RepairService {
                 saved.getId(), saved.getImageUrl(), saved.getMediaType().name(), saved.getCaption(), saved.getUploadedAt());
     }
 
-    @Transactional
+    /**
+     * Streams media to MinIO OUTSIDE the database transaction to avoid holding
+     * HikariCP connections during large file uploads.
+     */
     public RepairOrderResponse.ImageInfo addMedia(
             UUID orderId, MultipartFile file, RepairMediaType mediaType, String caption, CustomUserDetails userDetails) {
-        RepairOrder order = findOrderById(orderId);
-        if (userDetails != null && !userDetails.isManagerOrAbove()) {
-            UUID userId = userDetails.getUserId();
-            if (!userId.equals(order.getReceivedBy()) && !userId.equals(order.getAssignedTo()) && 
-                (order.getAssignees() == null || !order.getAssignees().contains(userId))) {
-                throw new BusinessException("Bạn không có quyền tải phương tiện lên đơn hàng này", 403);
-            }
-        }
+        validateOrderMediaAccess(orderId, userDetails, "Bạn không có quyền tải phương tiện lên đơn hàng này");
         UUID uploadedBy = userDetails != null ? userDetails.getUserId() : null;
         RepairMediaStorageService.StoredMedia storedMedia = repairMediaStorageService.store(file, mediaType);
 
-        RepairImage media = RepairImage.builder()
-                .orderId(orderId)
-                .imageUrl(storedMedia.publicUrl())
-                .mediaType(mediaType)
-                .caption(caption)
-                .uploadedBy(uploadedBy)
-                .uploadedAt(Instant.now())
-                .build();
+        return executeInTransaction(() -> {
+            RepairImage media = RepairImage.builder()
+                    .orderId(orderId)
+                    .imageUrl(storedMedia.publicUrl())
+                    .mediaType(mediaType)
+                    .caption(caption)
+                    .uploadedBy(uploadedBy)
+                    .uploadedAt(Instant.now())
+                    .build();
 
-        RepairImage saved = repairImageRepository.save(media);
-        if (mediaLifecycleService != null) {
-            mediaLifecycleService.attachReferenceByUrl(
-                    saved.getImageUrl(),
-                    MediaReferenceType.REPAIR_IMAGE,
-                    saved.getId().toString());
+            RepairImage saved = repairImageRepository.save(media);
+            if (mediaLifecycleService != null) {
+                mediaLifecycleService.attachReferenceByUrl(
+                        saved.getImageUrl(),
+                        MediaReferenceType.REPAIR_IMAGE,
+                        saved.getId().toString());
+            }
+            String action = mediaType == RepairMediaType.VIDEO ? "Upload video" : mediaType == RepairMediaType.DOCUMENT ? "Upload tài liệu" : "Upload ảnh";
+            addTimeline(orderId, action, caption != null ? caption : storedMedia.originalFileName(), uploadedBy);
+
+            return new RepairOrderResponse.ImageInfo(
+                    saved.getId(), saved.getImageUrl(), saved.getMediaType().name(), saved.getCaption(), saved.getUploadedAt());
+        });
+    }
+
+    private void validateOrderMediaAccess(UUID orderId, CustomUserDetails userDetails, String forbiddenMessage) {
+        executeInTransaction(() -> {
+            RepairOrder order = findOrderById(orderId);
+            if (userDetails != null && !userDetails.isManagerOrAbove()) {
+                UUID userId = userDetails.getUserId();
+                if (!userId.equals(order.getReceivedBy()) && !userId.equals(order.getAssignedTo())
+                        && (order.getAssignees() == null || !order.getAssignees().contains(userId))) {
+                    throw new BusinessException(forbiddenMessage, 403);
+                }
+            }
+            return null;
+        });
+    }
+
+    private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
         }
-        String action = mediaType == RepairMediaType.VIDEO ? "Upload video" : mediaType == RepairMediaType.DOCUMENT ? "Upload tài liệu" : "Upload ảnh";
-        addTimeline(orderId, action, caption != null ? caption : storedMedia.originalFileName(), uploadedBy);
-
-        return new RepairOrderResponse.ImageInfo(
-                saved.getId(), saved.getImageUrl(), saved.getMediaType().name(), saved.getCaption(), saved.getUploadedAt());
+        return action.get();
     }
 
     @Transactional
@@ -678,13 +788,32 @@ public class RepairService {
         );
     }
 
+    private Map<UUID, RepairTimelineResponse.PerformerInfo> batchLoadPerformers(List<RepairTimeline> timelines) {
+        Set<UUID> performerIds = new HashSet<>();
+        for (RepairTimeline tl : timelines) {
+            if (tl.getPerformedBy() != null) {
+                performerIds.add(tl.getPerformedBy());
+            }
+        }
+        if (performerIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, RepairTimelineResponse.PerformerInfo> result = new HashMap<>();
+        for (UserEntity u : userRepository.findAllById(performerIds)) {
+            if (!Boolean.TRUE.equals(u.getIsDeleted())) {
+                result.put(u.getId(), new RepairTimelineResponse.PerformerInfo(
+                        u.getId(), u.getFullName(), u.getEmployeeCode(), u.getAvatarUrl()));
+            }
+        }
+        return result;
+    }
+
     private RepairTimelineResponse toTimelineResponse(
-            RepairTimeline tl, List<RepairOrderResponse.ImageInfo> attachedMedia) {
+            RepairTimeline tl,
+            List<RepairOrderResponse.ImageInfo> attachedMedia,
+            Map<UUID, RepairTimelineResponse.PerformerInfo> performerMap) {
         RepairTimelineResponse.PerformerInfo performer = tl.getPerformedBy() != null
-                ? userRepository.findByIdAndIsDeletedFalse(tl.getPerformedBy())
-                        .map(u -> new RepairTimelineResponse.PerformerInfo(
-                                u.getId(), u.getFullName(), u.getEmployeeCode(), u.getAvatarUrl()))
-                        .orElse(null)
+                ? performerMap.get(tl.getPerformedBy())
                 : null;
 
         String statusField = tl.getStatusCode() != null ? tl.getStatusCode() : tl.getAction();
@@ -730,6 +859,160 @@ public class RepairService {
         return userRepository.findByIdAndIsDeletedFalse(userId)
                 .map(UserEntity::getFullName)
                 .orElse("Không xác định");
+    }
+
+    /**
+     * Batch-assembles a page of {@link RepairOrder}s into {@link RepairOrderResponse}s
+     * in a constant (~5) number of queries instead of 8-15+ N+1 queries per order.
+     */
+    private List<RepairOrderResponse> toResponsesBatch(List<RepairOrder> orders) {
+        if (orders == null || orders.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> orderIds = orders.stream().map(RepairOrder::getId).toList();
+
+        // 1. Batch-load images + soft-deleted media check
+        List<RepairImage> allImages = repairImageRepository.findByOrderIdInAndIsDeletedFalse(orderIds);
+        Set<String> softDeletedUrls = (mediaLifecycleService != null && !allImages.isEmpty())
+                ? mediaLifecycleService.findSoftDeletedUrls(allImages.stream().map(RepairImage::getImageUrl).toList())
+                : Set.of();
+        Map<UUID, List<RepairOrderResponse.ImageInfo>> imagesByOrder = new HashMap<>();
+        allImages.stream()
+                .filter(img -> img.getImageUrl() == null || !softDeletedUrls.contains(img.getImageUrl().trim()))
+                .sorted(Comparator.comparing(RepairImage::getUploadedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .forEach(img -> imagesByOrder.computeIfAbsent(img.getOrderId(), k -> new ArrayList<>()).add(toImageInfo(img)));
+
+        // 2. Batch-load devices
+        List<RepairDevice> allDevices = repairDeviceRepository.findByOrderIdIn(orderIds);
+        Map<UUID, List<RepairDevice>> devicesByOrder = new HashMap<>();
+        allDevices.stream()
+                .sorted(Comparator.comparing(RepairDevice::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .forEach(d -> {
+                    if (d.getOrder() != null && d.getOrder().getId() != null) {
+                        devicesByOrder.computeIfAbsent(d.getOrder().getId(), k -> new ArrayList<>()).add(d);
+                    }
+                });
+
+        // 3. Batch-load timelines (ordered createdAt DESC)
+        List<RepairTimeline> allTimelines = repairTimelineRepository.findByOrderIdInOrderByCreatedAtDesc(orderIds);
+        Map<UUID, List<RepairTimeline>> timelinesByOrder = new HashMap<>();
+        for (RepairTimeline tl : allTimelines) {
+            timelinesByOrder.computeIfAbsent(tl.getOrderId(), k -> new ArrayList<>()).add(tl);
+        }
+
+        // 4. Batch-load all referenced users (receivedBy, assignedTo, assignees, device.assignedTo)
+        Set<UUID> userIds = new HashSet<>();
+        for (RepairOrder order : orders) {
+            if (order.getReceivedBy() != null) userIds.add(order.getReceivedBy());
+            if (order.getAssignedTo() != null) userIds.add(order.getAssignedTo());
+            if (order.getAssignees() != null) userIds.addAll(order.getAssignees());
+        }
+        for (RepairDevice d : allDevices) {
+            if (d.getAssignedTo() != null) userIds.add(d.getAssignedTo());
+        }
+        Map<UUID, RepairOrderResponse.UserSummary> userMap = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            for (UserEntity u : userRepository.findAllById(userIds)) {
+                if (!Boolean.TRUE.equals(u.getIsDeleted())) {
+                    userMap.put(u.getId(), new RepairOrderResponse.UserSummary(
+                            u.getId(), u.getFullName(), u.getEmployeeCode(), u.getAvatarUrl()));
+                }
+            }
+        }
+
+        // 5. Assemble responses purely in memory
+        List<RepairOrderResponse> results = new ArrayList<>(orders.size());
+        for (RepairOrder order : orders) {
+            List<RepairOrderResponse.ImageInfo> images = imagesByOrder.getOrDefault(order.getId(), List.of());
+
+            List<RepairOrderResponse.UserSummary> assigneesList = Collections.emptyList();
+            if (order.getAssignees() != null && !order.getAssignees().isEmpty()) {
+                assigneesList = order.getAssignees().stream()
+                        .map(userMap::get)
+                        .filter(Objects::nonNull)
+                        .toList();
+            }
+
+            List<RepairDeviceResponse> deviceResponses = devicesByOrder.getOrDefault(order.getId(), List.of())
+                    .stream()
+                    .map(d -> new RepairDeviceResponse(
+                            d.getId(),
+                            d.getDeviceName(),
+                            d.getDeviceType(),
+                            d.getSerialNumber(),
+                            d.getUnderWarranty(),
+                            d.getWarrantyExpiry(),
+                            d.getDescription(),
+                            d.getStatus().name(),
+                            d.getAssignedTo() != null ? userMap.get(d.getAssignedTo()) : null,
+                            d.getCreatedAt()))
+                    .toList();
+
+            String latestNote = extractLatestNote(timelinesByOrder.getOrDefault(order.getId(), List.of()));
+
+            RepairWorkflowStep step = repairWorkflowService != null
+                    ? repairWorkflowService.resolveStep(order.getWorkflowStepId(), order.getStatus())
+                    : null;
+
+            results.add(new RepairOrderResponse(
+                    order.getId(),
+                    order.getOrderCode(),
+                    order.getDeviceName(),
+                    order.getDeviceType(),
+                    order.getSerialNumber(),
+                    order.getCustomerName(),
+                    order.getCustomerPhone(),
+                    order.getDescription(),
+                    order.getStatus().name(),
+                    order.getPriority(),
+                    order.getReceivedBy() != null ? userMap.get(order.getReceivedBy()) : null,
+                    order.getAssignedTo() != null ? userMap.get(order.getAssignedTo()) : null,
+                    assigneesList,
+                    order.getReceivedAt(),
+                    order.getEstimatedDone(),
+                    order.getStartedAt(),
+                    order.getCompletedAt(),
+                    order.getDeliveredAt(),
+                    order.getUnderWarranty(),
+                    images,
+                    order.getCreatedAt(),
+                    deviceResponses,
+                    latestNote,
+                    order.getCustomerId(),
+                    step != null ? step.getId() : order.getWorkflowStepId(),
+                    step != null ? step.getStepKey() : null,
+                    step != null ? step.getName() : (order.getStatus() != null ? order.getStatus().getLabel() : null),
+                    step != null ? step.getColor() : null,
+                    step != null && step.getStepType() != null ? step.getStepType().name() : null,
+                    order.getMediaCleanedAt()
+            ));
+        }
+        return results;
+    }
+
+    private String extractLatestNote(List<RepairTimeline> timeline) {
+        for (RepairTimeline tl : timeline) {
+            if (tl.getNote() != null && !tl.getNote().isBlank()) {
+                String rawNote = tl.getNote();
+                String action = tl.getAction();
+                if (rawNote.contains(" — ")) {
+                    return rawNote.substring(rawNote.lastIndexOf(" — ") + 3).trim();
+                } else if (!"Chỉnh sửa thông tin".equals(action) &&
+                        !"Phân công kỹ thuật viên".equals(action) &&
+                        !"Xóa đơn hàng".equals(action) &&
+                        !"Tiếp nhận đơn".equals(action) &&
+                        !"Thay đổi ưu tiên".equals(action) &&
+                        !"Upload ảnh".equals(action) &&
+                        !"Upload anh".equals(action) &&
+                        !"Upload video".equals(action) &&
+                        !"Xóa ảnh".equals(action) &&
+                        !"Xóa video".equals(action)) {
+                    return rawNote;
+                }
+            }
+        }
+        return "";
     }
 
     private RepairOrderResponse toResponse(RepairOrder order) {

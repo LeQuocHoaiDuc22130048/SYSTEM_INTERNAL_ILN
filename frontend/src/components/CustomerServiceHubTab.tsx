@@ -26,6 +26,7 @@ import {
 } from '../utils/customerRepairRequestApi';
 import { hasPermission } from '../utils/permissions';
 import { CustomerFeedbackSection } from './CustomerFeedbackSection';
+import { CustomerSupportChatAdminPanel } from './CustomerSupportChatAdminPanel';
 import './CustomerServiceHubTab.css';
 
 interface AssigneeOption {
@@ -41,7 +42,7 @@ interface CustomerServiceHubTabProps {
   onNavigateToTab?: (tab: string) => void;
 }
 
-type HubSection = 'REPAIR_REQUESTS' | 'FEEDBACKS';
+type HubSection = 'REPAIR_REQUESTS' | 'FEEDBACKS' | 'SUPPORT_CHAT';
 type RequestFilter = 'ALL' | CustomerRepairRequestStatus | 'URGENT';
 
 const formatDateTime = (iso?: string | null) => {
@@ -64,6 +65,7 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
   onNavigateToTab,
 }) => {
   const [activeSection, setActiveSection] = useState<HubSection>('REPAIR_REQUESTS');
+  const [chatTargetCustomerId, setChatTargetCustomerId] = useState<string | null>(null);
   const [requests, setRequests] = useState<CustomerRepairRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -270,13 +272,34 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
             <MessageSquare size={15} />
             <span>Đánh giá của khách hàng</span>
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'SUPPORT_CHAT'}
+            className={`csh-tab-btn ${activeSection === 'SUPPORT_CHAT' ? 'active' : ''}`}
+            onClick={() => setActiveSection('SUPPORT_CHAT')}
+          >
+            <MessageSquare size={15} />
+            <span>Chat trực tiếp khách hàng</span>
+          </button>
         </div>
       </div>
 
-      {activeSection === 'FEEDBACKS' ? (
+      {activeSection === 'SUPPORT_CHAT' ? (
+        <CustomerSupportChatAdminPanel
+          currentUser={currentUser}
+          initialCustomerId={chatTargetCustomerId}
+          onClearInitialCustomer={() => setChatTargetCustomerId(null)}
+          showToast={showToast}
+        />
+      ) : activeSection === 'FEEDBACKS' ? (
         <CustomerFeedbackSection
           showToast={showToast ?? (() => {})}
           currentUser={currentUser}
+          onOpenDirectChat={(customerId) => {
+            setChatTargetCustomerId(customerId);
+            setActiveSection('SUPPORT_CHAT');
+          }}
         />
       ) : (
         <>

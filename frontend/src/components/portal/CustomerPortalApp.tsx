@@ -49,15 +49,22 @@ import {
   getMyCustomerProfile,
   changeCustomerPassword,
   getCustomerAccountProfile,
+  linkExistingCustomerProfile,
   updateCustomerAccountProfile,
   uploadCustomerAvatar,
 } from '../../utils/portalApi';
+import {
+  linkGoogleAccountWithIdToken,
+  setAccountPassword,
+} from '../../utils/googleAuth';
+import { GoogleSignInButton } from '../GoogleSignInButton';
 import { getMyCustomerQuotations } from '../../utils/quotationApi';
 import { getPortalSupportConfig } from '../../utils/portalConfigApi';
 import { NotificationBell, type SystemNotification } from '../NotificationBell';
 import { CustomerQuotationModal } from './CustomerQuotationModal';
 import { CustomerFeedbackPortalTab } from './CustomerFeedbackPortalTab';
 import { CustomerRepairRequestPortalTab } from './CustomerRepairRequestPortalTab';
+import { CustomerSupportChatPortalTab } from './CustomerSupportChatPortalTab';
 import './CustomerPortalApp.css';
 
 interface CustomerPortalAppProps {
@@ -73,8 +80,8 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 }) => {
   const isAuth = !!currentUser && currentUser.role === 'CUSTOMER';
 
-  // Navigation tab: 'orders' | 'requests' | 'feedbacks' | 'track'
-  const [activeTab, setActiveTab] = useState<'orders' | 'requests' | 'feedbacks' | 'track'>(isAuth ? 'orders' : 'track');
+  // Navigation tab: 'orders' | 'requests' | 'feedbacks' | 'chat' | 'track'
+  const [activeTab, setActiveTab] = useState<'orders' | 'requests' | 'feedbacks' | 'chat' | 'track'>(isAuth ? 'orders' : 'track');
   const [feedbackInitialOrderCode, setFeedbackInitialOrderCode] = useState<string | null>(null);
   const [feedbackInitialMode, setFeedbackInitialMode] = useState<'CREATE' | 'HISTORY'>('CREATE');
 
@@ -108,6 +115,8 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     initialOrderId?: string | null;
   } | null>(null);
   const [portalHotline, setPortalHotline] = useState<string>('0964 266 771');
+  const [portalZaloUrl, setPortalZaloUrl] = useState<string>('');
+  const [portalSupportEmail, setPortalSupportEmail] = useState<string>('');
   const [workflowSteps, setWorkflowSteps] = useState<RepairWorkflowStep[]>(DEFAULT_WORKFLOW_STEPS);
 
   // Filter & Sort States
@@ -187,6 +196,12 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       .then((cfg) => {
         if (cfg?.hotlineNumber) {
           setPortalHotline(cfg.hotlineNumber);
+        }
+        if (cfg?.zaloUrl) {
+          setPortalZaloUrl(cfg.zaloUrl);
+        }
+        if (cfg?.aboutEmail) {
+          setPortalSupportEmail(cfg.aboutEmail);
         }
       })
       .catch(() => {});
@@ -375,24 +390,28 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     }
 
     setChangePwdLoading(true);
-    const res = await changeCustomerPassword({
-      currentPassword,
-      newPassword,
-      confirmPassword,
-    });
+    const isPasswordless = accountProfile?.hasPassword === false;
+    const res = isPasswordless
+      ? await setAccountPassword({ newPassword, confirmPassword })
+      : await changeCustomerPassword({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+        });
     setChangePwdLoading(false);
 
     if (res.success) {
-      setChangePwdSuccess('Đổi mật khẩu thành công!');
+      setChangePwdSuccess(isPasswordless ? 'Thiết lập mật khẩu thành công!' : 'Đổi mật khẩu thành công!');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      void fetchAccountProfile();
       setTimeout(() => {
         setIsChangePasswordOpen(false);
         setChangePwdSuccess(null);
       }, 1500);
     } else {
-      setChangePwdError(res.message || 'Không thể đổi mật khẩu');
+      setChangePwdError(res.message || (isPasswordless ? 'Không thể thiết lập mật khẩu' : 'Không thể đổi mật khẩu'));
     }
   };
 
@@ -407,6 +426,59 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  // Google linking & Existing customer profile claiming state
+  const [googleLinkLoading, setGoogleLinkLoading] = useState(false);
+  const [showClaimOldProfile, setShowClaimOldProfile] = useState(false);
+  const [claimPhone, setClaimPhone] = useState('');
+  const [claimOrderCode, setClaimOrderCode] = useState('');
+  const [claimLoading, setClaimLoading] = useState(false);
+
+  const handleLinkGoogleAccount = async (idToken: string) => {
+    setProfileError(null);
+    setProfileSuccess(null);
+    setGoogleLinkLoading(true);
+    const res = await linkGoogleAccountWithIdToken(idToken);
+    setGoogleLinkLoading(false);
+    if (res.success) {
+      setProfileSuccess(res.message || 'Đã liên kết tài khoản Google thành công!');
+      void fetchAccountProfile();
+    } else {
+      setProfileError(res.message || 'Không thể liên kết tài khoản Google');
+    }
+  };
+
+  const handleClaimExistingProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    setProfileSuccess(null);
+    if (!claimPhone.trim() || !claimOrderCode.trim()) {
+      setProfileError('Vui lòng nhập đầy đủ số điện thoại và mã đơn sửa chữa gần nhất');
+      return;
+    }
+    setClaimLoading(true);
+    const res = await linkExistingCustomerProfile({
+      phone: claimPhone.trim(),
+      orderCode: claimOrderCode.trim(),
+    });
+    setClaimLoading(false);
+    if (res.success && res.data) {
+      setAccountProfile(res.data);
+      setProfilePhone(res.data.phone || '');
+      setProfileEmail(res.data.email || '');
+      setClaimPhone('');
+      setClaimOrderCode('');
+      setShowClaimOldProfile(false);
+      setProfileSuccess(`Đã liên kết vào hồ sơ ${res.data.customerName} (${res.data.customerCode})! Đang tải lại đơn hàng...`);
+      void getMyCustomerProfile().then((p) => {
+        if (p.success && p.data) setCustomerProfile(p.data);
+      });
+      void fetchOrders();
+      void fetchQuotations();
+    } else {
+      setProfileError(res.message || 'Không thể liên kết hồ sơ khách hàng cũ');
+    }
+  };
 
   const fetchAccountProfile = useCallback(async () => {
     if (!isAuth) return;
@@ -1059,7 +1131,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                         }}
                       >
                         <Key size={15} />
-                        <span>Đổi mật khẩu</span>
+                        <span>{accountProfile?.hasPassword === false ? 'Thiết lập mật khẩu' : 'Đổi mật khẩu'}</span>
                       </button>
 
                       <button
@@ -1107,15 +1179,15 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                   )}
                 </div>
 
-                {/* QUICK ACTION: ĐỔI MẬT KHẨU */}
+                {/* QUICK ACTION: ĐỔI / THIẾT LẬP MẬT KHẨU */}
                 <button
                   type="button"
                   className="btn-portal-change-pwd"
                   onClick={() => setIsChangePasswordOpen(true)}
-                  title="Đổi mật khẩu tài khoản"
+                  title={accountProfile?.hasPassword === false ? 'Thiết lập mật khẩu tài khoản' : 'Đổi mật khẩu tài khoản'}
                 >
                   <Key size={13} />
-                  <span>Đổi MK</span>
+                  <span>{accountProfile?.hasPassword === false ? 'Đặt MK' : 'Đổi MK'}</span>
                 </button>
 
                 {/* QUICK ACTION: ĐĂNG XUẤT */}
@@ -1143,6 +1215,46 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 
       {/* MAIN CONTAINER */}
       <main className="portal-main">
+        {isAuth && accountProfile && !accountProfile.phone?.trim() && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap',
+              padding: '12px 16px',
+              marginBottom: '14px',
+              borderRadius: '12px',
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              color: '#1e3a8a',
+              fontSize: '0.86rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AlertCircle size={16} />
+              <span>
+                Bổ sung <strong>số điện thoại</strong> để thuận tiện gửi yêu cầu sửa chữa, hoặc liên kết với <strong>hồ sơ khách hàng cũ</strong> nếu bạn từng sửa thiết bị tại xưởng.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn-portal-login"
+              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+              onClick={() => {
+                setProfileError(null);
+                setProfileSuccess(null);
+                setProfileContactName(accountProfile.contactName || currentUser?.fullName || '');
+                setProfilePhone(accountProfile.phone || '');
+                setProfileEmail(accountProfile.email || '');
+                setIsProfileModalOpen(true);
+              }}
+            >
+              Cập nhật / Liên kết ngay
+            </button>
+          </div>
+        )}
         {/* TABS (When authenticated or switching between list & track) */}
         {isAuth && !selectedOrder && (
           <nav className="portal-tabs-nav" aria-label="Điều hướng cổng khách hàng">
@@ -1192,6 +1304,20 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               </span>
               <span className="portal-nav-label-desktop">Đánh giá & Bảo hành</span>
               <span className="portal-nav-label-mobile">Bảo hành</span>
+            </button>
+            <button
+              type="button"
+              className={`portal-nav-btn ${activeTab === 'chat' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('chat');
+                setSelectedOrder(null);
+              }}
+            >
+              <span className="portal-nav-icon-wrap">
+                <MessageSquare size={17} />
+              </span>
+              <span className="portal-nav-label-desktop">Chat hỗ trợ</span>
+              <span className="portal-nav-label-mobile">Chat</span>
             </button>
             <button
               type="button"
@@ -1665,6 +1791,10 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
         ) : activeTab === 'requests' && isAuth ? (
           /* VIEW 2.4: CUSTOMER NEW REPAIR REQUESTS */
           <CustomerRepairRequestPortalTab
+            customerPhone={accountProfile?.phone || customerProfile?.phone || null}
+            onPhoneSaved={() => {
+              void fetchAccountProfile();
+            }}
             onPreviewImage={(url, caption) => setPreviewMedia({ url, caption })}
             onOpenOrderById={async (orderId) => {
               setDetailLoading(true);
@@ -1682,7 +1812,23 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             orders={orders}
             initialOrderCode={feedbackInitialOrderCode}
             initialViewMode={feedbackInitialMode}
+            customerEmail={accountProfile?.email || customerProfile?.email || null}
+            customerPhone={accountProfile?.phone || customerProfile?.phone || null}
+            supportZaloUrl={portalZaloUrl || null}
+            supportEmail={portalSupportEmail || null}
+            onOpenDirectChat={() => {
+              setActiveTab('chat');
+              setSelectedOrder(null);
+            }}
             onPreviewImage={(url, caption) => setPreviewMedia({ url, caption })}
+          />
+        ) : activeTab === 'chat' && isAuth ? (
+          /* VIEW 2.6: DIRECT CUSTOMER SUPPORT CHAT */
+          <CustomerSupportChatPortalTab
+            currentUserId={currentUser?.id}
+            hotlineNumber={portalHotline}
+            zaloUrl={portalZaloUrl || undefined}
+            supportEmail={portalSupportEmail || undefined}
           />
         ) : (
           /* VIEW 3: MY ORDERS LIST (When Authenticated) */
@@ -2194,7 +2340,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               onClick={() => setIsChangePasswordOpen(true)}
             >
               <Key size={12} />
-              Đổi mật khẩu
+              {accountProfile?.hasPassword === false ? 'Thiết lập mật khẩu' : 'Đổi mật khẩu'}
             </button>
             <span className="portal-footer-dot">•</span>
             <button
@@ -2377,19 +2523,105 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                   </button>
                 </div>
               </form>
+
+              {/* GOOGLE ACCOUNT LINKING SECTION */}
+              <div
+                className="portal-info-box"
+                style={{ marginTop: '18px', borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}
+              >
+                <div className="portal-info-box-title">
+                  <span>Liên kết đăng nhập Google</span>
+                </div>
+                {accountProfile?.googleLinked ? (
+                  <div style={{ fontSize: '0.84rem', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' }}>
+                    <CheckCircle2 size={15} />
+                    <span>
+                      Đã liên kết Google: <strong>{accountProfile.googleEmail || accountProfile.email}</strong>
+                    </span>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: '8px' }}>
+                    <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: '#64748b' }}>
+                      Liên kết tài khoản Google để đăng nhập nhanh 1 chạm mà không cần nhập mật khẩu.
+                    </p>
+                    <GoogleSignInButton
+                      text="continue_with"
+                      width={280}
+                      disabled={googleLinkLoading}
+                      onCredential={handleLinkGoogleAccount}
+                      onError={(msg) => setProfileError(msg)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* CLAIM / LINK EXISTING CUSTOMER PROFILE SECTION (LAYER 2) */}
+              <div
+                className="portal-info-box"
+                style={{ marginTop: '14px', borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}
+              >
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+                  onClick={() => setShowClaimOldProfile((prev) => !prev)}
+                >
+                  <div className="portal-info-box-title" style={{ marginBottom: 0 }}>
+                    <span>Đã từng sửa biến tần tại xưởng? Liên kết hồ sơ cũ</span>
+                  </div>
+                  <span style={{ fontSize: '0.78rem', color: '#2563eb', fontWeight: 600 }}>
+                    {showClaimOldProfile ? 'Ẩn' : 'Mở'}
+                  </span>
+                </div>
+                {showClaimOldProfile && (
+                  <form onSubmit={handleClaimExistingProfile} style={{ marginTop: '10px' }}>
+                    <p style={{ margin: '0 0 10px', fontSize: '0.79rem', color: '#64748b' }}>
+                      Nhập <strong>Số điện thoại</strong> và <strong>Mã đơn sửa chữa bất kỳ</strong> bạn từng gửi tại xưởng để đồng bộ toàn bộ lịch sử đơn cũ về tài khoản này.
+                    </p>
+                    <div className="portal-field-group">
+                      <label>Số điện thoại trên đơn cũ *</label>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="VD: 0912345678"
+                        value={claimPhone}
+                        onChange={(e) => setClaimPhone(e.target.value)}
+                        disabled={claimLoading}
+                      />
+                    </div>
+                    <div className="portal-field-group">
+                      <label>Mã đơn sửa chữa *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="VD: RO-20261015-001"
+                        value={claimOrderCode}
+                        onChange={(e) => setClaimOrderCode(e.target.value)}
+                        disabled={claimLoading}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn-portal-login"
+                      disabled={claimLoading}
+                      style={{ width: '100%' }}
+                    >
+                      {claimLoading ? 'Đang xác minh...' : 'Xác minh & Liên kết hồ sơ cũ'}
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL: ĐỔI MẬT KHẨU */}
+      {/* MODAL: ĐỔI / THIẾT LẬP MẬT KHẨU */}
       {isChangePasswordOpen && (
         <div className="portal-modal-overlay">
           <div className="portal-modal-card">
             <div className="portal-modal-header">
               <h3>
                 <Key size={18} className="text-blue-600" />
-                Đổi mật khẩu tài khoản
+                {accountProfile?.hasPassword === false ? 'Thiết lập mật khẩu tài khoản' : 'Đổi mật khẩu tài khoản'}
               </h3>
               <button
                 type="button"
@@ -2418,44 +2650,66 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 </div>
               )}
 
+              {accountProfile?.hasPassword !== false && (
+                <div className="portal-field-group">
+                  <label>Mật khẩu hiện tại *</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showPwd ? 'text' : 'password'}
+                      required
+                      placeholder="Nhập mật khẩu hiện tại"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd(!showPwd)}
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: '#64748b',
+                      }}
+                    >
+                      {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="portal-field-group">
-                <label>Mật khẩu hiện tại *</label>
+                <label>Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ hoa, thường & số) *</label>
                 <div style={{ position: 'relative' }}>
                   <input
                     type={showPwd ? 'text' : 'password'}
                     required
-                    placeholder="Nhập mật khẩu hiện tại"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu mới"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd(!showPwd)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: '#64748b',
-                    }}
-                  >
-                    {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
+                  {accountProfile?.hasPassword === false && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd(!showPwd)}
+                      style={{
+                        position: 'absolute',
+                        right: '10px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: '#64748b',
+                      }}
+                    >
+                      {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  )}
                 </div>
-              </div>
-
-              <div className="portal-field-group">
-                <label>Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ hoa, thường & số) *</label>
-                <input
-                  type={showPwd ? 'text' : 'password'}
-                  required
-                  placeholder="Nhập mật khẩu mới"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
               </div>
 
               <div className="portal-field-group">

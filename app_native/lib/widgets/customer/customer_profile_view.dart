@@ -42,6 +42,12 @@ class CustomerProfileView extends StatelessWidget {
     required this.onOpenNotifications,
     required this.onChangePassword,
     required this.onLogout,
+    this.hasPassword = true,
+    this.googleLinked = false,
+    this.googleEmail,
+    this.onLinkGoogle,
+    this.onLinkExistingProfile,
+    this.onDeleteAccount,
     this.onOpenContact,
     this.isGuest = false,
     this.onLogin,
@@ -74,6 +80,12 @@ class CustomerProfileView extends StatelessWidget {
   final VoidCallback onOpenNotifications;
   final VoidCallback onChangePassword;
   final VoidCallback onLogout;
+  final bool hasPassword;
+  final bool googleLinked;
+  final String? googleEmail;
+  final VoidCallback? onLinkGoogle;
+  final VoidCallback? onLinkExistingProfile;
+  final VoidCallback? onDeleteAccount;
   final VoidCallback? onOpenContact;
   final bool isGuest;
   final VoidCallback? onLogin;
@@ -266,6 +278,9 @@ class CustomerProfileView extends StatelessWidget {
       builder: (sheetContext) {
         return _ProfileSettingsBottomSheet(
           isGuest: isGuest,
+          hasPassword: hasPassword,
+          googleLinked: googleLinked,
+          googleEmail: googleEmail,
           unreadNotificationsCount: unreadNotificationsCount,
           currentVersion: currentVersion,
           themeProvider: _maybeReadThemeProvider(context),
@@ -278,6 +293,24 @@ class CustomerProfileView extends StatelessWidget {
             Navigator.of(sheetContext).pop();
             onChangePassword();
           },
+          onLinkGoogle: onLinkGoogle == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  onLinkGoogle!();
+                },
+          onLinkExistingProfile: onLinkExistingProfile == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  onLinkExistingProfile!();
+                },
+          onDeleteAccount: onDeleteAccount == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  onDeleteAccount!();
+                },
         );
       },
     );
@@ -457,6 +490,108 @@ class CustomerProfileView extends StatelessWidget {
               displayName: displayName,
               codeDisplay: codeDisplay,
             ),
+
+            // 1.5 Gợi ý bổ sung SĐT / liên kết hồ sơ cũ cho khách mới đăng nhập Google
+            if (!isGuest && formattedPhone.trim().isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF152540)
+                        : const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF284570)
+                          : const Color(0xFFBFDBFE),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            LucideIcons.info,
+                            size: 16,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Hoàn thiện hồ sơ khách hàng',
+                              style: AppTypography.primary(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF1E3A8A),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Bổ sung số điện thoại để gửi yêu cầu sửa chữa thuận tiện hơn, hoặc liên kết với hồ sơ cũ nếu bạn từng gửi thiết bị tại xưởng.',
+                        style: AppTypography.primary(
+                          fontSize: 12.2,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: onEditProfile,
+                            icon: const Icon(LucideIcons.phone, size: 14),
+                            label: const Text('Bổ sung SĐT'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF1769E0),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (onLinkExistingProfile != null)
+                            OutlinedButton.icon(
+                              onPressed: onLinkExistingProfile,
+                              icon: const Icon(LucideIcons.link2, size: 14),
+                              label: const Text('Liên kết hồ sơ cũ'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF1769E0),
+                                side: const BorderSide(
+                                  color: Color(0xFF93C5FD),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                textStyle: const TextStyle(
+                                  fontSize: 12.2,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
             // 2. Danh sách 6 mục menu dạng thẻ trắng bo tròn nổi
             Padding(
@@ -1053,21 +1188,33 @@ class _CurvedProfileHeaderClipper extends CustomClipper<Path> {
 class _ProfileSettingsBottomSheet extends StatelessWidget {
   const _ProfileSettingsBottomSheet({
     required this.isGuest,
+    required this.hasPassword,
+    required this.googleLinked,
+    required this.googleEmail,
     required this.unreadNotificationsCount,
     required this.currentVersion,
     required this.themeProvider,
     required this.updateProvider,
     required this.onOpenNotifications,
     required this.onChangePassword,
+    this.onLinkGoogle,
+    this.onLinkExistingProfile,
+    this.onDeleteAccount,
   });
 
   final bool isGuest;
+  final bool hasPassword;
+  final bool googleLinked;
+  final String? googleEmail;
   final int unreadNotificationsCount;
   final String currentVersion;
   final ThemeProvider? themeProvider;
   final UpdateProvider? updateProvider;
   final VoidCallback onOpenNotifications;
   final VoidCallback onChangePassword;
+  final VoidCallback? onLinkGoogle;
+  final VoidCallback? onLinkExistingProfile;
+  final VoidCallback? onDeleteAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -1248,13 +1395,62 @@ class _ProfileSettingsBottomSheet extends StatelessWidget {
                   key: const ValueKey('profile_change_password_row'),
                   icon: LucideIcons.keyRound,
                   iconColor: const Color(0xFF4F46E5),
-                  title: 'Đổi mật khẩu',
-                  subtitle: 'Cập nhật mật khẩu bảo vệ tài khoản',
+                  title: hasPassword ? 'Đổi mật khẩu' : 'Thiết lập mật khẩu',
+                  subtitle: hasPassword
+                      ? 'Cập nhật mật khẩu bảo vệ tài khoản'
+                      : 'Tạo mật khẩu để đăng nhập thêm bằng tên đăng nhập',
                   textPrimary: textPrimary,
                   textSecondary: textSecondary,
                   onTap: onChangePassword,
                 ),
                 Divider(height: 1, color: border),
+                if (onLinkGoogle != null) ...[
+                  _buildSheetRow(
+                    key: const ValueKey('profile_link_google_row'),
+                    icon: LucideIcons.mail,
+                    iconColor: googleLinked
+                        ? const Color(0xFF16A34A)
+                        : const Color(0xFFEA4335),
+                    title: googleLinked
+                        ? 'Đã liên kết Google'
+                        : 'Liên kết tài khoản Google',
+                    subtitle: googleLinked
+                        ? (googleEmail != null && googleEmail!.isNotEmpty
+                            ? googleEmail!
+                            : 'Đăng nhập nhanh bằng Google đã bật')
+                        : 'Gắn Google để đăng nhập 1 chạm',
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    onTap: googleLinked ? () {} : onLinkGoogle!,
+                  ),
+                  Divider(height: 1, color: border),
+                ],
+                if (onLinkExistingProfile != null) ...[
+                  _buildSheetRow(
+                    key: const ValueKey('profile_link_existing_row'),
+                    icon: LucideIcons.link2,
+                    iconColor: const Color(0xFF0EA5E9),
+                    title: 'Liên kết hồ sơ khách hàng cũ',
+                    subtitle: 'Đồng bộ đơn cũ bằng SĐT & mã đơn sửa chữa',
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    onTap: onLinkExistingProfile!,
+                  ),
+                  Divider(height: 1, color: border),
+                ],
+                if (onDeleteAccount != null) ...[
+                  _buildSheetRow(
+                    key: const ValueKey('profile_delete_account_row'),
+                    icon: LucideIcons.trash2,
+                    iconColor: const Color(0xFFDC2626),
+                    title: 'Xóa tài khoản',
+                    subtitle: 'Vô hiệu hóa và xóa dữ liệu tài khoản của bạn',
+                    textPrimary: const Color(0xFFDC2626),
+                    textSecondary: textSecondary,
+                    onTap: onDeleteAccount!,
+                  ),
+                  Divider(height: 1, color: border),
+                ],
               ],
               _buildSheetRow(
                 icon: LucideIcons.refreshCw,

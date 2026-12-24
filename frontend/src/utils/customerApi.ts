@@ -6,6 +6,7 @@ import type {
   CustomerRequest,
   CustomerFilterParams,
   CustomerAccount,
+  CustomerMergeResponse,
   CreateCustomerAccountRequest,
   CustomerAccountCreatedResponse,
   ResetCustomerPasswordRequest,
@@ -352,6 +353,72 @@ export async function updateCustomerAccountStatus(
     return {
       success: false,
       message: json?.message || 'Không thể cập nhật trạng thái tài khoản',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+/**
+ * Quản lý gộp hồ sơ khách hàng nguồn (sourceCustomerId) vào hồ sơ đích (targetCustomerId)
+ */
+export async function mergeCustomerProfiles(
+  targetCustomerId: string,
+  sourceCustomerId: string
+): Promise<ApiResult<CustomerMergeResponse>> {
+  try {
+    const res = await fetch(`/api/v1/customers/${targetCustomerId}/merge`, {
+      method: 'POST',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify({ sourceCustomerId }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return {
+        success: true,
+        data: json.data,
+        message: json?.message || 'Đã gộp hồ sơ khách hàng thành công',
+        statusCode: res.status,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể gộp hồ sơ khách hàng',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+/**
+ * Quản lý chuyển một tài khoản khách hàng sang hồ sơ khách hàng đích
+ */
+export async function reassignCustomerAccount(
+  customerId: string,
+  accountId: string,
+  targetCustomerId: string,
+  mergeSourceIfEmpty = true
+): Promise<ApiResult<CustomerAccount>> {
+  try {
+    const res = await fetch(`/api/v1/customers/${customerId}/accounts/${accountId}/reassign`, {
+      method: 'PATCH',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify({ targetCustomerId, mergeSourceIfEmpty }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return {
+        success: true,
+        data: json.data,
+        message: json?.message || 'Đã chuyển tài khoản sang hồ sơ đích',
+        statusCode: res.status,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể chuyển tài khoản khách hàng',
       statusCode: res.status,
     };
   } catch (err: any) {

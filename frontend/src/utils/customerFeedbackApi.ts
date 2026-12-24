@@ -1,5 +1,12 @@
 import { getAuthHeaders, getJsonAuthHeaders } from './auth';
-import type { CustomerFeedback, ReplyFeedbackPayload, FeedbackStatus } from '../types/customerFeedback';
+import type {
+  CustomerFeedback,
+  CustomerFeedbackReply,
+  FeedbackChannel,
+  FeedbackChannelStatus,
+  ReplyFeedbackPayload,
+  FeedbackStatus,
+} from '../types/customerFeedback';
 
 export interface FeedbackFilterParams {
   keyword?: string;
@@ -9,6 +16,24 @@ export interface FeedbackFilterParams {
   customerId?: string;
   page?: number;
   size?: number;
+}
+
+/**
+ * Kiểm tra trạng thái sẵn sàng các kênh phản hồi (Email SMTP, Zalo, Chat trực tiếp)
+ */
+export async function getFeedbackChannelStatus(): Promise<FeedbackChannelStatus | null> {
+  try {
+    const res = await fetch('/api/v1/customers/feedbacks/channel-status', {
+      headers: getAuthHeaders(),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return json.data as FeedbackChannelStatus;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -40,7 +65,7 @@ export async function getCustomerFeedbacks(params: FeedbackFilterParams = {}): P
 }
 
 /**
- * Admin / Kỹ sư trả lời phản hồi và cập nhật tiến độ vào CSDL
+ * Admin / Kỹ sư trả lời phản hồi đa kênh và cập nhật tiến độ vào CSDL
  */
 export async function updateFeedbackReply(payload: ReplyFeedbackPayload): Promise<CustomerFeedback> {
   const res = await fetch(`/api/v1/customers/feedbacks/${payload.feedbackId}/reply`, {
@@ -50,6 +75,9 @@ export async function updateFeedbackReply(payload: ReplyFeedbackPayload): Promis
       status: payload.status,
       reply: payload.reply,
       repliedBy: payload.repliedBy,
+      channels: payload.channels,
+      overrideEmail: payload.overrideEmail?.trim() || undefined,
+      overridePhone: payload.overridePhone?.trim() || undefined,
     }),
   });
   const json = await res.json().catch(() => null);
@@ -57,6 +85,26 @@ export async function updateFeedbackReply(payload: ReplyFeedbackPayload): Promis
     return mapBackendFeedback(json.data);
   }
   throw new Error(json?.message || 'Không thể lưu phản hồi vào máy chủ');
+}
+
+/**
+ * Gửi lại Email cho một lượt phản hồi trước đó bị lỗi
+ */
+export async function retryFeedbackReplyEmail(
+  feedbackId: string,
+  replyId: string,
+  overrideEmail?: string
+): Promise<CustomerFeedback> {
+  const res = await fetch(`/api/v1/customers/feedbacks/${feedbackId}/replies/${replyId}/retry-email`, {
+    method: 'POST',
+    headers: getJsonAuthHeaders(),
+    body: JSON.stringify(overrideEmail?.trim() ? { overrideEmail: overrideEmail.trim() } : {}),
+  });
+  const json = await res.json().catch(() => null);
+  if (res.ok && json?.data) {
+    return mapBackendFeedback(json.data);
+  }
+  throw new Error(json?.message || 'Không thể gửi lại email phản hồi');
 }
 
 /**
@@ -75,28 +123,47 @@ export async function updateFeedbackStatusOnly(feedbackId: string, status: Feedb
   throw new Error(json?.message || 'Không thể cập nhật trạng thái vào máy chủ');
 }
 
-function mapBackendFeedback(raw: any): CustomerFeedback {
-  let createdStr = raw.createdAt || '';
-  if (createdStr && createdStr.includes('T')) {
-    const d = new Date(createdStr);
+function formatDateTimeString(raw?: string | null): string {
+  if (!raw) return '';
+  if (raw.includes('T')) {
+    const d = new Date(raw);
     if (!isNaN(d.getTime())) {
-      createdStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
   }
+  return raw;
+}
 
-  let replyStr = raw.replyAt || '';
-  if (replyStr && replyStr.includes('T')) {
-    const d = new Date(replyStr);
-    if (!isNaN(d.getTime())) {
-      replyStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
-  }
+export function mapBackendFeedbackReply(raw: any): CustomerFeedbackReply {
+  return {
+    id: raw.id || '',
+    feedbackId: raw.feedbackId || '',
+    senderType: raw.senderType || 'STAFF',
+    senderUserId: raw.senderUserId || null,
+    senderName: raw.senderName || 'CSKH LikeNew',
+    message: raw.message || '',
+    channels: Array.isArray(raw.channels) ? (raw.channels as FeedbackChannel[]) : ['PORTAL'],
+    emailRecipient: raw.emailRecipient || null,
+    emailStatus: raw.emailStatus || 'NOT_SENT',
+    emailError: raw.emailError || null,
+    zaloPhone: raw.zaloPhone || null,
+    zaloStatus: raw.zaloStatus || 'NOT_SENT',
+    zaloDeepLink: raw.zaloDeepLink || null,
+    chatConversationId: raw.chatConversationId || null,
+    chatMessageId: raw.chatMessageId || null,
+    chatStatus: raw.chatStatus || 'NOT_SENT',
+    createdAt: formatDateTimeString(raw.createdAt),
+  };
+}
 
+export function mapBackendFeedback(raw: any): CustomerFeedback {
   return {
     id: raw.id || '',
     orderCode: raw.orderCode || 'Ý kiến chung',
+    customerId: raw.customerId || null,
     customerName: raw.customerName || 'Khách hàng',
     customerPhone: raw.customerPhone || undefined,
+    customerEmail: raw.customerEmail || undefined,
     customerCode: raw.customerCode || undefined,
     deviceModel: raw.deviceModel || undefined,
     rating: typeof raw.rating === 'number' ? raw.rating : 5,
@@ -107,10 +174,17 @@ function mapBackendFeedback(raw: any): CustomerFeedback {
     images: Array.isArray(raw.images) ? raw.images : [],
     status: raw.status || 'PENDING',
     statusName: raw.statusName || 'Chờ tiếp nhận',
-    createdAt: createdStr,
+    createdAt: formatDateTimeString(raw.createdAt),
     reply: raw.reply || null,
-    replyAt: replyStr || null,
+    replyAt: formatDateTimeString(raw.replyAt) || null,
     repliedBy: raw.repliedBy || null,
+    preferredChannel: (raw.preferredChannel || 'IN_APP_CHAT') as FeedbackChannel,
+    lastReplyChannels: Array.isArray(raw.lastReplyChannels)
+      ? (raw.lastReplyChannels as FeedbackChannel[])
+      : [],
+    replies: Array.isArray(raw.replies) ? raw.replies.map(mapBackendFeedbackReply) : [],
+    latestZaloDeepLink: raw.latestZaloDeepLink || null,
+    latestZaloMessage: raw.latestZaloMessage || null,
     isUrgent: raw.isUrgent === true || raw.urgent === true,
   };
 }

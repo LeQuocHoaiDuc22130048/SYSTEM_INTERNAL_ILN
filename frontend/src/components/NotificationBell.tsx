@@ -81,9 +81,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
 
   // Ẩn trên header nội bộ nếu là CUSTOMER; chỉ hiển thị trong CustomerPortalApp khi truyền onPortalNotificationSelect
-  if (currentUser?.role === 'CUSTOMER' && !onPortalNotificationSelect) {
-    return null;
-  }
+  const isHiddenForCustomer = currentUser?.role === 'CUSTOMER' && !onPortalNotificationSelect;
 
   // Lấy số lượng thông báo chưa đọc
   const fetchUnreadCount = useCallback(async () => {
@@ -239,6 +237,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   // Quét chu kỳ mỗi 15 giây
   useEffect(() => {
+    if (isHiddenForCustomer) return;
     fetchUnreadCount();
     fetchNotifications();
 
@@ -260,7 +259,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       clearInterval(timer);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [fetchUnreadCount, fetchNotifications]);
+  }, [isHiddenForCustomer, fetchUnreadCount, fetchNotifications]);
+
+  if (isHiddenForCustomer) {
+    return null;
+  }
 
   const getVisual = (type: string) => {
     if (type === 'ATTENDANCE_DEVICE_DISCONNECTED') {

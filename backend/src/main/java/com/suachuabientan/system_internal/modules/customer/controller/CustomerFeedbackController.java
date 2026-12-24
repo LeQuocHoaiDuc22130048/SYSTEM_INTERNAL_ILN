@@ -2,6 +2,7 @@ package com.suachuabientan.system_internal.modules.customer.controller;
 
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerFeedbackResponse;
+import com.suachuabientan.system_internal.modules.customer.dto.FeedbackChannelStatusResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.ReplyCustomerFeedbackRequest;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerFeedbackService;
 import com.suachuabientan.system_internal.security.model.CustomUserDetails;
@@ -43,7 +44,14 @@ public class CustomerFeedbackController {
         ));
     }
 
-    @Operation(summary = "Kỹ sư / CSKH trả lời và cập nhật tiến độ giải quyết")
+    @Operation(summary = "Kiểm tra trạng thái sẵn sàng các kênh phản hồi (Email SMTP, Zalo, Chat trực tiếp)")
+    @GetMapping("/channel-status")
+    @PreAuthorize("hasAuthority('CUSTOMER_VIEW') or hasAuthority('CUSTOMER_REQUEST_REVIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<FeedbackChannelStatusResponse>> getChannelStatus() {
+        return ResponseEntity.ok(ApiResponse.success(feedbackService.getChannelStatus()));
+    }
+
+    @Operation(summary = "Kỹ sư / CSKH trả lời và cập nhật tiến độ giải quyết (đa kênh Email / Zalo / Chat trực tiếp)")
     @PutMapping("/{id}/reply")
     @PreAuthorize("hasAuthority('CUSTOMER_REQUEST_REVIEW') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<CustomerFeedbackResponse>> replyFeedback(
@@ -53,9 +61,24 @@ public class CustomerFeedbackController {
         String defaultReplier = userDetails != null && userDetails.getUsername() != null && !userDetails.getUsername().isBlank()
                 ? userDetails.getUsername()
                 : "Kỹ sư LikeNew";
+        UUID staffUserId = userDetails != null ? userDetails.getUserId() : null;
         return ResponseEntity.ok(ApiResponse.success(
-                feedbackService.replyFeedback(id, request, defaultReplier),
+                feedbackService.replyFeedback(id, request, staffUserId, defaultReplier),
                 "Đã gửi phản hồi thành công"
+        ));
+    }
+
+    @Operation(summary = "Gửi lại Email cho một lượt phản hồi trước đó bị lỗi")
+    @PostMapping("/{id}/replies/{replyId}/retry-email")
+    @PreAuthorize("hasAuthority('CUSTOMER_REQUEST_REVIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerFeedbackResponse>> retryReplyEmail(
+            @PathVariable UUID id,
+            @PathVariable UUID replyId,
+            @RequestBody(required = false) Map<String, String> body) {
+        String overrideEmail = body != null ? body.get("overrideEmail") : null;
+        return ResponseEntity.ok(ApiResponse.success(
+                feedbackService.retryReplyEmail(id, replyId, overrideEmail),
+                "Đã thực hiện gửi lại email phản hồi"
         ));
     }
 

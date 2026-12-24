@@ -29,22 +29,47 @@ public class CustomUserDetails implements UserDetails {
     }
 
     public CustomUserDetails(UserEntity user, Collection<String> roleCodes, Collection<String> permissionCodes) {
-        this.userId = user.getId();
-        this.username = user.getUsername();
-        this.password = user.getPasswordHash();
-        this.role = user.getRole().name();
-        this.active = user.isActive();
+        this(
+                user.getId(),
+                user.getUsername(),
+                user.getPasswordHash(),
+                user.getRole().name(),
+                user.isActive(),
+                roleCodes,
+                permissionCodes
+        );
+    }
+
+    public CustomUserDetails(
+            UUID userId,
+            String username,
+            String password,
+            String role,
+            boolean active,
+            Collection<String> roleCodes,
+            Collection<String> permissionCodes) {
+        this.userId = userId;
+        this.username = username;
+        this.password = password;
+        this.role = role;
+        this.active = active;
         LinkedHashSet<String> mergedRoles = new LinkedHashSet<>();
-        mergedRoles.add(user.getRole().name());
-        mergedRoles.addAll(roleCodes);
+        if (role != null) {
+            mergedRoles.add(role);
+        }
+        if (roleCodes != null) {
+            mergedRoles.addAll(roleCodes);
+        }
         this.roles = Set.copyOf(mergedRoles);
-        this.permissions = Set.copyOf(permissionCodes);
+        this.permissions = permissionCodes == null ? Set.of() : Set.copyOf(permissionCodes);
         this.authorities = mergedRoles.stream()
                 .map(roleCode -> new SimpleGrantedAuthority("ROLE_" + roleCode))
                 .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
-        this.authorities.addAll(permissionCodes.stream()
-                .map(SimpleGrantedAuthority::new)
-                .toList());
+        if (permissionCodes != null) {
+            this.authorities.addAll(permissionCodes.stream()
+                    .map(SimpleGrantedAuthority::new)
+                    .toList());
+        }
     }
 
     @Override
@@ -54,7 +79,7 @@ public class CustomUserDetails implements UserDetails {
 
     @Override
     public String getPassword() {
-        return password;
+        return password != null ? password : "";
     }
 
     @Override

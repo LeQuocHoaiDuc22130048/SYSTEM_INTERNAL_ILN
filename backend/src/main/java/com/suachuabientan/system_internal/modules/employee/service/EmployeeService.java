@@ -22,6 +22,8 @@ import com.suachuabientan.system_internal.modules.attendance.service.FaceRecogni
 import com.suachuabientan.system_internal.modules.repair.repository.RepairOrderRepository;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
 import com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService;
+import com.suachuabientan.system_internal.security.service.AuthCacheService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.multipart.MultipartFile;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,6 +68,12 @@ public class EmployeeService implements InitializingBean {
     private final FaceRecognitionService faceRecognitionService;
     private final RbacService rbacService;
     private final RepairMediaStorageService repairMediaStorageService;
+    private AuthCacheService authCacheService;
+
+    @Autowired(required = false)
+    public void setAuthCacheService(AuthCacheService authCacheService) {
+        this.authCacheService = authCacheService;
+    }
     private static final ZoneId ZONE_VN = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String FACE_MODEL_NAME = "face-embedding";
 
@@ -201,6 +209,9 @@ public class EmployeeService implements InitializingBean {
                 }
                 user.setRole(newRole);
                 rbacService.updateRole(user.getId(), newRole);
+                if (authCacheService != null) {
+                    authCacheService.evictUser(user.getId(), user.getUsername());
+                }
             } catch (IllegalArgumentException e) {
                 throw new BusinessException("Vai trò không hợp lệ: " + request.role(), 400);
             }

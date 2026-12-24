@@ -12,6 +12,7 @@ import type {
   PublishCustomerMediaRequest,
   CustomerChangePasswordRequest,
   CustomerAccountProfileResponse,
+  LinkExistingCustomerProfileRequest,
   UpdateCustomerAccountProfileRequest,
   CreateCustomerFeedbackPortalRequest,
 } from '../types/customer';
@@ -287,6 +288,37 @@ export async function publishCustomerMedia(
 }
 
 /**
+ * Khách hàng tự liên kết tài khoản hiện tại vào hồ sơ khách hàng cũ bằng SĐT + Mã đơn sửa chữa
+ */
+export async function linkExistingCustomerProfile(
+  req: LinkExistingCustomerProfileRequest
+): Promise<ApiResult<CustomerAccountProfileResponse>> {
+  try {
+    const res = await fetch('/api/v1/customer/link-existing-profile', {
+      method: 'POST',
+      headers: getJsonAuthHeaders(),
+      body: JSON.stringify(req),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.data) {
+      return {
+        success: true,
+        data: json.data,
+        message: json?.message || 'Liên kết hồ sơ khách hàng thành công',
+        statusCode: res.status,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Không thể liên kết hồ sơ khách hàng',
+      statusCode: res.status,
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message || 'Lỗi kết nối máy chủ' };
+  }
+}
+
+/**
  * Khách hàng tự đổi mật khẩu tài khoản
  */
 export async function changeCustomerPassword(
@@ -438,8 +470,10 @@ export async function getMyPortalFeedbacks(params?: {
         ? json.data.content.map((raw: any) => ({
             id: raw.id || '',
             orderCode: raw.orderCode || 'Ý kiến chung',
+            customerId: raw.customerId || null,
             customerName: raw.customerName || 'Khách hàng',
             customerPhone: raw.customerPhone || undefined,
+            customerEmail: raw.customerEmail || undefined,
             customerCode: raw.customerCode || undefined,
             deviceModel: raw.deviceModel || undefined,
             rating: typeof raw.rating === 'number' ? raw.rating : 5,
@@ -454,6 +488,9 @@ export async function getMyPortalFeedbacks(params?: {
             reply: raw.reply || null,
             replyAt: raw.replyAt || null,
             repliedBy: raw.repliedBy || null,
+            preferredChannel: raw.preferredChannel || 'IN_APP_CHAT',
+            lastReplyChannels: Array.isArray(raw.lastReplyChannels) ? raw.lastReplyChannels : [],
+            replies: Array.isArray(raw.replies) ? raw.replies : [],
             isUrgent: raw.isUrgent === true || raw.urgent === true,
           }))
         : [];

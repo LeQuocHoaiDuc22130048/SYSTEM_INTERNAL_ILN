@@ -59,7 +59,7 @@ app:
       password: ${ADMIN_PASSWORD:}
       full-name: ${ADMIN_FULL_NAME:Admin}
   cors:
-    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:${CORS_ALLOWED_ORIGINS:*}}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:${CORS_ALLOWED_ORIGINS:https://inverterlikenew.com,https://*.inverterlikenew.com}}
   security:
     require-https: ${APP_REQUIRE_HTTPS:true}
     http-redirect:
@@ -78,7 +78,7 @@ application:
       secret-key: ${JWT_SECRET_KEY}
       expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:86400000}
       refresh-token:
-        expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:3153600000000}
+        expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:2592000000}
 
 logging:
   level:

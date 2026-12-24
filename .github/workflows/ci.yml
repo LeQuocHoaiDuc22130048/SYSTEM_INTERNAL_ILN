@@ -88,6 +88,9 @@ jobs:
         run: npm run lint
         continue-on-error: true # Báo warning nếu có lỗi lint nhưng không chặn pipeline
 
+      - name: Run Frontend Unit Tests
+        run: npm test
+
       - name: Run TypeScript Check & Vite Build
         run: npm run build
 

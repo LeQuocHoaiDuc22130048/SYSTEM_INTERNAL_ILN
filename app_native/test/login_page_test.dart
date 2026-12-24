@@ -86,6 +86,7 @@ void main() {
       'assets/images/2.0x/login_hero_bg.png',
       'assets/images/3.0x/login_hero_bg.png',
       'assets/images/app_logo.png',
+      'assets/icons/google.svg',
     ]) {
       expect(
         File(file).existsSync(),
@@ -153,10 +154,12 @@ void main() {
     await tester.tap(find.byKey(LoginPage.welcomeLoginButtonKey));
     await tester.pumpAndSettle();
 
-    expect(find.text('Nhập thông tin tài khoản để tiếp tục'), findsOneWidget);
+    expect(find.text('Vui lòng nhập thông tin tài khoản'), findsOneWidget);
     expect(find.text('Tên đăng nhập'), findsOneWidget);
     expect(find.text('Mật khẩu'), findsOneWidget);
     expect(find.text('Quên mật khẩu?'), findsOneWidget);
+    expect(find.text('Hoặc đăng nhập với'), findsOneWidget);
+    expect(find.byKey(const Key('btn-google-auth')), findsOneWidget);
     expect(find.byKey(const Key('btn-auth-submit')), findsOneWidget);
 
     // Return to welcome view

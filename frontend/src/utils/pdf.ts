@@ -138,7 +138,7 @@ export async function generateQrSvg(value: string): Promise<string> {
     );
   } catch (err) {
     console.error('Lỗi tạo QR SVG:', err);
-    return `<img src="https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(value)}" class="qr-image" style="max-width: 100%; max-height: 100%; object-fit: contain;" />`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" class="qr-svg-item" style="width:100%;height:100%;max-height:100%;max-width:100%;aspect-ratio:1/1;"><rect width="120" height="120" fill="#f8fafc" stroke="#cbd5e1"/><text x="60" y="64" text-anchor="middle" font-size="11" fill="#64748b">QR Error</text></svg>`;
   }
 }
 
@@ -158,7 +158,7 @@ export async function generateQrDataUrl(value: string): Promise<string> {
     });
   } catch (err) {
     console.error('Lỗi tạo QR Data URL:', err);
-    return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(value)}`;
+    return '';
   }
 }
 

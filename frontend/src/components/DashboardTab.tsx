@@ -41,15 +41,16 @@ interface OrderRecord {
   deviceName: string;
   customerName: string;
   status: string;
+  hasAssignee?: boolean;
   assignedTo?: { id: string; fullName: string } | null;
   assignees?: { id: string; fullName: string }[];
   createdAt: string;
 }
 
-interface BoardRecord {
-  id: string;
-  name: string;
-  status: string;
+interface BoardStatsSummary {
+  totalBoards: number;
+  availableBoards: number;
+  maintenanceBoards: number;
 }
 
 interface AttendanceResponseRecord {
@@ -128,7 +129,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 }) => {
   const [fieldWorkRefresh, setFieldWorkRefresh] = useState(0);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [boards, setBoards] = useState<BoardRecord[]>([]);
+  const [boardStats, setBoardStats] = useState<BoardStatsSummary>({
+    totalBoards: 0,
+    availableBoards: 0,
+    maintenanceBoards: 0,
+  });
   const [employees, setEmployees] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<AttendanceReportRecord[]>([]);
   const [myToday, setMyToday] = useState<MyTodayAttendance | null>(null);
@@ -158,6 +163,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   const canViewTeamAttendance = useMemo(() => hasPermission(currentUser, 'ATTENDANCE_REPORT_VIEW'), [currentUser]);
 
+  // ── Tính toán Date Range từ bộ lọc khoảng thời gian ──────────────────────
+  const dateRange = useMemo(
+    () => computeDashboardDateRange(rangeType, customStartDate, customEndDate, currentYear, currentMonth),
+    [rangeType, customStartDate, customEndDate, currentYear, currentMonth]
+  );
+
   const fetchDashboardData = useCallback(async () => {
     try {
       const headers = getAuthHeaders();
@@ -166,40 +177,26 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       const queryYear = currentYear || today.getFullYear();
       const queryMonth = currentMonth || (today.getMonth() + 1);
 
-      // 1. Fetch Orders (nạp đầy đủ không bị giới hạn 200 đơn)
-      const ordersRes = await fetch('/api/v1/repair-orders?page=0&size=1000', { headers });
-      const ordersData = ordersRes.ok ? await ordersRes.json() : null;
-      let fetchedOrders: OrderRecord[] = ordersData?.data?.content || ordersData?.data || [];
-      if (ordersData?.data?.totalPages && ordersData.data.totalPages > 1) {
-        const orderPromises = [];
-        for (let p = 1; p < ordersData.data.totalPages; p++) {
-          orderPromises.push(
-            fetch(`/api/v1/repair-orders?page=${p}&size=1000`, { headers }).then(r => r.ok ? r.json() : null)
-          );
-        }
-        const moreOrders = await Promise.all(orderPromises);
-        for (const mo of moreOrders) {
-          if (mo?.data?.content && Array.isArray(mo.data.content)) {
-            fetchedOrders = fetchedOrders.concat(mo.data.content);
-          }
-        }
-      }
+      // 1. Fetch Dashboard KPI summary gọn nhẹ (1 request thay vì tải toàn bộ bảng orders & boards)
+      const summaryParams = new URLSearchParams({
+        from: dateRange.startDateStr,
+        to: dateRange.endDateStr,
+      });
+      const summaryRes = await fetch(`/api/v1/repair-orders/dashboard-summary?${summaryParams.toString()}`, { headers });
+      let fetchedOrders: OrderRecord[] = [];
+      let fetchedBoardStats: BoardStatsSummary = { totalBoards: 0, availableBoards: 0, maintenanceBoards: 0 };
 
-      // 2. Fetch Boards (nạp đầy đủ không bị giới hạn 200 bo mạch)
-      const boardsRes = await fetch('/api/v1/boards?page=0&size=1000', { headers });
-      const boardsData = boardsRes.ok ? await boardsRes.json() : null;
-      let fetchedBoards: BoardRecord[] = boardsData?.data?.content || boardsData?.data || [];
-      if (boardsData?.data?.totalPages && boardsData.data.totalPages > 1) {
-        const boardPromises = [];
-        for (let p = 1; p < boardsData.data.totalPages; p++) {
-          boardPromises.push(
-            fetch(`/api/v1/boards?page=${p}&size=1000`, { headers }).then(r => r.ok ? r.json() : null)
-          );
-        }
-        const moreBoards = await Promise.all(boardPromises);
-        for (const mb of moreBoards) {
-          if (mb?.data?.content && Array.isArray(mb.data.content)) {
-            fetchedBoards = fetchedBoards.concat(mb.data.content);
+      if (summaryRes.ok) {
+        const summaryJson = await summaryRes.json();
+        const summary = summaryJson?.data;
+        if (summary) {
+          fetchedOrders = Array.isArray(summary.orders) ? summary.orders : [];
+          if (summary.boardStats) {
+            fetchedBoardStats = {
+              totalBoards: Number(summary.boardStats.totalBoards ?? 0),
+              availableBoards: Number(summary.boardStats.availableBoards ?? 0),
+              maintenanceBoards: Number(summary.boardStats.maintenanceBoards ?? 0),
+            };
           }
         }
       }
@@ -212,21 +209,20 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
       if (canViewTeamAttendance) {
         // 3. Fetch Employees (Manager/Admin)
-        const employeesRes = await fetch('/api/v1/employees?size=1000', { headers });
+        const [employeesRes, attendanceRes] = await Promise.all([
+          fetch('/api/v1/employees?size=1000', { headers }),
+          fetch(`/api/v1/attendance/report?date=${todayStr}`, { headers }),
+        ]);
         if (employeesRes.ok) {
           const empData = await employeesRes.json();
           fetchedEmployees = empData?.data?.employees || empData?.data?.content || empData?.data || [];
         }
-
-        // 4. Fetch Today Attendance for all employees (Admin)
-        const attendanceRes = await fetch(`/api/v1/attendance/report?date=${todayStr}`, { headers });
         if (attendanceRes.ok) {
           const attData = await attendanceRes.json();
           fetchedAttendance = attData?.data || [];
         }
       } else {
         // Tài khoản có vai trò khác quản trị viên: Lấy ngày chấm công cá nhân
-        // 1. Chấm công hôm nay của cá nhân
         try {
           const todayRes = await fetch('/api/v1/attendance/me/today', { headers });
           if (todayRes.ok) {
@@ -237,7 +233,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           console.warn('Lỗi khi tải chấm công hôm nay của cá nhân:', err);
         }
 
-        // 2. Danh sách các ngày chấm công trong tháng & tổng hợp công cá nhân
         if (currentUser?.id) {
           try {
             const logsRes = await fetch(`/api/attendance/${currentUser.id}/logs?year=${queryYear}&month=${queryMonth}`, { headers });
@@ -255,7 +250,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       }
 
       setOrders(fetchedOrders);
-      setBoards(fetchedBoards);
+      setBoardStats(fetchedBoardStats);
       setEmployees(fetchedEmployees);
       setAttendance(fetchedAttendance);
       setMyToday(fetchedMyToday);
@@ -267,7 +262,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [showToast, canViewTeamAttendance, currentUser?.id, currentYear, currentMonth]);
+  }, [showToast, canViewTeamAttendance, currentUser?.id, currentYear, currentMonth, dateRange.startDateStr, dateRange.endDateStr]);
 
   useEffect(() => {
     fetchDashboardData();
@@ -316,12 +311,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       duration
     };
   }, []);
-
-  // ── Tính toán Date Range từ bộ lọc khoảng thời gian ──────────────────────
-  const dateRange = useMemo(
-    () => computeDashboardDateRange(rangeType, customStartDate, customEndDate, currentYear, currentMonth),
-    [rangeType, customStartDate, customEndDate, currentYear, currentMonth]
-  );
 
   // Nhãn tóm tắt khoảng thời gian đang lọc
   const filterSummaryText = useMemo(
@@ -397,9 +386,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     // 3. Completed orders trong khoảng lọc
     const completedOrders = filteredOrders.filter(o => o.status.toUpperCase() === 'COMPLETED').length;
 
-    // 4. Available boards ratio (tài sản kho hiện hữu)
-    const availableBoards = boards.filter(b => b.status.toUpperCase() === 'AVAILABLE').length;
-    const totalBoards = boards.length;
+    // 4. Available boards ratio (tài sản kho hiện hữu từ KPI summary)
+    const availableBoards = boardStats.availableBoards;
+    const totalBoards = boardStats.totalBoards;
 
     // 5. Active attendance record ratio
     const checkedInEmployees = attendance.length;
@@ -416,15 +405,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       const isRepairing = status === 'IN_PROGRESS';
       if (isRepairing) return false;
 
-      // Kiểm tra chưa gán kỹ thuật viên (không có assignedTo và assignees rỗng)
-      const hasAssignee = Boolean(o.assignedTo) || (Array.isArray(o.assignees) && o.assignees.length > 0);
+      // Kiểm tra chưa gán kỹ thuật viên
+      const hasAssignee =
+        typeof o.hasAssignee === 'boolean'
+          ? o.hasAssignee
+          : Boolean(o.assignedTo) || (Array.isArray(o.assignees) && o.assignees.length > 0);
       return !hasAssignee;
     }).length;
 
     // 7. Maintenance boards (tài sản kho bảo trì)
-    const maintenanceBoards = boards.filter(b =>
-      ['MAINTENANCE', 'IN_REPAIR'].includes(b.status.toUpperCase())
-    ).length;
+    const maintenanceBoards = boardStats.maintenanceBoards;
 
     return {
       totalOrders,
@@ -437,7 +427,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       unassignedOrders,
       maintenanceBoards
     };
-  }, [filteredOrders, boards, employees, attendance]);
+  }, [filteredOrders, boardStats, employees, attendance]);
 
   // ── Combo Chart (Bar & Line) Calculation ──────────────────────────────────
   const comboChartData = useMemo(() => {

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   MessageSquarePlus,
+  MessageSquare,
+  Mail,
   History,
   Star,
   ShieldAlert,
@@ -15,7 +17,7 @@ import {
   UserCheck,
 } from '@/components/icons';
 import type { CustomerOrderResponse } from '../../types/customer';
-import type { CustomerFeedback, FeedbackType } from '../../types/customerFeedback';
+import type { CustomerFeedback, FeedbackChannel, FeedbackType } from '../../types/customerFeedback';
 import {
   getMyPortalFeedbacks,
   createPortalFeedback,
@@ -27,6 +29,11 @@ interface CustomerFeedbackPortalTabProps {
   orders: CustomerOrderResponse[];
   initialOrderCode?: string | null;
   initialViewMode?: 'CREATE' | 'HISTORY';
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  supportZaloUrl?: string | null;
+  supportEmail?: string | null;
+  onOpenDirectChat?: () => void;
   onPreviewImage?: (url: string, caption?: string) => void;
 }
 
@@ -56,6 +63,11 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
   orders,
   initialOrderCode,
   initialViewMode = 'CREATE',
+  customerEmail,
+  customerPhone,
+  supportZaloUrl,
+  supportEmail,
+  onOpenDirectChat,
   onPreviewImage,
 }) => {
   const [viewMode, setViewMode] = useState<'CREATE' | 'HISTORY'>(initialViewMode);
@@ -70,7 +82,15 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
   const [rating, setRating] = useState<number>(5);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [content, setContent] = useState<string>('');
+  const [preferredChannel, setPreferredChannel] = useState<FeedbackChannel>('IN_APP_CHAT');
+  const [contactEmail, setContactEmail] = useState<string>(customerEmail || '');
+  const [contactPhone, setContactPhone] = useState<string>(customerPhone || '');
   const [isUrgent, setIsUrgent] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (customerEmail && !contactEmail) setContactEmail(customerEmail);
+    if (customerPhone && !contactPhone) setContactPhone(customerPhone);
+  }, [customerEmail, customerPhone, contactEmail, contactPhone]);
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [uploadingImg, setUploadingImg] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -159,6 +179,16 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
         : 'Đánh giá chất lượng';
 
     const finalContent = trimmed || selectedTags.join(', ');
+    if (preferredChannel === 'EMAIL' && !contactEmail.trim()) {
+      setErrorMsg('Vui lòng nhập địa chỉ Email để nhận phản hồi qua Email.');
+      setSubmitting(false);
+      return;
+    }
+    if (preferredChannel === 'ZALO' && !contactPhone.trim()) {
+      setErrorMsg('Vui lòng nhập số điện thoại Zalo để nhận phản hồi qua Zalo.');
+      setSubmitting(false);
+      return;
+    }
 
     const res = await createPortalFeedback({
       orderCode: selectedOrderCode || 'Ý kiến chung',
@@ -170,6 +200,9 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
       content: finalContent,
       images: uploadedImages,
       isUrgent: feedbackType === 'WARRANTY_ISSUE' ? isUrgent : false,
+      preferredChannel,
+      contactEmail: contactEmail.trim() || undefined,
+      contactPhone: contactPhone.trim() || undefined,
     });
 
     setSubmitting(false);
@@ -217,6 +250,88 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
 
   return (
     <div className="cfb-container">
+      {/* Quick direct support channel bar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px',
+          flexWrap: 'wrap',
+          padding: '12px 16px',
+          marginBottom: '14px',
+          borderRadius: '14px',
+          background: '#f8fafc',
+          border: '1px solid #e2e8f0',
+        }}
+      >
+        <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e293b' }}>
+          Cần trao đổi nhanh với CSKH / Kỹ thuật?
+        </span>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {onOpenDirectChat && (
+            <button
+              type="button"
+              onClick={onOpenDirectChat}
+              style={{
+                border: 'none',
+                background: '#1a6ee5',
+                color: '#fff',
+                borderRadius: '999px',
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              <MessageSquare size={14} />
+              Chat trực tiếp ngay
+            </button>
+          )}
+          {supportZaloUrl && (
+            <a
+              href={supportZaloUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                textDecoration: 'none',
+                background: '#e0f2fe',
+                color: '#0369a1',
+                borderRadius: '999px',
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+              }}
+            >
+              Nhắn qua Zalo
+            </a>
+          )}
+          {supportEmail && (
+            <a
+              href={`mailto:${supportEmail}`}
+              style={{
+                textDecoration: 'none',
+                background: '#fef3c7',
+                color: '#92400e',
+                borderRadius: '999px',
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              <Mail size={14} />
+              Gửi Email hỗ trợ
+            </a>
+          )}
+        </div>
+      </div>
+
       {/* Sub-navigation switcher */}
       <div className="cfb-mode-bar">
         <button
@@ -463,6 +578,60 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
             )}
           </div>
 
+          {/* Kênh mong muốn nhận phản hồi */}
+          <div className="cfb-section">
+            <label className="cfb-label">Kênh bạn muốn nhận phản hồi từ xưởng</label>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {(
+                [
+                  { key: 'IN_APP_CHAT', label: '💬 Chat trực tiếp trong hệ thống' },
+                  { key: 'EMAIL', label: '✉️ Qua Email' },
+                  { key: 'ZALO', label: '📱 Qua Zalo' },
+                ] as { key: FeedbackChannel; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setPreferredChannel(opt.key)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '10px',
+                    border: preferredChannel === opt.key ? '1.5px solid #1a6ee5' : '1px solid #cbd5e1',
+                    background: preferredChannel === opt.key ? '#eff6ff' : '#ffffff',
+                    color: preferredChannel === opt.key ? '#1d4ed8' : '#334155',
+                    fontWeight: 600,
+                    fontSize: '0.83rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {preferredChannel === 'EMAIL' && (
+              <div style={{ marginTop: '10px' }}>
+                <input
+                  type="email"
+                  className="cfb-select"
+                  placeholder="Nhập email nhận phản hồi (VD: khach@gmail.com)"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                />
+              </div>
+            )}
+            {preferredChannel === 'ZALO' && (
+              <div style={{ marginTop: '10px' }}>
+                <input
+                  type="tel"
+                  className="cfb-select"
+                  placeholder="Nhập số điện thoại Zalo nhận phản hồi..."
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
           <div className="cfb-submit-row">
             <button type="submit" className="cfb-submit-btn" disabled={submitting || uploadingImg}>
               {submitting ? (
@@ -585,7 +754,27 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
                       : fb.createdAt}
                   </div>
 
-                  {fb.reply && (
+                  {fb.replies && fb.replies.length > 0 ? (
+                    <div className="cfb-reply-box" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {fb.replies.map((rep) => (
+                        <div key={rep.id} style={{ borderBottom: '1px dashed #cbd5e1', paddingBottom: '8px' }}>
+                          <div className="cfb-reply-header" style={{ flexWrap: 'wrap', gap: '6px' }}>
+                            <UserCheck size={15} />
+                            <strong>Phản hồi từ {rep.senderName || 'Kỹ sư LikeNew'}</strong>
+                            {rep.createdAt && !isNaN(new Date(rep.createdAt).getTime()) && (
+                              <span>• {new Date(rep.createdAt).toLocaleString('vi-VN')}</span>
+                            )}
+                            {Array.isArray(rep.channels) && rep.channels.length > 0 && (
+                              <span style={{ fontSize: '0.72rem', color: '#1d4ed8', fontWeight: 600 }}>
+                                ({rep.channels.join(', ')})
+                              </span>
+                            )}
+                          </div>
+                          <p style={{ marginTop: '4px' }}>{rep.message}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : fb.reply ? (
                     <div className="cfb-reply-box">
                       <div className="cfb-reply-header">
                         <UserCheck size={15} />
@@ -596,7 +785,7 @@ export const CustomerFeedbackPortalTab: React.FC<CustomerFeedbackPortalTabProps>
                       </div>
                       <p>{fb.reply}</p>
                     </div>
-                  )}
+                  ) : null}
                 </article>
               ))}
             </div>

@@ -174,7 +174,9 @@ export const DeviceTab: React.FC<DeviceTabProps> = ({ showToast, currentUser }) 
   useEffect(() => {
     fetchDevices();
     const interval = setInterval(() => {
-      fetchDevices(true);
+      if (document.visibilityState !== 'hidden') {
+        fetchDevices(true);
+      }
     }, 10000);
     return () => clearInterval(interval);
   }, [fetchDevices]);

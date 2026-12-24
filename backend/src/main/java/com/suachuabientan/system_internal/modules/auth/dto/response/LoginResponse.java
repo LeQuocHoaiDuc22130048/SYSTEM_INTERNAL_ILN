@@ -9,7 +9,7 @@ public record LoginResponse(
         Long expiresIn,
         UserInfo userInfo
 ) {
-    public record UserInfo (
+    public record UserInfo(
             java.util.UUID id,
             String username,
             String fullName,
@@ -17,6 +17,22 @@ public record LoginResponse(
             String status,
             String avatarUrl,
             Object department,
-            List<String> permissions
-    ){}
+            List<String> permissions,
+            String email,
+            Boolean hasPassword,
+            Boolean googleLinked
+    ) {
+        public UserInfo(
+                java.util.UUID id,
+                String username,
+                String fullName,
+                String role,
+                String status,
+                String avatarUrl,
+                Object department,
+                List<String> permissions
+        ) {
+            this(id, username, fullName, role, status, avatarUrl, department, permissions, null, true, false);
+        }
+    }
 }

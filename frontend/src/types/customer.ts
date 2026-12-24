@@ -55,6 +55,19 @@ export interface CustomerAccount {
   active: boolean;
   mustChangePassword: boolean;
   createdAt?: string | null;
+  googleLinked?: boolean;
+  hasPassword?: boolean;
+}
+
+export interface CustomerMergeResponse {
+  targetCustomer: Customer;
+  mergedSourceCustomerId: string;
+  movedOrders: number;
+  movedAccounts: number;
+  movedRepairRequests: number;
+  movedFeedbacks: number;
+  movedQuotations: number;
+  movedInverters: number;
 }
 
 export interface CreateCustomerAccountRequest {
@@ -234,6 +247,14 @@ export interface CustomerAccountProfileResponse {
   customerName: string;
   companyAddress?: string | null;
   companyTaxCode?: string | null;
+  hasPassword?: boolean;
+  googleLinked?: boolean;
+  googleEmail?: string | null;
+}
+
+export interface LinkExistingCustomerProfileRequest {
+  phone: string;
+  orderCode: string;
 }
 
 export interface UpdateCustomerAccountProfileRequest {
@@ -252,6 +273,9 @@ export interface CreateCustomerFeedbackPortalRequest {
   content: string;
   images?: string[];
   isUrgent?: boolean;
+  preferredChannel?: 'IN_APP_CHAT' | 'EMAIL' | 'ZALO' | 'PORTAL';
+  contactEmail?: string;
+  contactPhone?: string;
 }
 
 

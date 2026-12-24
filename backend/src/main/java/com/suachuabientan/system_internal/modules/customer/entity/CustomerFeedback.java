@@ -26,6 +26,9 @@ public class CustomerFeedback extends BaseEntity {
     @Column(name = "customer_phone", length = 50)
     private String customerPhone;
 
+    @Column(name = "customer_email", length = 254)
+    private String customerEmail;
+
     @Column(name = "customer_code", length = 50)
     private String customerCode;
 
@@ -64,6 +67,12 @@ public class CustomerFeedback extends BaseEntity {
 
     @Column(name = "replied_by")
     private String repliedBy;
+
+    @Column(name = "preferred_channel", nullable = false, length = 30)
+    private String preferredChannel = "IN_APP_CHAT";
+
+    @Column(name = "last_reply_channels", length = 120)
+    private String lastReplyChannels;
 
     @Column(name = "is_urgent", nullable = false)
     private boolean isUrgent = false;

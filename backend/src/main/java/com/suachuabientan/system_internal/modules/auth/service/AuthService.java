@@ -18,10 +18,13 @@ import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswor
 import com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ForgotPasswordRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.GoogleLoginRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.LinkGoogleAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.LoginRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RefreshTokenRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RegisterRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RequestPasswordResetOtpRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.SetPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.response.BulkUpdateUserPermissionsResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.LoginResponse;
 import com.suachuabientan.system_internal.modules.auth.dto.response.RolePermissionMatrixResponse;
@@ -39,12 +42,15 @@ import com.suachuabientan.system_internal.modules.customer.repository.CustomerAc
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
 import com.suachuabientan.system_internal.modules.notification.enums.NotificationType;
 import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
+import com.suachuabientan.system_internal.security.model.CustomUserDetails;
+import com.suachuabientan.system_internal.security.service.AuthCacheService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,6 +84,8 @@ public class AuthService {
 
     private CustomerRepository customerRepository;
     private CustomerAccountRepository customerAccountRepository;
+    private AuthCacheService authCacheService;
+    private GoogleIdTokenVerifierService googleIdTokenVerifierService;
 
     @Autowired(required = false)
     public void setCustomerRepository(CustomerRepository customerRepository) {
@@ -87,6 +95,22 @@ public class AuthService {
     @Autowired(required = false)
     public void setCustomerAccountRepository(CustomerAccountRepository customerAccountRepository) {
         this.customerAccountRepository = customerAccountRepository;
+    }
+
+    @Autowired(required = false)
+    public void setAuthCacheService(AuthCacheService authCacheService) {
+        this.authCacheService = authCacheService;
+    }
+
+    @Autowired(required = false)
+    public void setGoogleIdTokenVerifierService(GoogleIdTokenVerifierService googleIdTokenVerifierService) {
+        this.googleIdTokenVerifierService = googleIdTokenVerifierService;
+    }
+
+    private void evictAuthCache(UserEntity user) {
+        if (authCacheService != null && user != null) {
+            authCacheService.evictUser(user.getId(), user.getUsername());
+        }
     }
 
     /**
@@ -151,8 +175,21 @@ public class AuthService {
      */
     @Transactional
     public LoginResponse login(LoginRequest request) {
+        userRepository.findByUsernameAndIsDeletedFalse(request.username()).ifPresent(existing -> {
+            if (existing.isGoogleLinked() && !existing.hasPassword()) {
+                if (!existing.isActive()) {
+                    throw new BusinessException(buildLoginBlockMessage(existing.getStatus()), 403);
+                }
+                throw new BusinessException(
+                        "Tài khoản này đang đăng nhập bằng Google và chưa thiết lập mật khẩu. Vui lòng chọn Tiếp tục với Google.",
+                        400
+                );
+            }
+        });
+
+        Authentication authentication;
         try {
-            authenticationManager.authenticate(
+            authentication = authenticationManager.authenticate(
                     new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                             request.username(), request.password()
                     )
@@ -172,7 +209,13 @@ public class AuthService {
             throw new BusinessException(buildLoginBlockMessage(user.getStatus()), 403);
         }
 
-        List<String> permissions = permissionCodes(user);
+        List<String> permissions;
+        if (authentication != null && authentication.getPrincipal() instanceof CustomUserDetails principal
+                && principal.getUserId() != null && principal.getUserId().equals(user.getId())) {
+            permissions = List.copyOf(principal.getPermissions());
+        } else {
+            permissions = permissionCodes(user);
+        }
         String accessToken = jwtUtil.generateAccessToken(
                 user.getId(), user.getUsername(), user.getRole().name(), permissions);
         String refreshToken = jwtUtil.generateRefreshToken(user.getId());
@@ -181,10 +224,322 @@ public class AuthService {
         log.info("Đăng nhập thành công: userId={}, role={}", user.getId(), user.getRole());
 
         return new LoginResponse(
-                accessToken, refreshToken, "Bearer", 900L,
-                new LoginResponse.UserInfo(user.getId(), user.getUsername(), user.getFullName(),
-                        user.getRole().name(), user.getStatus().name(),
-                        user.getAvatarUrl(), user.getDepartment(), permissions)
+                accessToken, refreshToken, "Bearer", resolveExpiresInSeconds(),
+                toUserInfo(user, permissions)
+        );
+    }
+
+    /**
+     * Đăng nhập hoặc tự động tạo tài khoản khách hàng bằng Google ID Token.
+     * Chỉ áp dụng cho tài khoản CUSTOMER; tài khoản nội bộ không được phép đăng nhập qua Google.
+     */
+    @Transactional
+    public LoginResponse loginWithGoogle(GoogleLoginRequest request) {
+        if (googleIdTokenVerifierService == null) {
+            throw new BusinessException("Tính năng đăng nhập bằng Google chưa được kích hoạt trên máy chủ", 503);
+        }
+
+        GoogleIdTokenVerifierService.GoogleUserClaims claims = googleIdTokenVerifierService.verify(request.idToken());
+        String googleSub = claims.sub();
+        String email = claims.email();
+
+        // 1) Đã từng liên kết google_sub
+        UserEntity user = userRepository.findByGoogleSubAndIsDeletedFalse(googleSub).orElse(null);
+        if (user != null) {
+            if (user.getRole() != UserRole.CUSTOMER) {
+                throw new BusinessException("Tính năng đăng nhập bằng Google chỉ dành cho tài khoản khách hàng", 403);
+            }
+            if (!user.isActive()) {
+                throw new BusinessException(buildLoginBlockMessage(user.getStatus()), 403);
+            }
+            verifyOrProvisionCustomerAccountForGoogleUser(user, claims);
+            backfillGoogleUserMetadata(user, claims);
+            return issueLoginResponseForUser(user, request.deviceInfo());
+        }
+
+        // 2) Email khớp duy nhất 1 CustomerAccount (CUSTOMER)
+        if (customerAccountRepository != null) {
+            List<CustomerAccount> matchedAccounts = customerAccountRepository.findByEmailIgnoreCaseAndIsDeletedFalse(email);
+            List<CustomerAccount> customerRoleAccounts = new java.util.ArrayList<>();
+            Map<UUID, UserEntity> matchedUsers = new java.util.HashMap<>();
+            for (CustomerAccount acc : matchedAccounts) {
+                userRepository.findByIdAndIsDeletedFalse(acc.getUserId()).ifPresent(u -> {
+                    if (u.getRole() == UserRole.CUSTOMER) {
+                        customerRoleAccounts.add(acc);
+                        matchedUsers.put(u.getId(), u);
+                    }
+                });
+            }
+
+            if (customerRoleAccounts.size() == 1) {
+                CustomerAccount existingAccount = customerRoleAccounts.get(0);
+                UserEntity existingUser = matchedUsers.get(existingAccount.getUserId());
+                if (!existingAccount.isActive() || !existingUser.isActive()) {
+                    throw new BusinessException("Tài khoản khách hàng đã bị khóa. Vui lòng liên hệ hỗ trợ.", 403);
+                }
+                if (existingUser.isGoogleLinked() && !googleSub.equals(existingUser.getGoogleSub())) {
+                    throw new BusinessException("Email này đã được liên kết với một tài khoản Google khác", 409);
+                }
+                existingUser.setGoogleSub(googleSub);
+                backfillGoogleUserMetadata(existingUser, claims);
+                evictAuthCache(existingUser);
+                log.info("Tự động liên kết tài khoản Google vào CustomerAccount sẵn có: userId={}, email={}",
+                        existingUser.getId(), email);
+                return issueLoginResponseForUser(existingUser, request.deviceInfo());
+            }
+
+            // 3) Chưa có CustomerAccount khớp, kiểm tra khớp duy nhất 1 hồ sơ Customer đang hoạt động
+            if (customerRoleAccounts.isEmpty() && customerRepository != null) {
+                List<Customer> matchedCustomers = customerRepository.findByEmailIgnoreCaseAndActiveTrueAndIsDeletedFalse(email);
+                if (matchedCustomers.size() == 1) {
+                    Customer existingCustomer = matchedCustomers.get(0);
+                    UserEntity createdUser = createGoogleCustomerUser(claims, existingCustomer.getPhone());
+                    boolean alreadyHasActive = customerAccountRepository
+                            .existsByCustomerIdAndActiveTrueAndIsDeletedFalse(existingCustomer.getId());
+                    CustomerAccount account = CustomerAccount.builder()
+                            .userId(createdUser.getId())
+                            .customerId(existingCustomer.getId())
+                            .contactName(createdUser.getFullName())
+                            .phone(existingCustomer.getPhone())
+                            .email(email)
+                            .isPrimary(!alreadyHasActive)
+                            .mustChangePassword(false)
+                            .active(true)
+                            .build();
+                    customerAccountRepository.save(account);
+                    log.info("Tạo tài khoản Google gắn vào hồ sơ khách hàng sẵn có: userId={}, customerId={}, email={}",
+                            createdUser.getId(), existingCustomer.getId(), email);
+                    return issueLoginResponseForUser(createdUser, request.deviceInfo());
+                }
+            }
+        }
+
+        // 4) Không khớp (hoặc email trùng nhiều hồ sơ) -> tạo tài khoản & hồ sơ khách hàng mới độc lập
+        UserEntity newUser = createGoogleCustomerUser(claims, null);
+        if (customerRepository != null && customerAccountRepository != null) {
+            Customer newCustomer = new Customer();
+            newCustomer.setCustomerCode("KH-" + UUID.randomUUID().toString().replace("-", ""));
+            newCustomer.setCustomerName(newUser.getFullName());
+            newCustomer.setType(CustomerType.INDIVIDUAL);
+            newCustomer.setEmail(email);
+            newCustomer.setActive(true);
+            Customer savedCustomer = customerRepository.save(newCustomer);
+
+            CustomerAccount account = CustomerAccount.builder()
+                    .userId(newUser.getId())
+                    .customerId(savedCustomer.getId())
+                    .contactName(newUser.getFullName())
+                    .email(email)
+                    .isPrimary(true)
+                    .mustChangePassword(false)
+                    .active(true)
+                    .build();
+            customerAccountRepository.save(account);
+        }
+
+        log.info("Tạo mới tài khoản khách hàng bằng Google thành công: userId={}, username={}, email={}",
+                newUser.getId(), newUser.getUsername(), email);
+        return issueLoginResponseForUser(newUser, request.deviceInfo());
+    }
+
+    /**
+     * Liên kết tài khoản Google vào tài khoản khách hàng đang đăng nhập.
+     */
+    @Transactional
+    public LoginResponse.UserInfo linkGoogleAccount(UUID userId, LinkGoogleAccountRequest request) {
+        if (googleIdTokenVerifierService == null) {
+            throw new BusinessException("Tính năng đăng nhập bằng Google chưa được kích hoạt trên máy chủ", 503);
+        }
+
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+
+        if (user.getRole() != UserRole.CUSTOMER) {
+            throw new BusinessException("Chỉ tài khoản khách hàng mới có thể liên kết đăng nhập Google", 403);
+        }
+        if (!user.isActive()) {
+            throw new BusinessException(buildLoginBlockMessage(user.getStatus()), 403);
+        }
+
+        GoogleIdTokenVerifierService.GoogleUserClaims claims = googleIdTokenVerifierService.verify(request.idToken());
+        if (user.isGoogleLinked()) {
+            if (claims.sub().equals(user.getGoogleSub())) {
+                return toUserInfo(user, permissionCodes(user));
+            }
+            throw new BusinessException("Tài khoản của bạn đã liên kết với một tài khoản Google khác", 409);
+        }
+
+        userRepository.findByGoogleSubAndIsDeletedFalse(claims.sub()).ifPresent(other -> {
+            if (!other.getId().equals(userId)) {
+                throw new BusinessException("Tài khoản Google này đã được liên kết với tài khoản khách hàng khác", 409);
+            }
+        });
+
+        user.setGoogleSub(claims.sub());
+        user.setEmail(claims.email());
+        if (!StringUtils.hasText(user.getAvatarUrl()) && StringUtils.hasText(claims.avatarUrl())) {
+            user.setAvatarUrl(claims.avatarUrl());
+        }
+        userRepository.save(user);
+        evictAuthCache(user);
+
+        if (customerAccountRepository != null) {
+            customerAccountRepository.findByUserIdAndIsDeletedFalse(userId).ifPresent(acc -> {
+                if (!StringUtils.hasText(acc.getEmail())) {
+                    acc.setEmail(claims.email());
+                    customerAccountRepository.save(acc);
+                }
+                if (customerRepository != null) {
+                    customerRepository.findByIdAndIsDeletedFalse(acc.getCustomerId()).ifPresent(cust -> {
+                        if (!StringUtils.hasText(cust.getEmail())) {
+                            cust.setEmail(claims.email());
+                            customerRepository.save(cust);
+                        }
+                    });
+                }
+            });
+        }
+
+        log.info("Khách hàng liên kết tài khoản Google thành công: userId={}, email={}", userId, claims.email());
+        return toUserInfo(user, permissionCodes(user));
+    }
+
+    /**
+     * Thiết lập mật khẩu lần đầu cho tài khoản đăng nhập Google chưa có mật khẩu.
+     */
+    @Transactional
+    public void setPassword(UUID userId, SetPasswordRequest request) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BusinessException("Mật khẩu xác nhận không khớp", 400);
+        }
+
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+
+        if (user.hasPassword()) {
+            throw new BusinessException("Tài khoản đã có mật khẩu. Vui lòng sử dụng chức năng Đổi mật khẩu.", 400);
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+        evictAuthCache(user);
+        log.info("Đã thiết lập mật khẩu cho tài khoản Google: userId={}", userId);
+    }
+
+    private UserEntity createGoogleCustomerUser(GoogleIdTokenVerifierService.GoogleUserClaims claims, String phone) {
+        String username = generateUniqueGoogleUsername(claims.email());
+        String fullName = claims.fullName();
+        if (fullName.length() > 100) {
+            fullName = fullName.substring(0, 100);
+        }
+
+        UserEntity user = UserEntity.builder()
+                .username(username)
+                .passwordHash(null)
+                .googleSub(claims.sub())
+                .email(claims.email())
+                .fullName(fullName)
+                .phone(phone)
+                .avatarUrl(claims.avatarUrl())
+                .role(UserRole.CUSTOMER)
+                .status(UserStatus.ACTIVE)
+                .faceEnrolled(false)
+                .build();
+
+        UserEntity saved = userRepository.saveAndFlush(user);
+        rbacService.ensurePrimaryRoleAssigned(saved.getId(), UserRole.CUSTOMER);
+        return saved;
+    }
+
+    private String generateUniqueGoogleUsername(String email) {
+        String localPart = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
+        String base = localPart.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "");
+        if (base.isBlank()) {
+            base = "khach";
+        }
+        if (base.length() > 38) {
+            base = base.substring(0, 38);
+        }
+        if (!userRepository.existsByUsername(base)) {
+            return base;
+        }
+        for (int i = 0; i < 10; i++) {
+            String candidate = base + "_" + String.format("%04d", OTP_RANDOM.nextInt(10_000));
+            if (!userRepository.existsByUsername(candidate)) {
+                return candidate;
+            }
+        }
+        return "gg_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    }
+
+    private void verifyOrProvisionCustomerAccountForGoogleUser(
+            UserEntity user,
+            GoogleIdTokenVerifierService.GoogleUserClaims claims) {
+        if (customerAccountRepository == null) {
+            return;
+        }
+        CustomerAccount account = customerAccountRepository.findByUserIdAndIsDeletedFalse(user.getId()).orElse(null);
+        if (account != null) {
+            if (!account.isActive()) {
+                throw new BusinessException("Tài khoản khách hàng đã bị khóa. Vui lòng liên hệ hỗ trợ.", 403);
+            }
+            if (!StringUtils.hasText(account.getEmail())) {
+                account.setEmail(claims.email());
+                customerAccountRepository.save(account);
+            }
+            return;
+        }
+        if (customerRepository != null) {
+            Customer newCustomer = new Customer();
+            newCustomer.setCustomerCode("KH-" + UUID.randomUUID().toString().replace("-", ""));
+            newCustomer.setCustomerName(user.getFullName());
+            newCustomer.setType(CustomerType.INDIVIDUAL);
+            newCustomer.setPhone(user.getPhone());
+            newCustomer.setEmail(claims.email());
+            newCustomer.setActive(true);
+            Customer savedCustomer = customerRepository.save(newCustomer);
+
+            CustomerAccount created = CustomerAccount.builder()
+                    .userId(user.getId())
+                    .customerId(savedCustomer.getId())
+                    .contactName(user.getFullName())
+                    .phone(user.getPhone())
+                    .email(claims.email())
+                    .isPrimary(true)
+                    .mustChangePassword(false)
+                    .active(true)
+                    .build();
+            customerAccountRepository.save(created);
+        }
+    }
+
+    private void backfillGoogleUserMetadata(UserEntity user, GoogleIdTokenVerifierService.GoogleUserClaims claims) {
+        boolean changed = false;
+        if (!StringUtils.hasText(user.getEmail())) {
+            user.setEmail(claims.email());
+            changed = true;
+        }
+        if (!StringUtils.hasText(user.getAvatarUrl()) && StringUtils.hasText(claims.avatarUrl())) {
+            user.setAvatarUrl(claims.avatarUrl());
+            changed = true;
+        }
+        if (changed) {
+            userRepository.save(user);
+        }
+    }
+
+    private LoginResponse issueLoginResponseForUser(UserEntity user, String deviceInfo) {
+        List<String> permissions = permissionCodes(user);
+        String accessToken = jwtUtil.generateAccessToken(
+                user.getId(), user.getUsername(), user.getRole().name(), permissions);
+        String refreshToken = jwtUtil.generateRefreshToken(user.getId());
+        saveRefreshToken(user.getId(), refreshToken, StringUtils.hasText(deviceInfo) ? deviceInfo : "google-oauth");
+        return new LoginResponse(
+                accessToken,
+                refreshToken,
+                "Bearer",
+                resolveExpiresInSeconds(),
+                toUserInfo(user, permissions)
         );
     }
 
@@ -276,6 +631,7 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
         refreshTokenRepository.revokeAllByUserId(user.getId());
+        evictAuthCache(user);
         log.info("Forgot password: reset password and revoked sessions for userId={}", user.getId());
     }
 
@@ -287,6 +643,10 @@ public class AuthService {
 
         UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Khong tim thay nguoi dung"));
+
+        if (user.isGoogleLinked() && !user.hasPassword()) {
+            throw new BusinessException("Tài khoản chưa thiết lập mật khẩu. Vui lòng sử dụng chức năng Thiết lập mật khẩu.", 400);
+        }
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new BusinessException("Mat khau hien tai khong dung", 400);
@@ -300,6 +660,7 @@ public class AuthService {
         userRepository.save(user);
         refreshTokenRepository.revokeAllByUserId(user.getId());
         notificationService.clearDeviceToken(user.getId());
+        evictAuthCache(user);
         log.info("Changed password and revoked sessions for userId={}", user.getId());
     }
 
@@ -321,6 +682,7 @@ public class AuthService {
         // Thu hồi toàn bộ refresh token và xóa device token để bắt buộc đăng nhập lại
         refreshTokenRepository.revokeAllByUserId(user.getId());
         notificationService.clearDeviceToken(user.getId());
+        evictAuthCache(user);
 
         log.info("Super Admin đặt lại mật khẩu cho nhân viên thành công: targetUserId={}, username={}, performedBy={}",
                 user.getId(), user.getUsername(), performedByUserId);
@@ -329,6 +691,10 @@ public class AuthService {
     private UserEntity findPasswordResetUser(String username, String phone) {
         UserEntity user = userRepository.findByUsernameAndIsDeletedFalse(username)
                 .orElseThrow(() -> new ResourceNotFoundException("Khong tim thay nguoi dung"));
+
+        if (user.isGoogleLinked() && !user.hasPassword()) {
+            throw new BusinessException("Tài khoản này đang đăng nhập bằng Google và chưa có mật khẩu. Vui lòng đăng nhập bằng Google.", 400);
+        }
 
         if (user.getPhone() == null || !user.getPhone().equals(phone)) {
             throw new BusinessException("So dien thoai xac minh khong dung", 400);
@@ -400,6 +766,7 @@ public class AuthService {
         userRegistrationRequestRepository.save(history);
 
         UserEntity saved = userRepository.save(target);
+        evictAuthCache(saved);
         notifyAccountDecision(saved, approved);
         return userMapper.toResponse(saved);
     }
@@ -428,8 +795,25 @@ public class AuthService {
             );
         }
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new BusinessException("Mật khẩu xác nhận không chính xác", 400);
+        if (user.isGoogleLinked() && !user.hasPassword()) {
+            if (!StringUtils.hasText(request.googleIdToken()) || googleIdTokenVerifierService == null) {
+                throw new BusinessException("Vui lòng xác thực lại bằng tài khoản Google đã liên kết để xóa tài khoản", 400);
+            }
+            GoogleIdTokenVerifierService.GoogleUserClaims claims = googleIdTokenVerifierService.verify(request.googleIdToken());
+            if (!user.getGoogleSub().equals(claims.sub())) {
+                throw new BusinessException("Tài khoản Google xác thực không khớp với tài khoản hiện tại", 403);
+            }
+        } else {
+            boolean verifiedByPassword = StringUtils.hasText(request.password())
+                    && passwordEncoder.matches(request.password(), user.getPasswordHash());
+            boolean verifiedByGoogle = !verifiedByPassword
+                    && user.isGoogleLinked()
+                    && StringUtils.hasText(request.googleIdToken())
+                    && googleIdTokenVerifierService != null
+                    && user.getGoogleSub().equals(googleIdTokenVerifierService.verify(request.googleIdToken()).sub());
+            if (!verifiedByPassword && !verifiedByGoogle) {
+                throw new BusinessException("Mật khẩu xác nhận không chính xác", 400);
+            }
         }
 
         // Thực hiện quy trình bảo mật: soft-delete, thu hồi token, xóa dữ liệu nhạy cảm
@@ -441,7 +825,16 @@ public class AuthService {
         user.setFaceVerifiedBy(null);
         userRepository.save(user);
 
+        if (customerAccountRepository != null) {
+            customerAccountRepository.findByUserIdAndIsDeletedFalse(userId).ifPresent(acc -> {
+                acc.setActive(false);
+                acc.softDelete(userId);
+                customerAccountRepository.save(acc);
+            });
+        }
+
         refreshTokenRepository.revokeAllByUserId(user.getId());
+        evictAuthCache(user);
 
         log.warn("Tài khoản đã tự yêu cầu xóa và vô hiệu hóa thành công: userId={}, username={}, reason={}",
                 user.getId(), user.getUsername(), request.reason());
@@ -462,6 +855,7 @@ public class AuthService {
         userRepository.save(user);
 
         refreshTokenRepository.revokeAllByUserId(targetUserId);
+        evictAuthCache(user);
         log.info("Xoá tài khoản (soft): userId={}, by={}", targetUserId, performedByUserId);
     }
 
@@ -597,6 +991,7 @@ public class AuthService {
         user.setRole(newRole);
         rbacService.updateRole(targetUserId, newRole);
         UserEntity saved = userRepository.save(user);
+        evictAuthCache(saved);
         log.info("Cập nhật role: userId={}, newRole={}, by={}", targetUserId, newRole, performedByUserId);
         return userMapper.toResponse(saved);
     }
@@ -628,7 +1023,9 @@ public class AuthService {
             default -> throw new BusinessException("Action không hợp lệ: " + action + ". Dùng SUSPEND hoặc ACTIVATE", 400);
         }
 
-        return userMapper.toResponse(userRepository.save(user));
+        UserEntity saved = userRepository.save(user);
+        evictAuthCache(saved);
+        return userMapper.toResponse(saved);
     }
 
     /**
@@ -979,8 +1376,23 @@ public class AuthService {
     public LoginResponse.UserInfo getCurrentUser(UUID userId) {
         UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
-        return new LoginResponse.UserInfo(user.getId(), user.getUsername(), user.getFullName(),
-                user.getRole().name(), user.getStatus().name(), user.getAvatarUrl(), user.getDepartment(), permissionCodes(user));
+        return toUserInfo(user, permissionCodes(user));
+    }
+
+    private LoginResponse.UserInfo toUserInfo(UserEntity user, List<String> permissions) {
+        return new LoginResponse.UserInfo(
+                user.getId(),
+                user.getUsername(),
+                user.getFullName(),
+                user.getRole().name(),
+                user.getStatus().name(),
+                user.getAvatarUrl(),
+                user.getDepartment(),
+                permissions,
+                user.getEmail(),
+                user.hasPassword(),
+                user.isGoogleLinked()
+        );
     }
 
     private String buildLoginBlockMessage(UserStatus status) {
@@ -1005,22 +1417,18 @@ public class AuthService {
         refreshTokenRepository.save(token);
     }
 
+    private long resolveExpiresInSeconds() {
+        long seconds = jwtUtil.getAccessTokenExpirationSeconds();
+        return seconds > 0 ? seconds : 86400L;
+    }
+
     private LoginResponse buildLoginResponse(String newAccessToken, String newRefreshToken, UserEntity user) {
         return new LoginResponse(
                 newAccessToken,
                 newRefreshToken,
                 "Bearer",
-                900L,
-                new LoginResponse.UserInfo(
-                        user.getId(),
-                        user.getUsername(),
-                        user.getFullName(),
-                        user.getRole().name(),
-                        user.getStatus().name(),
-                        user.getAvatarUrl(),
-                        user.getDepartment(),
-                        permissionCodes(user)
-                )
+                resolveExpiresInSeconds(),
+                toUserInfo(user, permissionCodes(user))
         );
     }
 

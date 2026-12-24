@@ -89,6 +89,30 @@ public class JwtUtil {
         return extractAllClaims(token).get("role", String.class);
     }
 
+    public long getAccessTokenExpirationSeconds() {
+        return Math.max(1L, accessTokenExpiration / 1000L);
+    }
+
+    /**
+     * Parses and validates an access token in a single cryptographic verification pass.
+     * Returns the username claim if valid and of type "access", otherwise {@code null}.
+     */
+    public String extractAccessTokenUsername(String token) {
+        try {
+            Claims claims = extractAllClaims(token);
+            if (claims.getExpiration() == null || claims.getExpiration().before(new Date())) {
+                return null;
+            }
+            if (!"access".equals(claims.get("type", String.class))) {
+                return null;
+            }
+            return claims.get("username", String.class);
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("JWT validation failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
     public boolean isTokenValid(String token) {
         try {
             Claims claims = extractAllClaims(token);

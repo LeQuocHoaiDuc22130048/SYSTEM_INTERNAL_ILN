@@ -38,6 +38,7 @@ export interface CreateCustomerRepairRequestPayload {
   issueDescription: string;
   priority?: 'NORMAL' | 'URGENT';
   images?: string[];
+  contactPhone?: string;
 }
 
 export interface ReviewCustomerRepairRequestPayload {

@@ -22,6 +22,19 @@ public record CreateCustomerRepairRequestDto(
 
         String priority,
 
-        List<String> images
+        List<String> images,
+
+        @Size(max = 20, message = "Số điện thoại tối đa 20 ký tự")
+        String contactPhone
 ) {
+    public CreateCustomerRepairRequestDto(
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            String issueDescription,
+            String priority,
+            List<String> images
+    ) {
+        this(deviceName, deviceType, serialNumber, issueDescription, priority, images, null);
+    }
 }

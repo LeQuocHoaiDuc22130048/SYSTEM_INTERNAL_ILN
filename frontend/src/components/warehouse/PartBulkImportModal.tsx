@@ -11,7 +11,6 @@ import {
   Trash2,
   Info,
 } from '@/components/icons';
-import ExcelJS from 'exceljs';
 import { getJsonAuthHeaders } from '../../utils/auth';
 import type { Part, BulkImportPartItem } from '../../types/warehouse';
 
@@ -57,6 +56,7 @@ export const PartBulkImportModal: React.FC<PartBulkImportModalProps> = ({
   // ── 1. Sinh file Excel Mẫu (.xlsx) với ExcelJS ──────────────────────
   const handleDownloadTemplate = async () => {
     try {
+      const { default: ExcelJS } = await import('exceljs');
       const workbook = new ExcelJS.Workbook();
       workbook.creator = 'System Inverter Warehouse';
       workbook.created = new Date();
@@ -185,6 +185,7 @@ export const PartBulkImportModal: React.FC<PartBulkImportModalProps> = ({
     setImportResult(null);
 
     try {
+      const { default: ExcelJS } = await import('exceljs');
       const workbook = new ExcelJS.Workbook();
       const arrayBuffer = await file.arrayBuffer();
 

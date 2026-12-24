@@ -15,6 +15,7 @@ public class CustomerFeedbackResponse {
     private UUID customerId;
     private String customerName;
     private String customerPhone;
+    private String customerEmail;
     private String customerCode;
     private String deviceModel;
     private int rating;
@@ -28,6 +29,11 @@ public class CustomerFeedbackResponse {
     private String reply;
     private Instant replyAt;
     private String repliedBy;
+    private String preferredChannel;
+    private List<String> lastReplyChannels;
+    private List<CustomerFeedbackReplyResponse> replies;
+    private String latestZaloDeepLink;
+    private String latestZaloMessage;
     private boolean isUrgent;
     private Instant createdAt;
     private Instant updatedAt;

@@ -28,6 +28,8 @@ spring:
       password: ${REDIS_PASSWORD:}
 
 app:
+  flyway:
+    repair-on-migrate: true
   face-recognition:
     base-url: ${FACE_RECOGNITION_BASE_URL:http://127.0.0.1:5000}
     health-path: ${FACE_RECOGNITION_HEALTH_PATH:/health}
@@ -67,4 +69,4 @@ application:
       secret-key: ${JWT_SECRET_KEY:dev-only-jwt-secret-key-change-me-32bytes-minimum}
       expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:86400000}
       refresh-token:
-        expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:3153600000000}
+        expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:2592000000}

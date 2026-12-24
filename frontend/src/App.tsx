@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import type { EmployeeMonthlyStats, UserInfo } from './mockData';
 import { canAccessTab } from './utils/tabPermissions';
 import { PermissionUserContext } from './utils/permissionContext';
@@ -6,36 +6,50 @@ import { applyThemeMode, getStoredThemeMode, resolveTheme, type ResolvedTheme } 
 import './App.css';
 import { normalizeMonthlyResponse } from './utils/employee';
 
-import { LoginScreen } from './components/LoginScreen';
 import { Header } from './components/Header';
-import { MonthlyStatsGrid } from './components/MonthlyStatsGrid';
-import { DailyStatsGrid } from './components/DailyStatsGrid';
-import { MonthlyTab } from './components/MonthlyTab';
-import { DailyTab } from './components/DailyTab';
-import { ScheduleTab } from './components/ScheduleTab';
-import { HistoryModal } from './components/HistoryModal';
-import { EditModal } from './components/EditModal';
-import { ManualModal } from './components/ManualModal';
-import { DeviceTab } from './components/DeviceTab';
-import { UpdateTab } from './components/UpdateTab';
-import { BannerTab } from './components/BannerTab';
-import { ServiceCatalogTab } from './components/ServiceCatalogTab';
-import { AboutUsTab } from './components/AboutUsTab';
 import { Sidebar } from './components/Sidebar';
-import { OrdersTab } from './components/OrdersTab';
-import { QuotationsTab } from './components/QuotationsTab';
-import { CustomersTab } from './components/CustomersTab';
-import { CustomerServiceHubTab } from './components/CustomerServiceHubTab';
-import { WarehouseTab } from './components/WarehouseTab';
-import { AccountsTab } from './components/AccountsTab';
-import { DashboardTab } from './components/DashboardTab';
-import type { TimeRangePreset } from './components/dashboardUtils';
-import { TerminalTab } from './components/TerminalTab';
-import { MediaCleanupTab } from './components/MediaCleanupTab';
-import { NotificationManagementTab } from './components/NotificationManagementTab';
-import { CustomerPortalApp } from './components/portal/CustomerPortalApp';
-import { PublicInverterView } from './components/portal/PublicInverterView';
 import { WebUpdateBanner } from './components/WebUpdateBanner';
+import type { TimeRangePreset } from './components/dashboardUtils';
+
+const LoginScreen = lazy(() => import('./components/LoginScreen').then(m => ({ default: m.LoginScreen })));
+const MonthlyStatsGrid = lazy(() => import('./components/MonthlyStatsGrid').then(m => ({ default: m.MonthlyStatsGrid })));
+const DailyStatsGrid = lazy(() => import('./components/DailyStatsGrid').then(m => ({ default: m.DailyStatsGrid })));
+const MonthlyTab = lazy(() => import('./components/MonthlyTab').then(m => ({ default: m.MonthlyTab })));
+const DailyTab = lazy(() => import('./components/DailyTab').then(m => ({ default: m.DailyTab })));
+const ScheduleTab = lazy(() => import('./components/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
+const HistoryModal = lazy(() => import('./components/HistoryModal').then(m => ({ default: m.HistoryModal })));
+const EditModal = lazy(() => import('./components/EditModal').then(m => ({ default: m.EditModal })));
+const ManualModal = lazy(() => import('./components/ManualModal').then(m => ({ default: m.ManualModal })));
+const DeviceTab = lazy(() => import('./components/DeviceTab').then(m => ({ default: m.DeviceTab })));
+const UpdateTab = lazy(() => import('./components/UpdateTab').then(m => ({ default: m.UpdateTab })));
+const BannerTab = lazy(() => import('./components/BannerTab').then(m => ({ default: m.BannerTab })));
+const ServiceCatalogTab = lazy(() => import('./components/ServiceCatalogTab').then(m => ({ default: m.ServiceCatalogTab })));
+const AboutUsTab = lazy(() => import('./components/AboutUsTab').then(m => ({ default: m.AboutUsTab })));
+const OrdersTab = lazy(() => import('./components/OrdersTab').then(m => ({ default: m.OrdersTab })));
+const QuotationsTab = lazy(() => import('./components/QuotationsTab').then(m => ({ default: m.QuotationsTab })));
+const CustomersTab = lazy(() => import('./components/CustomersTab').then(m => ({ default: m.CustomersTab })));
+const CustomerServiceHubTab = lazy(() => import('./components/CustomerServiceHubTab').then(m => ({ default: m.CustomerServiceHubTab })));
+const WarehouseTab = lazy(() => import('./components/WarehouseTab').then(m => ({ default: m.WarehouseTab })));
+const AccountsTab = lazy(() => import('./components/AccountsTab').then(m => ({ default: m.AccountsTab })));
+const DashboardTab = lazy(() => import('./components/DashboardTab').then(m => ({ default: m.DashboardTab })));
+const TerminalTab = lazy(() => import('./components/TerminalTab').then(m => ({ default: m.TerminalTab })));
+const MediaCleanupTab = lazy(() => import('./components/MediaCleanupTab').then(m => ({ default: m.MediaCleanupTab })));
+const NotificationManagementTab = lazy(() => import('./components/NotificationManagementTab').then(m => ({ default: m.NotificationManagementTab })));
+const CustomerPortalApp = lazy(() => import('./components/portal/CustomerPortalApp').then(m => ({ default: m.CustomerPortalApp })));
+const PublicInverterView = lazy(() => import('./components/portal/PublicInverterView').then(m => ({ default: m.PublicInverterView })));
+
+const ATTENDANCE_TABS: ReadonlySet<ActiveTab> = new Set(['monthly', 'daily', 'schedule']);
+
+function TabLoadingFallback() {
+  return (
+    <div className="loading-shell" role="status" aria-live="polite" style={{ padding: '24px' }}>
+      <div className="crm-skeleton-panel">
+        <div className="crm-skeleton crm-skeleton-line" />
+        <div className="crm-skeleton crm-skeleton-chart" />
+      </div>
+    </div>
+  );
+}
 
 import { getAuthHeaders, getJsonAuthHeaders, createTimeoutController } from './utils/auth';
 import { getDailyStatusFromPattern } from './utils/employee';
@@ -154,9 +168,9 @@ function App() {
   const [employees, setEmployees] = useState<EmployeeMonthlyStats[]>([]);
   const [scheduleConfig, setScheduleConfig] = useState<WorkScheduleConfig>(DEFAULT_WORK_SCHEDULE_CONFIG);
   const [monthHolidays, setMonthHolidays] = useState<Record<string | number, WorkHoliday>>({});
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
 
-  const [dataSource, setDataSource] = useState<DataSource>('loading');
+  const [dataSource, setDataSource] = useState<DataSource>('api');
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState<number>(0);
 
@@ -171,6 +185,13 @@ function App() {
 
     return 'dashboard';
   });
+
+  // Giữ cache nhẹ các tab đã mở để không phải fetch lại mỗi lần chuyển tab
+  const [visitedTabs, setVisitedTabs] = useState<ActiveTab[]>(() => [activeTab]);
+  useEffect(() => {
+    if (activeTab === 'terminal') return;
+    setVisitedTabs((prev) => (prev.includes(activeTab) ? prev : [...prev, activeTab]));
+  }, [activeTab]);
 
   // Tự động chuyển về tab hợp lệ đầu tiên nếu quyền của user bị thu hồi hoặc đổi tài khoản
   useEffect(() => {
@@ -374,6 +395,8 @@ function App() {
     setIsAuthenticated(false);
     setCurrentUser(null);
     setActiveTab('dashboard');
+    setVisitedTabs(['dashboard']);
+    setEmployees([]);
     showToast('Đăng xuất thành công.');
   }, [showToast]);
 
@@ -427,18 +450,22 @@ function App() {
     }
   }, [currentYear, currentMonth, isAuthenticated, handleLogout]);
 
+  const isAttendanceTabActive = ATTENDANCE_TABS.has(activeTab);
+
+  // Chỉ tải dữ liệu chấm công tháng khi người dùng thực sự mở tab chấm công/lịch (không chặn startup toàn app)
   useEffect(() => {
+    if (!isAttendanceTabActive) return;
     fetchMonthlyData();
-  }, [fetchMonthlyData, retryCount]);
+  }, [isAttendanceTabActive, fetchMonthlyData, retryCount]);
 
   useEffect(() => {
-    if (!isAuthenticated || currentUser?.role === 'CUSTOMER') return;
+    if (!isAuthenticated || currentUser?.role === 'CUSTOMER' || !isAttendanceTabActive) return;
     fetchWorkScheduleConfig()
       .then((cfg) => setScheduleConfig(cfg))
       .catch(() => {
         // Keep defaults or monthly-provided config if endpoint is unavailable
       });
-  }, [isAuthenticated, currentUser?.role, retryCount]);
+  }, [isAuthenticated, currentUser?.role, isAttendanceTabActive, retryCount]);
 
   const fetchDailyReport = useCallback(async (dateStr: string) => {
     if (!isAuthenticated || currentUser?.role === 'CUSTOMER') return;
@@ -646,92 +673,67 @@ function App() {
 
   if (publicInverterSn) {
     return (
-      <PublicInverterView
-        initialSerial={publicInverterSn}
-        onNavigatePortal={() => {
-          setPublicInverterSn(null);
-          setIsPortalMode(true);
-          window.location.hash = '#portal';
-        }}
-        onNavigateLogin={
-          !isAuthenticated
-            ? () => {
-                setPublicInverterSn(null);
-                setIsPortalMode(false);
-                window.location.hash = '';
-              }
-            : undefined
-        }
-      />
+      <Suspense fallback={<TabLoadingFallback />}>
+        <PublicInverterView
+          initialSerial={publicInverterSn}
+          onNavigatePortal={() => {
+            setPublicInverterSn(null);
+            setIsPortalMode(true);
+            window.location.hash = '#portal';
+          }}
+          onNavigateLogin={
+            !isAuthenticated
+              ? () => {
+                  setPublicInverterSn(null);
+                  setIsPortalMode(false);
+                  window.location.hash = '';
+                }
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
   if (currentUser?.role === 'CUSTOMER' || (!isAuthenticated && isPortalMode)) {
     return (
-      <CustomerPortalApp
-        currentUser={currentUser}
-        onLogout={handleLogout}
-        onNavigateLogin={() => {
-          setIsPortalMode(false);
-          window.location.hash = '';
-        }}
-      />
+      <Suspense fallback={<TabLoadingFallback />}>
+        <CustomerPortalApp
+          currentUser={currentUser}
+          onLogout={handleLogout}
+          onNavigateLogin={() => {
+            setIsPortalMode(false);
+            window.location.hash = '';
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (!isAuthenticated) {
     return (
-      <LoginScreen
-        onLoginSuccess={(userInfo) => {
-          setIsAuthenticated(true);
-          setCurrentUser(userInfo);
-          if (userInfo?.role === 'CUSTOMER') {
-            setIsPortalMode(true);
-          } else {
-            const firstAllowed = ALL_VALID_TABS.find(tab => canAccessTab(userInfo, tab)) ?? 'dashboard';
-            if (!canAccessTab(userInfo, activeTab)) {
-              setActiveTab(firstAllowed);
+      <Suspense fallback={<TabLoadingFallback />}>
+        <LoginScreen
+          onLoginSuccess={(userInfo) => {
+            setIsAuthenticated(true);
+            setCurrentUser(userInfo);
+            if (userInfo?.role === 'CUSTOMER') {
+              setIsPortalMode(true);
+            } else {
+              const firstAllowed = ALL_VALID_TABS.find(tab => canAccessTab(userInfo, tab)) ?? 'dashboard';
+              if (!canAccessTab(userInfo, activeTab)) {
+                setActiveTab(firstAllowed);
+                setVisitedTabs([firstAllowed]);
+              }
             }
-          }
-        }}
-        showToast={showToast}
-        onNavigatePortal={() => {
-          setIsPortalMode(true);
-          window.location.hash = '#track';
-        }}
-      />
-    );
-  }
-
-  if (loading && dataSource === 'loading') {
-    return (
-      <div className="loading-screen" role="status" aria-live="polite" aria-label="Đang kết nối hệ thống">
-        <div className="loading-shell">
-          <div className="crm-skeleton-grid">
-            <div className="crm-skeleton-card">
-              <div className="crm-skeleton crm-skeleton-line" />
-              <div className="crm-skeleton crm-skeleton-value" />
-            </div>
-            <div className="crm-skeleton-card">
-              <div className="crm-skeleton crm-skeleton-line" />
-              <div className="crm-skeleton crm-skeleton-value" />
-            </div>
-            <div className="crm-skeleton-card">
-              <div className="crm-skeleton crm-skeleton-line" />
-              <div className="crm-skeleton crm-skeleton-value" />
-            </div>
-            <div className="crm-skeleton-card">
-              <div className="crm-skeleton crm-skeleton-line" />
-              <div className="crm-skeleton crm-skeleton-value" />
-            </div>
-          </div>
-          <div className="crm-skeleton-panel">
-            <div className="crm-skeleton crm-skeleton-line" />
-            <div className="crm-skeleton crm-skeleton-chart" />
-          </div>
-          <span className="loading-screen-label">Đang kết nối hệ thống...</span>
-        </div>
-      </div>
+          }}
+          showToast={showToast}
+          onNavigatePortal={() => {
+            setIsPortalMode(true);
+            window.location.hash = '#track';
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -789,165 +791,186 @@ function App() {
         />
 
         <div className="main-content-inner">
-          <div key={activeTab} className="crm-tab-panel">
-          {!canAccessTab(currentUser, activeTab) ? (
-            <div role="alert">Bạn chưa được cấp quyền sử dụng chức năng này. Chọn một mục được cấp quyền trong menu.</div>
-          ) : activeTab === 'dashboard' ? (
-            <DashboardTab
-              setActiveTab={setActiveTab}
-              showToast={showToast}
-              currentUser={currentUser}
-              onViewPersonalAttendance={setHistoryEmployee}
-              currentMonth={currentMonth}
-              currentYear={currentYear}
-              refreshTrigger={refreshTrigger}
-              rangeType={dashboardRangeType}
-            />
-          ) : activeTab === 'monthly' ? (
-            <>
-              <MonthlyStatsGrid
-                totalStandardDays={scheduleConfig.standardWorkDays || 26}
-                averagePresent={monthlyStats.averagePresent}
-                totalLateCount={monthlyStats.totalLateCount}
-                totalAbsentDays={monthlyStats.totalAbsentDays}
-              />
-              <MonthlyTab
-                key={`${currentMonth}-${currentYear}`}
-                filteredEmployees={filteredEmployees}
-                searchTerm={searchTerm}
-                setSearchTerm={setSearchTerm}
-                currentMonth={currentMonth}
-                currentYear={currentYear}
-                loading={loading}
-                handleExportExcel={handleExportExcel}
-                setHistoryEmployee={setHistoryEmployee}
-                showToast={showToast}
-                scheduleConfig={scheduleConfig}
-                monthHolidays={monthHolidays}
-                onOpenScheduleTab={() => setActiveTab('schedule')}
-              />
-            </>
-          ) : activeTab === 'daily' ? (
-            <>
-              <DailyStatsGrid
-                total={dailyStats.total}
-                onTime={dailyStats.onTime}
-                lateEarly={dailyStats.lateEarly}
-                absent={dailyStats.absent}
-              />
-              <DailyTab
-                filteredDailyEmployees={filteredEmployees}
-                dailyReportMap={dailyReportMap}
-                searchTerm={searchTerm}
-                setSearchTerm={setSearchTerm}
-                selectedDate={selectedDate}
-                dailyLoading={dailyLoading}
-                setManualEmployee={setManualModalEmployee}
-                setShowManualModal={(show) => { if (!show) setManualModalEmployee(null); }}
-                scheduleConfig={scheduleConfig}
-                selectedHoliday={selectedHoliday}
-                onOpenScheduleTab={() => setActiveTab('schedule')}
-              />
-            </>
-          ) : activeTab === 'schedule' ? (
-            <ScheduleTab
-              scheduleConfig={scheduleConfig}
-              onConfigUpdated={setScheduleConfig}
-              onScheduleDataChanged={() => {
-                fetchMonthlyData();
-                fetchDailyReport(selectedDate);
-              }}
-              employees={activeEmployees}
-              currentMonth={currentMonth}
-              currentYear={currentYear}
-              showToast={showToast}
-            />
-          ) : activeTab === 'devices' ? (
-            <DeviceTab
-              showToast={showToast}
-              currentUser={currentUser}
-            />
-          ) : activeTab === 'updates' ? (
-            <UpdateTab
-              showToast={showToast}
-              refreshTrigger={refreshTrigger}
-            />
-          ) : activeTab === 'banners' ? (
-            <BannerTab
-              showToast={showToast}
-              currentUser={currentUser}
-            />
-          ) : activeTab === 'services' ? (
-            <ServiceCatalogTab
-              showToast={showToast}
-              currentUser={currentUser}
-            />
-          ) : activeTab === 'about-us' ? (
-            <AboutUsTab
-              showToast={showToast}
-              currentUser={currentUser}
-            />
-          ) : activeTab === 'orders' ? (
-            <OrdersTab
-              showToast={showToast}
-              currentUser={currentUser}
-            />
-          ) : activeTab === 'quotations' ? (
-            <QuotationsTab
-              showToast={showToast}
-              currentUser={currentUser}
-              refreshTrigger={refreshTrigger}
-            />
-          ) : activeTab === 'customers' ? (
-            <CustomersTab
-              showToast={showToast}
-              currentUser={currentUser}
-              onOpenCustomerHub={() => setActiveTab('customer-requests')}
-            />
-          ) : activeTab === 'customer-requests' ? (
-            <CustomerServiceHubTab
-              showToast={showToast}
-              currentUser={currentUser}
-              refreshTrigger={refreshTrigger}
-              onNavigateToTab={(tab) => setActiveTab(tab as ActiveTab)}
-            />
-          ) : activeTab === 'accounts' ? (
-            <AccountsTab
-              showToast={showToast}
-              currentUser={currentUser}
-            />
-          ) : activeTab === 'notifications' ? (
-            <NotificationManagementTab
-              showToast={showToast}
-              refreshTrigger={refreshTrigger}
-            />
-          ) : activeTab === 'terminal' ? (
-            <TerminalTab
-              currentUser={currentUser}
-              showToast={showToast}
-            />
-          ) : activeTab === 'media-cleanup' ? (
-            <MediaCleanupTab
-              showToast={showToast}
-              refreshTrigger={refreshTrigger}
-            />
-          ) : activeTab === 'locations' ? (
-            <WarehouseTab
-              initialMode="LOCATIONS"
-              currentUser={currentUser}
-              showToast={showToast}
-            />
-          ) : (
-            <WarehouseTab
-              initialMode="ALL"
-              currentUser={currentUser}
-              showToast={showToast}
-            />
-          )}
-          </div>
+          <Suspense fallback={<TabLoadingFallback />}>
+            {!canAccessTab(currentUser, activeTab) && (
+              <div className="crm-tab-panel" role="alert">
+                Bạn chưa được cấp quyền sử dụng chức năng này. Chọn một mục được cấp quyền trong menu.
+              </div>
+            )}
+
+            {visitedTabs.map((tab) => {
+              if (tab === 'terminal' || !canAccessTab(currentUser, tab)) return null;
+              const isVisible = activeTab === tab;
+              return (
+                <div
+                  key={tab}
+                  className="crm-tab-panel"
+                  style={{ display: isVisible ? undefined : 'none' }}
+                >
+                  {tab === 'dashboard' ? (
+                    <DashboardTab
+                      setActiveTab={setActiveTab}
+                      showToast={showToast}
+                      currentUser={currentUser}
+                      onViewPersonalAttendance={setHistoryEmployee}
+                      currentMonth={currentMonth}
+                      currentYear={currentYear}
+                      refreshTrigger={refreshTrigger}
+                      rangeType={dashboardRangeType}
+                    />
+                  ) : tab === 'monthly' ? (
+                    <>
+                      <MonthlyStatsGrid
+                        totalStandardDays={scheduleConfig.standardWorkDays || 26}
+                        averagePresent={monthlyStats.averagePresent}
+                        totalLateCount={monthlyStats.totalLateCount}
+                        totalAbsentDays={monthlyStats.totalAbsentDays}
+                      />
+                      <MonthlyTab
+                        key={`${currentMonth}-${currentYear}`}
+                        filteredEmployees={filteredEmployees}
+                        searchTerm={searchTerm}
+                        setSearchTerm={setSearchTerm}
+                        currentMonth={currentMonth}
+                        currentYear={currentYear}
+                        loading={loading}
+                        handleExportExcel={handleExportExcel}
+                        setHistoryEmployee={setHistoryEmployee}
+                        showToast={showToast}
+                        scheduleConfig={scheduleConfig}
+                        monthHolidays={monthHolidays}
+                        onOpenScheduleTab={() => setActiveTab('schedule')}
+                      />
+                    </>
+                  ) : tab === 'daily' ? (
+                    <>
+                      <DailyStatsGrid
+                        total={dailyStats.total}
+                        onTime={dailyStats.onTime}
+                        lateEarly={dailyStats.lateEarly}
+                        absent={dailyStats.absent}
+                      />
+                      <DailyTab
+                        filteredDailyEmployees={filteredEmployees}
+                        dailyReportMap={dailyReportMap}
+                        searchTerm={searchTerm}
+                        setSearchTerm={setSearchTerm}
+                        selectedDate={selectedDate}
+                        dailyLoading={dailyLoading}
+                        setManualEmployee={setManualModalEmployee}
+                        setShowManualModal={(show) => { if (!show) setManualModalEmployee(null); }}
+                        scheduleConfig={scheduleConfig}
+                        selectedHoliday={selectedHoliday}
+                        onOpenScheduleTab={() => setActiveTab('schedule')}
+                      />
+                    </>
+                  ) : tab === 'schedule' ? (
+                    <ScheduleTab
+                      scheduleConfig={scheduleConfig}
+                      onConfigUpdated={setScheduleConfig}
+                      onScheduleDataChanged={() => {
+                        fetchMonthlyData();
+                        fetchDailyReport(selectedDate);
+                      }}
+                      employees={activeEmployees}
+                      currentMonth={currentMonth}
+                      currentYear={currentYear}
+                      showToast={showToast}
+                    />
+                  ) : tab === 'devices' ? (
+                    <DeviceTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                    />
+                  ) : tab === 'updates' ? (
+                    <UpdateTab
+                      showToast={showToast}
+                      refreshTrigger={refreshTrigger}
+                    />
+                  ) : tab === 'banners' ? (
+                    <BannerTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                    />
+                  ) : tab === 'services' ? (
+                    <ServiceCatalogTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                    />
+                  ) : tab === 'about-us' ? (
+                    <AboutUsTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                    />
+                  ) : tab === 'orders' ? (
+                    <OrdersTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                    />
+                  ) : tab === 'quotations' ? (
+                    <QuotationsTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                      refreshTrigger={refreshTrigger}
+                    />
+                  ) : tab === 'customers' ? (
+                    <CustomersTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                      onOpenCustomerHub={() => setActiveTab('customer-requests')}
+                    />
+                  ) : tab === 'customer-requests' ? (
+                    <CustomerServiceHubTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                      refreshTrigger={refreshTrigger}
+                      onNavigateToTab={(t) => setActiveTab(t as ActiveTab)}
+                    />
+                  ) : tab === 'accounts' ? (
+                    <AccountsTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                    />
+                  ) : tab === 'notifications' ? (
+                    <NotificationManagementTab
+                      showToast={showToast}
+                      refreshTrigger={refreshTrigger}
+                    />
+                  ) : tab === 'media-cleanup' ? (
+                    <MediaCleanupTab
+                      showToast={showToast}
+                      refreshTrigger={refreshTrigger}
+                    />
+                  ) : tab === 'locations' ? (
+                    <WarehouseTab
+                      initialMode="LOCATIONS"
+                      currentUser={currentUser}
+                      showToast={showToast}
+                    />
+                  ) : (
+                    <WarehouseTab
+                      initialMode="ALL"
+                      currentUser={currentUser}
+                      showToast={showToast}
+                    />
+                  )}
+                </div>
+              );
+            })}
+
+            {activeTab === 'terminal' && canAccessTab(currentUser, 'terminal') && (
+              <div className="crm-tab-panel">
+                <TerminalTab
+                  currentUser={currentUser}
+                  showToast={showToast}
+                />
+              </div>
+            )}
+          </Suspense>
         </div>
       </div>
 
+      <Suspense fallback={null}>
       {historyEmployee && (
         <HistoryModal
           employee={historyEmployee}
@@ -993,6 +1016,7 @@ function App() {
           }}
         />
       )}
+      </Suspense>
       <WebUpdateBanner />
     </div>
     </PermissionUserContext.Provider>

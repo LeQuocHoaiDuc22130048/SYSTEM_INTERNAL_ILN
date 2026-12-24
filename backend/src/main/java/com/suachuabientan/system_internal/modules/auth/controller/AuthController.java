@@ -8,10 +8,13 @@ import com.suachuabientan.system_internal.modules.auth.dto.request.ChangePasswor
 import com.suachuabientan.system_internal.modules.auth.dto.request.CreateSystemUserRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.DeleteAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.ForgotPasswordRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.GoogleLoginRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.LinkGoogleAccountRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.LoginRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RefreshTokenRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RegisterRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.RequestPasswordResetOtpRequest;
+import com.suachuabientan.system_internal.modules.auth.dto.request.SetPasswordRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateRolePermissionsRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateUserRoleRequest;
 import com.suachuabientan.system_internal.modules.auth.dto.request.UpdateUserStatusRequest;
@@ -68,6 +71,35 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> login(
             @Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(ApiResponse.success(authService.login(request)));
+    }
+
+    @Operation(summary = "Đăng nhập / Tự động tạo tài khoản khách hàng bằng Google ID Token")
+    @PostMapping("/google")
+    public ResponseEntity<ApiResponse<LoginResponse>> loginWithGoogle(
+            @Valid @RequestBody GoogleLoginRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(authService.loginWithGoogle(request)));
+    }
+
+    @Operation(summary = "Liên kết tài khoản Google vào tài khoản khách hàng hiện tại")
+    @PostMapping("/google/link")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<LoginResponse.UserInfo>> linkGoogleAccount(
+            @Valid @RequestBody LinkGoogleAccountRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                authService.linkGoogleAccount(userDetails.getUserId(), request),
+                "Liên kết tài khoản Google thành công"
+        ));
+    }
+
+    @Operation(summary = "Thiết lập mật khẩu cho tài khoản đăng nhập Google chưa có mật khẩu")
+    @PostMapping("/set-password")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<Void>> setPassword(
+            @Valid @RequestBody SetPasswordRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        authService.setPassword(userDetails.getUserId(), request);
+        return ResponseEntity.ok(ApiResponse.success(null, "Thiết lập mật khẩu thành công"));
     }
 
     @Operation(summary = "Làm mới access token bằng refresh token")

@@ -29,6 +29,8 @@ class User {
   final String? department;
   final String? phone;
   final bool faceEnrolled;
+  final bool hasPassword;
+  final bool googleLinked;
   final Set<AppPermission>? permissions;
 
   User({
@@ -43,6 +45,8 @@ class User {
     this.department,
     this.phone,
     this.faceEnrolled = false,
+    this.hasPassword = true,
+    this.googleLinked = false,
     this.permissions,
   });
 
@@ -86,28 +90,32 @@ class User {
 
   factory User.fromLoginJson(Map<String, dynamic> json) {
     final username = json['username']?.toString() ?? '';
+    final emailRaw = json['email']?.toString().trim();
     return User(
       id: json['id']?.toString() ?? '',
       username: username,
       name: json['fullName']?.toString() ?? username,
-      email: username,
+      email: (emailRaw != null && emailRaw.isNotEmpty) ? emailRaw : username,
       employeeId: '',
       role: roleFromBackend(json['role']?.toString()),
       status: statusFromBackend(json['status']?.toString()),
       avatar: json['avatarUrl']?.toString(),
       department: json['department']?.toString(),
       faceEnrolled: json['faceEnrolled'] == true,
+      hasPassword: json['hasPassword'] != false,
+      googleLinked: json['googleLinked'] == true,
       permissions: permissionsFromBackend(json['permissions']),
     );
   }
 
   factory User.fromJson(Map<String, dynamic> json) {
     final username = json['username']?.toString() ?? '';
+    final emailRaw = json['email']?.toString().trim();
     return User(
       id: json['id']?.toString() ?? '',
       username: username,
       name: json['fullName']?.toString() ?? username,
-      email: username,
+      email: (emailRaw != null && emailRaw.isNotEmpty) ? emailRaw : username,
       employeeId: json['employeeCode']?.toString() ?? '',
       role: roleFromBackend(json['role']?.toString()),
       status: statusFromBackend(json['status']?.toString()),
@@ -115,6 +123,8 @@ class User {
       department: json['department']?.toString(),
       phone: json['phone']?.toString(),
       faceEnrolled: json['faceEnrolled'] == true,
+      hasPassword: json['hasPassword'] != false,
+      googleLinked: json['googleLinked'] == true,
       permissions: permissionsFromBackend(json['permissions']),
     );
   }
@@ -151,6 +161,8 @@ class User {
     String? department,
     String? phone,
     bool? faceEnrolled,
+    bool? hasPassword,
+    bool? googleLinked,
     Set<AppPermission>? permissions,
   }) {
     return User(
@@ -165,6 +177,8 @@ class User {
       department: department ?? this.department,
       phone: phone ?? this.phone,
       faceEnrolled: faceEnrolled ?? this.faceEnrolled,
+      hasPassword: hasPassword ?? this.hasPassword,
+      googleLinked: googleLinked ?? this.googleLinked,
       permissions: permissions ?? this.permissions,
     );
   }
@@ -182,6 +196,8 @@ class User {
       'department': department,
       'phone': phone,
       'faceEnrolled': faceEnrolled,
+      'hasPassword': hasPassword,
+      'googleLinked': googleLinked,
       'permissions': permissions?.map((p) => p.backendCode).toList(),
     };
   }

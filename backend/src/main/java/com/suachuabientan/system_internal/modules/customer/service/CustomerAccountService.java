@@ -65,6 +65,7 @@ public class CustomerAccountService {
                 .passwordHash(passwordEncoder.encode(request.password()))
                 .fullName(request.contactName().strip())
                 .phone(phone)
+                .email(email)
                 .role(UserRole.CUSTOMER)
                 .status(UserStatus.ACTIVE)
                 .faceEnrolled(false)
@@ -99,7 +100,7 @@ public class CustomerAccountService {
                 customerId, savedUser.getId(), username, actorUserId);
 
         return new CustomerAccountCreatedResponse(
-                toResponse(savedAccount, username),
+                toResponse(savedAccount, savedUser),
                 request.password(),
                 message.strip()
         );
@@ -117,11 +118,7 @@ public class CustomerAccountService {
                 .collect(Collectors.toMap(UserEntity::getId, Function.identity()));
 
         return accounts.stream()
-                .map(acc -> {
-                    UserEntity user = userMap.get(acc.getUserId());
-                    String username = user != null ? user.getUsername() : "";
-                    return toResponse(acc, username);
-                })
+                .map(acc -> toResponse(acc, userMap.get(acc.getUserId())))
                 .toList();
     }
 
@@ -135,7 +132,7 @@ public class CustomerAccountService {
         userRepository.save(user);
 
         log.info("Reset mật khẩu tài khoản khách hàng: customerId={}, accountId={}, by={}", customerId, accountId, actorUserId);
-        return toResponse(account, user.getUsername());
+        return toResponse(account, user);
     }
 
     @Transactional
@@ -152,7 +149,7 @@ public class CustomerAccountService {
 
         log.info("Cập nhật trạng thái tài khoản khách hàng: customerId={}, accountId={}, active={}, by={}",
                 customerId, accountId, active, actorUserId);
-        return toResponse(account, user.getUsername());
+        return toResponse(account, user);
     }
 
     private CustomerAccount findAccount(UUID customerId, UUID accountId) {
@@ -164,18 +161,20 @@ public class CustomerAccountService {
         return account;
     }
 
-    private CustomerAccountResponse toResponse(CustomerAccount account, String username) {
+    private CustomerAccountResponse toResponse(CustomerAccount account, UserEntity user) {
         return new CustomerAccountResponse(
                 account.getId(),
                 account.getUserId(),
                 account.getCustomerId(),
-                username,
+                user != null ? user.getUsername() : "",
                 account.getContactName(),
                 account.getPhone(),
                 account.getEmail(),
                 account.isActive(),
                 account.isMustChangePassword(),
-                account.getCreatedAt()
+                account.getCreatedAt(),
+                user != null && user.isGoogleLinked(),
+                user == null || user.hasPassword()
         );
     }
 }

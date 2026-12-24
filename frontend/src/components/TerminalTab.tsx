@@ -42,7 +42,7 @@ interface CommandHistoryItem {
 
 interface TerminalTabProps {
   currentUser: UserInfo | null;
-  showToast?: (type: 'success' | 'error' | 'warning' | 'info', title: string, message: string) => void;
+  showToast?: (message: string) => void;
 }
 
 const CATEGORIES = [
@@ -86,6 +86,13 @@ export const TerminalTab: React.FC<TerminalTabProps> = ({ currentUser, showToast
   const terminalBodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const unmountedRef = useRef<boolean>(false);
+  const isPausedRef = useRef<boolean>(isPaused);
+
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
 
   // Auto-scroll to bottom when new entries arrive
   useEffect(() => {
@@ -113,12 +120,19 @@ export const TerminalTab: React.FC<TerminalTabProps> = ({ currentUser, showToast
     // Fetch initial historical activities (50 items)
     fetchRecentActivities();
 
-    // Start SSE stream
-    setupEventSource();
+    // Start SSE stream using short-lived one-time ticket (never puts JWT in URL)
+    unmountedRef.current = false;
+    void setupEventSource();
 
     return () => {
+      unmountedRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
+        eventSourceRef.current = null;
       }
     };
   }, []);
@@ -145,61 +159,88 @@ export const TerminalTab: React.FC<TerminalTabProps> = ({ currentUser, showToast
     }
   };
 
-  const setupEventSource = () => {
+  const setupEventSource = async () => {
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
+      eventSourceRef.current = null;
     }
 
     const token = localStorage.getItem('accessToken');
-    if (!token) {
+    if (!token || unmountedRef.current) {
       setIsConnected(false);
       return;
     }
 
-    const url = `/api/v1/terminal/stream?token=${encodeURIComponent(token)}`;
-    const es = new EventSource(url);
-    eventSourceRef.current = es;
-
-    es.onopen = () => {
-      setIsConnected(true);
-      addSystemEntry('✓ Đã thiết lập kết nối thời gian thực với máy chủ (SSE Active).');
-    };
-
-    es.addEventListener('activity', (event: MessageEvent) => {
-      try {
-        const act: SystemActivityDto = JSON.parse(event.data);
-        if (!isPaused) {
-          setEntries(prev => {
-            // Keep maximum 500 items to avoid UI lag
-            const next = [
-              ...prev,
-              {
-                type: 'activity',
-                id: act.id || String(Date.now() + Math.random()),
-                timestamp: formatTime(act.timestamp),
-                activity: act,
-              } as CommandHistoryItem,
-            ];
-            if (next.length > 500) {
-              return next.slice(next.length - 500);
-            }
-            return next;
-          });
-        }
-      } catch (e) {
-        console.error('Lỗi phân tích cú pháp sự kiện activity:', e);
+    try {
+      const ticketRes = await fetch('/api/v1/terminal/stream-ticket', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      if (!ticketRes.ok || unmountedRef.current) {
+        setIsConnected(false);
+        return;
       }
-    });
+      const ticketJson = await ticketRes.json();
+      const ticket: string | undefined = ticketJson?.data?.ticket;
+      if (!ticket || unmountedRef.current) {
+        setIsConnected(false);
+        return;
+      }
 
-    es.onerror = () => {
-      setIsConnected(false);
-      // Wait before attempting reconnection
-      setTimeout(() => {
-        if (!isPaused && eventSourceRef.current?.readyState === EventSource.CLOSED) {
-          setupEventSource();
+      const url = `/api/v1/terminal/stream?ticket=${encodeURIComponent(ticket)}`;
+      const es = new EventSource(url);
+      eventSourceRef.current = es;
+
+      es.onopen = () => {
+        setIsConnected(true);
+        addSystemEntry('✓ Đã thiết lập kết nối thời gian thực với máy chủ (SSE Active).');
+      };
+
+      es.addEventListener('activity', (event: MessageEvent) => {
+        try {
+          const act: SystemActivityDto = JSON.parse(event.data);
+          if (!isPausedRef.current) {
+            setEntries(prev => {
+              // Keep maximum 500 items to avoid UI lag
+              const next = [
+                ...prev,
+                {
+                  type: 'activity',
+                  id: act.id || String(Date.now() + Math.random()),
+                  timestamp: formatTime(act.timestamp),
+                  activity: act,
+                } as CommandHistoryItem,
+              ];
+              if (next.length > 500) {
+                return next.slice(next.length - 500);
+              }
+              return next;
+            });
+          }
+        } catch (e) {
+          console.error('Lỗi phân tích cú pháp sự kiện activity:', e);
         }
-      }, 5000);
-    };
+      });
+
+      es.onerror = () => {
+        setIsConnected(false);
+        es.close();
+        if (eventSourceRef.current === es) {
+          eventSourceRef.current = null;
+        }
+        if (!unmountedRef.current && reconnectTimerRef.current === null) {
+          reconnectTimerRef.current = window.setTimeout(() => {
+            reconnectTimerRef.current = null;
+            if (!unmountedRef.current && !isPausedRef.current) {
+              void setupEventSource();
+            }
+          }, 5000);
+        }
+      };
+    } catch (err) {
+      console.error('Không thể cấp ticket kết nối SSE:', err);
+      setIsConnected(false);
+    }
   };
 
   const addSystemEntry = (text: string) => {
@@ -386,7 +427,7 @@ export const TerminalTab: React.FC<TerminalTabProps> = ({ currentUser, showToast
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     if (showToast) {
-      showToast('success', 'Đã tải nhật ký', 'Đã lưu tệp nhật ký Terminal thành công.');
+      showToast('Đã lưu tệp nhật ký Terminal thành công.');
     }
   };
 

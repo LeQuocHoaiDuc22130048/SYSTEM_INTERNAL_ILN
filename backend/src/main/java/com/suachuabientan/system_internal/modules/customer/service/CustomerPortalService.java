@@ -84,6 +84,17 @@ public class CustomerPortalService {
     private RepairOrderConfirmationRepository confirmationRepository;
     private RepairQuotationItemRepository quotationItemRepository;
     private RepairWorkflowService repairWorkflowService;
+    private CustomerMergeService customerMergeService;
+
+    private static final int MAX_LINK_ATTEMPTS = 5;
+    private static final long LINK_ATTEMPT_WINDOW_MS = 15 * 60 * 1000L;
+    private final java.util.concurrent.ConcurrentHashMap<UUID, java.util.Deque<Long>> linkFailedAttempts =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCustomerMergeService(CustomerMergeService customerMergeService) {
+        this.customerMergeService = customerMergeService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationService(NotificationService notificationService) {
@@ -131,14 +142,186 @@ public class CustomerPortalService {
                 user.getUsername(),
                 account.getContactName() != null ? account.getContactName() : user.getFullName(),
                 account.getPhone() != null ? account.getPhone() : user.getPhone(),
-                account.getEmail(),
+                account.getEmail() != null ? account.getEmail() : user.getEmail(),
                 user.getAvatarUrl(),
                 customer.getId(),
                 customer.getCustomerCode(),
                 customer.getCustomerName(),
                 customer.getAddress(),
-                customer.getTaxCode()
+                customer.getTaxCode(),
+                user.hasPassword(),
+                user.isGoogleLinked(),
+                user.isGoogleLinked() ? user.getEmail() : null
         );
+    }
+
+    /**
+     * Lớp 2: Khách hàng tự liên kết tài khoản hiện tại vào hồ sơ khách hàng cũ đã có tại xưởng
+     * thông qua xác minh Số điện thoại + Mã đơn sửa chữa bất kỳ thuộc hồ sơ đó.
+     * Có rate-limit chống dò brute-force, tự động gộp dữ liệu hồ sơ tạm (nếu rỗng tài khoản khác),
+     * và gửi thông báo cho tài khoản chính hiện có + quản lý.
+     */
+    @Transactional
+    public CustomerAccountProfileResponse linkExistingProfile(UUID userId, LinkExistingCustomerProfileRequest request) {
+        enforceLinkRateLimit(userId);
+
+        CustomerAccount currentAccount = customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId)
+                .orElseThrow(() -> new BusinessException("Tài khoản chưa được liên kết hồ sơ khách hàng hoặc đã bị khóa", 403));
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản: " + userId));
+
+        String normalizedOrderCode = request.orderCode() != null ? request.orderCode().trim() : "";
+        String normalizedInputPhone = normalizeVietnamPhone(request.phone());
+        if (normalizedOrderCode.isEmpty() || normalizedInputPhone.length() < 9) {
+            recordFailedLinkAttempt(userId);
+            throw new BusinessException("Vui lòng nhập đầy đủ số điện thoại hợp lệ và mã đơn sửa chữa", 400);
+        }
+
+        RepairOrder order = repairOrderRepository.findByOrderCodeIgnoreCaseAndIsDeletedFalse(normalizedOrderCode)
+                .orElse(null);
+        if (order == null || order.getCustomerId() == null) {
+            recordFailedLinkAttempt(userId);
+            throw new BusinessException("Không tìm thấy đơn sửa chữa phù hợp với số điện thoại này", 400);
+        }
+
+        Customer targetCustomer = customerRepository.findByIdAndIsDeletedFalse(order.getCustomerId())
+                .orElse(null);
+        if (targetCustomer == null || !targetCustomer.isActive()) {
+            recordFailedLinkAttempt(userId);
+            throw new BusinessException("Hồ sơ khách hàng của đơn sửa chữa này không còn hoạt động", 400);
+        }
+
+        String orderPhone = normalizeVietnamPhone(order.getCustomerPhone());
+        String customerPhone = normalizeVietnamPhone(targetCustomer.getPhone());
+        boolean phoneMatched = (!orderPhone.isEmpty() && orderPhone.equals(normalizedInputPhone))
+                || (!customerPhone.isEmpty() && customerPhone.equals(normalizedInputPhone));
+        if (!phoneMatched) {
+            recordFailedLinkAttempt(userId);
+            throw new BusinessException("Số điện thoại không khớp với mã đơn sửa chữa đã nhập", 400);
+        }
+
+        if (targetCustomer.getId().equals(currentAccount.getCustomerId())) {
+            throw new BusinessException("Tài khoản của bạn đã được liên kết với hồ sơ khách hàng này", 400);
+        }
+
+        linkFailedAttempts.remove(userId);
+
+        UUID previousCustomerId = currentAccount.getCustomerId();
+        List<CustomerAccount> existingTargetAccounts = customerAccountRepository
+                .findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(targetCustomer.getId())
+                .stream()
+                .filter(CustomerAccount::isActive)
+                .toList();
+
+        currentAccount.setCustomerId(targetCustomer.getId());
+        currentAccount.setPrimary(existingTargetAccounts.isEmpty());
+        if (currentAccount.getPhone() == null || currentAccount.getPhone().isBlank()) {
+            currentAccount.setPhone(targetCustomer.getPhone() != null ? targetCustomer.getPhone() : request.phone().trim());
+        }
+        customerAccountRepository.save(currentAccount);
+
+        if (user.getPhone() == null || user.getPhone().isBlank()) {
+            user.setPhone(currentAccount.getPhone());
+            userRepository.save(user);
+        }
+
+        if ((targetCustomer.getEmail() == null || targetCustomer.getEmail().isBlank())
+                && currentAccount.getEmail() != null && !currentAccount.getEmail().isBlank()) {
+            targetCustomer.setEmail(currentAccount.getEmail().trim());
+            customerRepository.save(targetCustomer);
+        }
+
+        if (customerMergeService != null) {
+            customerMergeService.mergeAndArchiveTemporaryCustomer(
+                    previousCustomerId, targetCustomer.getId(), currentAccount.getId(), userId);
+        }
+
+        notifyProfileLinked(user, targetCustomer, existingTargetAccounts, order.getOrderCode());
+        log.info("Khách hàng tự liên kết hồ sơ cũ thành công: userId={}, fromCustomer={} -> toCustomer={}, orderCode={}",
+                userId, previousCustomerId, targetCustomer.getId(), order.getOrderCode());
+
+        return getAccountProfile(userId);
+    }
+
+    private void enforceLinkRateLimit(UUID userId) {
+        long now = System.currentTimeMillis();
+        java.util.Deque<Long> attempts = linkFailedAttempts.get(userId);
+        if (attempts == null) return;
+        synchronized (attempts) {
+            while (!attempts.isEmpty() && now - attempts.peekFirst() > LINK_ATTEMPT_WINDOW_MS) {
+                attempts.pollFirst();
+            }
+            if (attempts.size() >= MAX_LINK_ATTEMPTS) {
+                throw new BusinessException("Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.", 429);
+            }
+        }
+    }
+
+    private void recordFailedLinkAttempt(UUID userId) {
+        long now = System.currentTimeMillis();
+        java.util.Deque<Long> attempts = linkFailedAttempts.computeIfAbsent(userId, k -> new java.util.ArrayDeque<>());
+        synchronized (attempts) {
+            while (!attempts.isEmpty() && now - attempts.peekFirst() > LINK_ATTEMPT_WINDOW_MS) {
+                attempts.pollFirst();
+            }
+            attempts.addLast(now);
+        }
+    }
+
+    private String normalizeVietnamPhone(String raw) {
+        String digits = extractDigits(raw);
+        if (digits.startsWith("84") && digits.length() >= 11) {
+            return "0" + digits.substring(2);
+        }
+        return digits;
+    }
+
+    private void notifyProfileLinked(
+            UserEntity actorUser,
+            Customer targetCustomer,
+            List<CustomerAccount> existingTargetAccounts,
+            String orderCode) {
+        if (notificationService == null) {
+            return;
+        }
+        String accountLabel = actorUser.getEmail() != null && !actorUser.getEmail().isBlank()
+                ? actorUser.getEmail()
+                : actorUser.getUsername();
+        String title = "Có tài khoản mới liên kết vào hồ sơ khách hàng";
+        String body = String.format(
+                "Tài khoản %s (%s) vừa liên kết vào hồ sơ %s (%s) bằng mã đơn %s.",
+                actorUser.getFullName(), accountLabel, targetCustomer.getCustomerName(), targetCustomer.getCustomerCode(), orderCode
+        );
+        try {
+            for (CustomerAccount acc : existingTargetAccounts) {
+                if (!acc.getUserId().equals(actorUser.getId())) {
+                    notificationService.sendToUser(
+                            acc.getUserId(),
+                            NotificationType.SYSTEM_ANNOUNCEMENT,
+                            title,
+                            body,
+                            "CUSTOMER",
+                            targetCustomer.getId().toString(),
+                            true
+                    );
+                }
+            }
+            notificationService.sendToRoles(
+                    List.of(
+                            com.suachuabientan.system_internal.modules.auth.enums.UserRole.SUPER_ADMIN,
+                            com.suachuabientan.system_internal.modules.auth.enums.UserRole.ADMIN,
+                            com.suachuabientan.system_internal.modules.auth.enums.UserRole.MANAGER
+                    ),
+                    NotificationType.SYSTEM_ANNOUNCEMENT,
+                    title,
+                    body,
+                    "CUSTOMER",
+                    targetCustomer.getId().toString(),
+                    false
+            );
+        } catch (Exception ex) {
+            log.warn("Không thể gửi thông báo liên kết hồ sơ khách hàng {}: {}", targetCustomer.getId(), ex.getMessage());
+        }
     }
 
     @Transactional

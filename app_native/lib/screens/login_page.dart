@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../app/app_routes.dart';
+import '../services/google_auth_service.dart';
 import '../theme/app_motion.dart';
 import '../theme/app_typography.dart';
 import '../utils/api_client.dart';
@@ -22,6 +24,7 @@ class LoginAssets {
 
   static const String logo = 'assets/images/app_logo.png';
   static const String heroScene = 'assets/images/login_hero_bg.png';
+  static const String googleIcon = 'assets/icons/google.svg';
 
   static const List<String> all = [
     logo,
@@ -78,7 +81,10 @@ class _LoginPageState extends State<LoginPage> {
   late _AuthViewMode _viewMode;
   String _error = '';
   bool _loading = false;
+  bool _googleLoading = false;
   bool _precached = false;
+
+  bool get _isBusy => _loading || _googleLoading;
 
   bool get _isLogin => _viewMode == _AuthViewMode.login;
   bool get _isOpenedDirectlyToForm => widget.initialAuthMode != null;
@@ -304,6 +310,68 @@ class _LoginPageState extends State<LoginPage> {
         _error = kDebugMode
             ? error.toString()
             : 'Không thể đăng nhập. Vui lòng thử lại.';
+      });
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    setState(() {
+      _error = '';
+    });
+
+    final hasInternet = await Provider.of<NetworkProvider>(
+      context,
+      listen: false,
+    ).checkNow();
+    if (!hasInternet) {
+      setState(() {
+        _error = 'Thiết bị đang mất kết nối internet. Vui lòng kiểm tra mạng.';
+      });
+      return;
+    }
+
+    setState(() {
+      _googleLoading = true;
+    });
+
+    try {
+      await auth.loginWithGoogle();
+      if (!mounted) return;
+      setState(() {
+        _googleLoading = false;
+        _error = '';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đăng nhập Google thành công! Chào mừng ${auth.currentUser?.name ?? 'Quý khách'}.',
+          ),
+        ),
+      );
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.home,
+        (route) => false,
+      );
+    } on GoogleAuthCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _googleLoading = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _googleLoading = false;
+        _error = error.message;
+      });
+    } catch (error) {
+      debugPrint('[AUTH] Google sign-in unexpected error: $error');
+      if (!mounted) return;
+      setState(() {
+        _googleLoading = false;
+        _error = kDebugMode
+            ? error.toString()
+            : 'Không thể đăng nhập bằng Google. Vui lòng thử lại.';
       });
     }
   }
@@ -952,177 +1020,117 @@ class _LoginPageState extends State<LoginPage> {
     return pageBody;
   }
 
-  /// Màn hình nhập thông tin Đăng nhập / Đăng ký khách hàng trên di động.
+  /// Màn hình nhập thông tin Đăng nhập / Đăng ký khách hàng trên di động (thiết kế tối giản sáng sạch theo mockup).
   Widget _buildMobileAuthFormLayout({
     required double maxWidth,
     required double maxHeight,
   }) {
     final isCompactHeight = maxHeight < 640;
-    final headerMinHeight = math.min(
-      isCompactHeight ? 68.0 : 112.0,
-      maxHeight * 0.25,
-    );
-    final sheetMaxHeight = math.max(0.0, maxHeight - headerMinHeight);
-    const sheetOverlap = 32.0;
 
-    return Column(
-      children: [
-        // Phần ảnh nền phía trên tự co giãn sát xuống mép trên của modal (không bao giờ hở khoảng trống)
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                bottom: -sheetOverlap,
-                child: IgnorePointer(
-                  child: Image.asset(
-                    LoginAssets.heroScene,
-                    key: LoginPage.heroSceneKey,
-                    width: double.infinity,
-                    height: double.infinity,
-                    fit: BoxFit.fitWidth,
-                    alignment: Alignment.bottomCenter,
-                    gaplessPlayback: true,
-                    excludeFromSemantics: true,
+    return ColoredBox(
+      color: const Color(0xFFFAFBFD),
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewportConstraints) {
+            return SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                24,
+                isCompactHeight ? 8 : 14,
+                24,
+                isCompactHeight ? 16 : 24,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: math.max(
+                    0.0,
+                    viewportConstraints.maxHeight -
+                        (isCompactHeight ? 24 : 38),
                   ),
                 ),
-              ),
-
-              // Lớp sương sáng nhẹ phía trên để logo & nút quay lại luôn rõ nét
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.0, 0.35, 0.70],
-                        colors: [
-                          const Color(0xFFECF3FE).withValues(alpha: 0.78),
-                          const Color(0xFFEDF4FE).withValues(alpha: 0.32),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Thanh đầu trang: Nút quay lại (khi vào từ màn chào mừng) + Logo thương hiệu
-              SafeArea(
-                bottom: false,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      isCompactHeight ? 6 : 12,
-                      16,
-                      8,
-                    ),
-                    child: SizedBox(
-                      height: isCompactHeight ? 42 : 50,
-                      child: Stack(
-                        alignment: Alignment.center,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Thanh điều hướng trên cùng: nút quay lại bên trái / nút đóng bên phải
+                    SizedBox(
+                      height: 40,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           if (!_isOpenedDirectlyToForm)
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: InkWell(
-                                key: LoginPage.authBackButtonKey,
-                                onTap: _loading ? null : _handleFormBack,
-                                borderRadius: BorderRadius.circular(20),
-                                child: Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.92),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: const Color(0xFFD8E5F8),
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: const Color(0xFF15429E)
-                                            .withValues(alpha: 0.08),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
+                            InkWell(
+                              key: LoginPage.authBackButtonKey,
+                              onTap: _isBusy ? null : _handleFormBack,
+                              borderRadius: BorderRadius.circular(20),
+                              child: const SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Icon(
                                     LucideIcons.chevronLeft,
-                                    size: 20,
+                                    size: 24,
                                     color: Color(0xFF162B65),
                                   ),
                                 ),
                               ),
-                            ),
-                          _buildBrandLockup(
-                            logoHeight: isCompactHeight ? 32 : 38,
-                            fontSize: isCompactHeight ? 15 : 17,
-                          ),
+                            )
+                          else
+                            const SizedBox(width: 40),
+                          if (_isOpenedDirectlyToForm)
+                            InkWell(
+                              key: const Key('btn-auth-close'),
+                              onTap: _closeAuthModal,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFF1F5FC),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  LucideIcons.x,
+                                  size: 18,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            )
+                          else
+                            const SizedBox(width: 40),
                         ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
 
-        // Bottom Sheet trắng chứa biểu mẫu đăng nhập / đăng ký (luôn chạm sát nền ảnh phía trên)
-        Container(
-          width: double.infinity,
-          constraints: BoxConstraints(maxHeight: sheetMaxHeight),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(30),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF15429E).withValues(alpha: 0.12),
-                blurRadius: 30,
-                offset: const Offset(0, -6),
-              ),
-            ],
-          ),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4.5,
-                    margin: const EdgeInsets.only(top: 12, bottom: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD0DCEB),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(24, 6, 24, 20),
-                    child: Center(
+                    // Nội dung chính căn giữa
+                    Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 460),
-                        child: _buildAuthFormContent(isDesktop: false),
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(height: isCompactHeight ? 4 : 10),
+                            _buildBrandLockup(
+                              logoHeight: isCompactHeight ? 38 : 48,
+                              fontSize: isCompactHeight ? 16 : 19,
+                            ),
+                            SizedBox(height: isCompactHeight ? 16 : 24),
+                            _buildAuthFormContent(isDesktop: false),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+
+                    // Giữ khoảng cân đối dưới cùng
+                    SizedBox(height: isCompactHeight ? 4 : 12),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 
@@ -1286,137 +1294,141 @@ class _LoginPageState extends State<LoginPage> {
 
   Widget _buildAuthFormContent({required bool isDesktop}) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (isDesktop && !_isOpenedDirectlyToForm) ...[
-              InkWell(
-                key: LoginPage.authBackButtonKey,
-                onTap: _loading ? null : _handleFormBack,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  margin: const EdgeInsets.only(right: 12, top: 2),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF1F5FC),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    LucideIcons.chevronLeft,
-                    size: 18,
-                    color: Color(0xFF162B65),
-                  ),
-                ),
-              ),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _isLogin ? 'Đăng nhập' : 'Đăng ký tài khoản khách hàng',
-                    style: AppTypography.primary(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF132668),
-                      letterSpacing: -0.3,
-                      height: 1.2,
+        if (isDesktop && (!_isOpenedDirectlyToForm || _isOpenedDirectlyToForm)) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              if (!_isOpenedDirectlyToForm)
+                InkWell(
+                  key: LoginPage.authBackButtonKey,
+                  onTap: _isBusy ? null : _handleFormBack,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF1F5FC),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      LucideIcons.chevronLeft,
+                      size: 18,
+                      color: Color(0xFF162B65),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _isLogin
-                        ? 'Nhập thông tin tài khoản để tiếp tục'
-                        : 'Tạo tài khoản để theo dõi sửa chữa & bảo hành',
-                    style: AppTypography.primary(
-                      fontSize: 13,
-                      color: const Color(0xFF5A6B8C),
+                )
+              else
+                const SizedBox(width: 36),
+              if (_isOpenedDirectlyToForm)
+                InkWell(
+                  key: const Key('btn-auth-close'),
+                  onTap: _closeAuthModal,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF1F5FC),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      LucideIcons.x,
+                      size: 18,
+                      color: Color(0xFF475569),
                     ),
                   ),
-                ],
-              ),
-            ),
-            if (_isOpenedDirectlyToForm) ...[
-              const SizedBox(width: 8),
-              InkWell(
-                key: const Key('btn-auth-close'),
-                onTap: _closeAuthModal,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF1F5FC),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    LucideIcons.x,
-                    size: 18,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-              ),
+                )
+              else
+                const SizedBox(width: 36),
             ],
-          ],
+          ),
+          const SizedBox(height: 6),
+        ],
+
+        // Tiêu đề & phụ đề căn giữa theo mockup
+        Text(
+          _isLogin ? 'Đăng nhập' : 'Đăng ký tài khoản khách hàng',
+          textAlign: TextAlign.center,
+          style: AppTypography.primary(
+            fontSize: _isLogin ? 24 : 21,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF132668),
+            letterSpacing: -0.3,
+            height: 1.22,
+          ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 6),
+        Text(
+          _isLogin
+              ? 'Vui lòng nhập thông tin tài khoản'
+              : 'Tạo tài khoản để theo dõi sửa chữa & bảo hành',
+          textAlign: TextAlign.center,
+          style: AppTypography.primary(
+            fontSize: 13.8,
+            color: const Color(0xFF5A6B8C),
+          ),
+        ),
+        const SizedBox(height: 26),
 
         AnimatedSize(
           duration: AppMotion.resolveDuration(context, AppMotion.normal),
           curve: AppMotion.easeStandard,
           alignment: Alignment.topCenter,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (!_isLogin) ...[
                 _buildInputField(
                   label: 'Họ và tên',
-                  hint: 'Nhập họ và tên của bạn...',
+                  hint: 'Họ và tên',
                   controller: _fullNameController,
                   icon: LucideIcons.userCheck,
+                  showTopLabel: false,
                   textInputAction: TextInputAction.next,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 13),
                 _buildInputField(
                   label: 'Số điện thoại',
-                  hint: 'Nhập số điện thoại (10–11 số)...',
+                  hint: 'Số điện thoại',
                   controller: _phoneController,
                   icon: LucideIcons.phone,
+                  showTopLabel: false,
                   keyboardType: TextInputType.phone,
                   textInputAction: TextInputAction.next,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 13),
                 _buildInputField(
                   label: 'Địa chỉ',
-                  hint: 'Nhập địa chỉ liên hệ...',
+                  hint: 'Địa chỉ',
                   controller: _addressController,
                   icon: LucideIcons.mapPin,
+                  showTopLabel: false,
                   textInputAction: TextInputAction.next,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 13),
               ],
               _buildInputField(
                 label: 'Tên đăng nhập',
-                hint: 'Nhập tên đăng nhập...',
+                hint: 'Tên đăng nhập',
                 controller: _usernameController,
                 icon: LucideIcons.user,
+                showTopLabel: false,
                 textInputAction: TextInputAction.next,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 13),
               _buildInputField(
                 label: 'Mật khẩu',
-                hint: 'Nhập mật khẩu...',
+                hint: 'Mật khẩu',
                 controller: _passwordController,
                 icon: LucideIcons.lock,
+                showTopLabel: false,
                 isPassword: true,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) {
-                  if (!_loading) {
+                  if (!_isBusy) {
                     if (_isLogin) {
                       _handleLogin();
                     } else {
@@ -1430,13 +1442,15 @@ class _LoginPageState extends State<LoginPage> {
         ),
 
         if (_isLogin) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           _buildForgotPasswordButton(),
+        ] else ...[
+          const SizedBox(height: 20),
         ],
-        const SizedBox(height: 18),
 
         // Thông báo lỗi
         if (_error.isNotEmpty) ...[
+          const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1482,11 +1496,15 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+        ] else if (_isLogin) ...[
+          const SizedBox(height: 12),
         ],
 
         _buildSubmitButton(),
-        const SizedBox(height: 18),
+        const SizedBox(height: 24),
+        _buildSocialGoogleSection(),
+        const SizedBox(height: 24),
         _buildToggleModeButton(),
       ],
     );
@@ -1497,6 +1515,7 @@ class _LoginPageState extends State<LoginPage> {
     required String hint,
     required TextEditingController controller,
     required IconData icon,
+    bool showTopLabel = true,
     bool isPassword = false,
     bool? obscurePassword,
     VoidCallback? onTogglePassword,
@@ -1507,16 +1526,18 @@ class _LoginPageState extends State<LoginPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: AppTypography.primary(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF283A63),
-            letterSpacing: 0.1,
+        if (showTopLabel) ...[
+          Text(
+            label,
+            style: AppTypography.primary(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF283A63),
+              letterSpacing: 0.1,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
+          const SizedBox(height: 6),
+        ],
         TextField(
           controller: controller,
           obscureText: isPassword && (obscurePassword ?? !_showPassword),
@@ -1529,10 +1550,17 @@ class _LoginPageState extends State<LoginPage> {
           ),
           decoration: InputDecoration(
             hintText: hint,
-            prefixIcon: Icon(
-              icon,
-              size: 19,
-              color: const Color(0xFF7B8EAD),
+            prefixIcon: Padding(
+              padding: const EdgeInsets.only(left: 14, right: 10),
+              child: Icon(
+                icon,
+                size: 19,
+                color: const Color(0xFF334770),
+              ),
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 44,
+              minHeight: 44,
             ),
             suffixIcon: isPassword
                 ? IconButton(
@@ -1540,41 +1568,41 @@ class _LoginPageState extends State<LoginPage> {
                       (obscurePassword ?? !_showPassword)
                           ? LucideIcons.eye
                           : LucideIcons.eyeOff,
-                      size: 18,
-                      color: const Color(0xFF7B8EAD),
+                      size: 19,
+                      color: const Color(0xFF334770),
                     ),
                     onPressed: onTogglePassword ??
                         () => setState(() => _showPassword = !_showPassword),
                   )
                 : null,
             hintStyle: AppTypography.primary(
-              color: const Color(0xFF94A3B8),
-              fontSize: 14,
+              color: const Color(0xFF8C9BB2),
+              fontSize: 14.5,
             ),
             filled: true,
-            fillColor: const Color(0xFFF6F9FE),
+            fillColor: const Color(0xFFF3F6FB),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(
-                color: Color(0xFFDCE6F5),
+                color: Color(0xFFE3EAF4),
               ),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(
-                color: Color(0xFFDCE6F5),
+                color: Color(0xFFE3EAF4),
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
               borderSide: const BorderSide(
-                color: Color(0xFF1E6EE6),
-                width: 1.8,
+                color: Color(0xFF1A6EE5),
+                width: 1.6,
               ),
             ),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
-              vertical: 14,
+              vertical: 16,
             ),
           ),
         ),
@@ -1585,23 +1613,20 @@ class _LoginPageState extends State<LoginPage> {
   Widget _buildForgotPasswordButton() {
     return Align(
       alignment: Alignment.centerRight,
-      child: TextButton.icon(
-        onPressed: _loading ? null : _showForgotPasswordDialog,
-        icon: const Icon(
-          LucideIcons.keyRound,
-          size: 15,
-          color: Color(0xFF1E6EE6),
+      child: TextButton(
+        onPressed: _isBusy ? null : _showForgotPasswordDialog,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        label: Text(
+        child: Text(
           'Quên mật khẩu?',
           style: AppTypography.primary(
-            color: const Color(0xFF1E6EE6),
-            fontSize: 13,
+            color: const Color(0xFF1A6EE5),
+            fontSize: 13.5,
             fontWeight: FontWeight.w600,
           ),
-        ),
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         ),
       ),
     );
@@ -1612,54 +1637,134 @@ class _LoginPageState extends State<LoginPage> {
       key: const Key('btn-auth-submit'),
       label: _isLogin ? 'Đăng nhập' : 'Đăng ký',
       height: 52,
+      borderRadius: 14,
       loading: _loading,
-      trailingIcon: LucideIcons.arrowRight,
-      onPressed: _loading ? null : (_isLogin ? _handleLogin : _handleRegister),
+      onPressed: _isBusy ? null : (_isLogin ? _handleLogin : _handleRegister),
+    );
+  }
+
+  /// Phần "Hoặc đăng nhập với" + duy nhất 1 nút tròn icon Google từ `assets/icons/google.svg`.
+  Widget _buildSocialGoogleSection() {
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Divider(color: Color(0xFFE4EBF5), thickness: 1),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Text(
+                _isLogin ? 'Hoặc đăng nhập với' : 'Hoặc đăng ký với',
+                style: AppTypography.primary(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF64748B),
+                ),
+              ),
+            ),
+            const Expanded(
+              child: Divider(color: Color(0xFFE4EBF5), thickness: 1),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Center(
+          child: Tooltip(
+            message: 'Tiếp tục với Google (Khách hàng)',
+            child: Material(
+              color: Colors.white,
+              shape: const CircleBorder(),
+              elevation: 0,
+              child: InkWell(
+                key: const Key('btn-google-auth'),
+                onTap: _isBusy ? null : _handleGoogleSignIn,
+                customBorder: const CircleBorder(),
+                child: Ink(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0xFFE2E9F4),
+                      width: 1.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF15429E).withValues(alpha: 0.06),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: _googleLoading
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Color(0xFF1A6EE5),
+                              ),
+                            ),
+                          )
+                        : SvgPicture.asset(
+                            LoginAssets.googleIcon,
+                            width: 26,
+                            height: 26,
+                            semanticsLabel: 'Đăng nhập bằng Google',
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildToggleModeButton() {
     return Column(
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
           children: [
-            const Expanded(
-              child: Divider(color: Color(0xFFE2EBF8)),
+            Text(
+              _isLogin ? 'Chưa có tài khoản?' : 'Đã có tài khoản?',
+              style: AppTypography.primary(
+                fontSize: 13.8,
+                color: const Color(0xFF475569),
+              ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Text(
-                'hoặc',
-                style: AppTypography.primary(
-                  fontSize: 12,
-                  color: const Color(0xFF8B9BB8),
+            InkWell(
+              onTap: _isBusy
+                  ? null
+                  : () {
+                      _switchViewMode(
+                        _isLogin ? _AuthViewMode.register : _AuthViewMode.login,
+                      );
+                    },
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Text(
+                  _isLogin ? 'Đăng ký ngay' : 'Đăng nhập',
+                  style: AppTypography.primary(
+                    fontSize: 13.8,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF1A6EE5),
+                  ),
                 ),
               ),
             ),
-            const Expanded(
-              child: Divider(color: Color(0xFFE2EBF8)),
-            ),
           ],
         ),
-        const SizedBox(height: 14),
-        _SecondaryOutlinedPillButton(
-          label: _isLogin
-              ? 'Chưa có tài khoản? Đăng ký ngay'
-              : 'Đã có tài khoản? Đăng nhập',
-          height: 48,
-          fontSize: 14,
-          onPressed: _loading
-              ? null
-              : () {
-                  _switchViewMode(
-                    _isLogin ? _AuthViewMode.register : _AuthViewMode.login,
-                  );
-                },
-        ),
-        if (_isLogin) ...[
-          const SizedBox(height: 14)
-        ],
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Center(
           child: TextButton(
             onPressed: () {
@@ -1667,11 +1772,16 @@ class _LoginPageState extends State<LoginPage> {
                 MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
               );
             },
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             child: Text(
               'Chính sách bảo mật',
               style: AppTypography.primary(
                 fontSize: 12,
-                color: const Color(0xFF64748B),
+                color: const Color(0xFF94A3B8),
               ),
             ),
           ),
@@ -1714,7 +1824,6 @@ class _PrimaryPillButton extends StatelessWidget {
     required this.height,
     required this.onPressed,
     this.loading = false,
-    this.trailingIcon,
     this.borderRadius,
   });
 
@@ -1722,7 +1831,6 @@ class _PrimaryPillButton extends StatelessWidget {
   final double height;
   final VoidCallback? onPressed;
   final bool loading;
-  final IconData? trailingIcon;
   final double? borderRadius;
 
   @override
@@ -1765,24 +1873,14 @@ class _PrimaryPillButton extends StatelessWidget {
                       valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                     ),
                   )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        label,
-                        style: AppTypography.primary(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          letterSpacing: 0.1,
-                        ),
-                      ),
-                      if (trailingIcon != null) ...[
-                        const SizedBox(width: 8),
-                        Icon(trailingIcon, size: 18, color: Colors.white),
-                      ],
-                    ],
+                : Text(
+                    label,
+                    style: AppTypography.primary(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      letterSpacing: 0.1,
+                    ),
                   ),
           ),
         ),
@@ -1797,14 +1895,12 @@ class _SecondaryOutlinedPillButton extends StatelessWidget {
     required this.label,
     required this.height,
     required this.onPressed,
-    this.fontSize = 15.5,
     this.borderRadius,
   });
 
   final String label;
   final double height;
   final VoidCallback? onPressed;
-  final double fontSize;
   final double? borderRadius;
 
   @override
@@ -1834,7 +1930,7 @@ class _SecondaryOutlinedPillButton extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTypography.primary(
-            fontSize: fontSize,
+            fontSize: 15.5,
             fontWeight: FontWeight.w700,
             color: const Color(0xFF1756C2),
             letterSpacing: 0.1,

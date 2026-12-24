@@ -7,6 +7,7 @@ import com.suachuabientan.system_internal.modules.repair.dto.request.CreateRepai
 import com.suachuabientan.system_internal.modules.repair.dto.request.UpdateRepairOrderRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.request.ReorderRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.request.UpdateStatusRequest;
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairDashboardSummaryResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairOrderResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairTimelineResponse;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
@@ -77,6 +78,24 @@ public class RepairController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(ApiResponse.success(
                 repairService.getAll(keyword, status, assignedTo, customerId, unlinkedOnly, pageable, userDetails)));
+    }
+
+    @Operation(summary = "Tổng hợp KPI gọn nhẹ cho Dashboard (đơn theo khoảng ngày + thống kê bo mạch)")
+    @GetMapping("/dashboard-summary")
+    @PreAuthorize("hasAuthority('REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<RepairDashboardSummaryResponse>> getDashboardSummary(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.Instant fromInstant = (from != null && !from.isBlank())
+                ? java.time.LocalDate.parse(from.trim()).atStartOfDay(vnZone).toInstant()
+                : null;
+        java.time.Instant toInstant = (to != null && !to.isBlank())
+                ? java.time.LocalDate.parse(to.trim()).plusDays(1).atStartOfDay(vnZone).toInstant().minusNanos(1)
+                : null;
+        return ResponseEntity.ok(ApiResponse.success(
+                repairService.getDashboardSummary(fromInstant, toInstant, userDetails)));
     }
 
     @Operation(summary = "Chi tiết đơn sửa chữa")

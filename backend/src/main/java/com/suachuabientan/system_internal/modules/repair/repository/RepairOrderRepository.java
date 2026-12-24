@@ -18,6 +18,8 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
 
     Optional<RepairOrder> findByOrderCodeAndIsDeletedFalse(String orderCode);
 
+    Optional<RepairOrder> findByOrderCodeIgnoreCaseAndIsDeletedFalse(String orderCode);
+
     boolean existsByOrderCodeAndIsDeletedFalse(String orderCode);
 
     boolean existsByOrderCode(String orderCode);
@@ -143,4 +145,21 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
             ORDER BY r.received_at DESC, r.created_at DESC
             """, nativeQuery = true)
     List<RepairOrder> findAllBySerialNumberOrOrderCode(@Param("serialNumber") String serialNumber);
+
+    /**
+     * Truy vấn gọn nhẹ phục vụ Dashboard KPI theo khoảng thời gian (không tải ảnh/thiết bị/timeline).
+     */
+    @Query(value = """
+            SELECT DISTINCT r.* FROM repair_orders r
+            LEFT JOIN repair_order_assignees roa ON roa.order_id = r.id
+            WHERE r.is_deleted = false
+              AND (CAST(:fromTime AS timestamptz) IS NULL OR r.created_at >= CAST(:fromTime AS timestamptz))
+              AND (CAST(:toTime AS timestamptz) IS NULL OR r.created_at <= CAST(:toTime AS timestamptz))
+              AND (CAST(:staffId AS TEXT) IS NULL OR roa.technician_id = CAST(:staffId AS uuid) OR r.assigned_to = CAST(:staffId AS uuid) OR r.received_by = CAST(:staffId AS uuid))
+            ORDER BY r.created_at DESC
+            """, nativeQuery = true)
+    List<RepairOrder> findDashboardOrdersInRange(
+            @Param("fromTime") java.time.Instant fromTime,
+            @Param("toTime") java.time.Instant toTime,
+            @Param("staffId") String staffId);
 }

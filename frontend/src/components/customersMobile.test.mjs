@@ -6,10 +6,9 @@ test('CustomersTab optimizes mobile actions, single-line subtabs, 2-col filters,
   const tsx = readFileSync(new URL('./CustomersTab.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('./CustomersTab.css', import.meta.url), 'utf8');
 
-  // Shortened subtab labels with nowrap
-  assert.ok(tsx.includes('Danh sách ({customerPage?.totalElements || 0})'));
-  assert.ok(tsx.includes('Đánh giá CSKH'));
-  assert.match(css, /\.customers-subtab-btn\s*\{[^}]*white-space:\s*nowrap/s);
+  // Mobile hub button & pagination count
+  assert.ok(tsx.includes('customerPage.totalElements'));
+  assert.ok(tsx.includes('Yêu cầu &amp; Đánh giá KH'));
 
   // Mobile action layout: full-width add button + icon-only refresh + portal button
   assert.ok(tsx.includes('customers-actions-group'));

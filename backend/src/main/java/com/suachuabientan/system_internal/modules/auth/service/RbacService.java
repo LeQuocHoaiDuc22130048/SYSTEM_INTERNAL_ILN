@@ -3,7 +3,9 @@ package com.suachuabientan.system_internal.modules.auth.service;
 import com.suachuabientan.system_internal.common.exception.BusinessException;
 
 import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
+import com.suachuabientan.system_internal.security.service.AuthCacheService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +18,25 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RbacService {
     private final JdbcTemplate jdbcTemplate;
+
+    private AuthCacheService authCacheService;
+
+    @Autowired(required = false)
+    public void setAuthCacheService(AuthCacheService authCacheService) {
+        this.authCacheService = authCacheService;
+    }
+
+    private void evictUserCache(UUID userId) {
+        if (authCacheService != null) {
+            authCacheService.evictByUserId(userId);
+        }
+    }
+
+    private void evictAllAuthCaches() {
+        if (authCacheService != null) {
+            authCacheService.evictAll();
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<String> getRoleCodes(UUID userId) {
@@ -109,12 +130,14 @@ public class RbacService {
                 WHERE r.code = ?
                 ON CONFLICT DO NOTHING
                 """, userId, roleCode);
+        evictUserCache(userId);
     }
 
     @Transactional
     public void updateRole(UUID userId, UserRole role) {
         jdbcTemplate.update("DELETE FROM user_roles WHERE user_id = ?", userId);
         ensurePrimaryRoleAssigned(userId, role);
+        evictUserCache(userId);
     }
 
     /**
@@ -159,6 +182,7 @@ public class RbacService {
                         """, userId, granted, grantedBy, permCode);
             }
         }
+        evictUserCache(userId);
     }
 
     /**
@@ -167,6 +191,7 @@ public class RbacService {
     @Transactional
     public void clearUserPermissionOverrides(UUID userId) {
         jdbcTemplate.update("DELETE FROM user_permissions WHERE user_id = ?", userId);
+        evictUserCache(userId);
     }
 
     /**
@@ -281,5 +306,6 @@ public class RbacService {
                     ON CONFLICT DO NOTHING
                     """, permCode, roleCode);
         }
+        evictAllAuthCaches();
     }
 }

@@ -78,6 +78,36 @@ public class CustomerRepairRequestService {
         Customer customer = customerRepository.findByIdAndIsDeletedFalse(account.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ khách hàng"));
 
+        String suppliedPhone = dto.contactPhone() != null && !dto.contactPhone().isBlank()
+                ? dto.contactPhone().trim()
+                : null;
+        String resolvedPhone = suppliedPhone != null
+                ? suppliedPhone
+                : (account.getPhone() != null && !account.getPhone().isBlank()
+                ? account.getPhone().trim()
+                : (customer.getPhone() != null && !customer.getPhone().isBlank()
+                ? customer.getPhone().trim()
+                : null));
+        if (resolvedPhone == null) {
+            throw new BusinessException("Vui lòng bổ sung số điện thoại liên hệ trước khi gửi yêu cầu sửa chữa", 400);
+        }
+        if (suppliedPhone != null) {
+            if (account.getPhone() == null || account.getPhone().isBlank()) {
+                account.setPhone(suppliedPhone);
+                customerAccountRepository.save(account);
+            }
+            if (customer.getPhone() == null || customer.getPhone().isBlank()) {
+                customer.setPhone(suppliedPhone);
+                customerRepository.save(customer);
+            }
+            userRepository.findByIdAndIsDeletedFalse(customerUserId).ifPresent(u -> {
+                if (u.getPhone() == null || u.getPhone().isBlank()) {
+                    u.setPhone(suppliedPhone);
+                    userRepository.save(u);
+                }
+            });
+        }
+
         String normalizedPriority = "URGENT".equalsIgnoreCase(dto.priority()) ? "URGENT" : "NORMAL";
         List<String> cleanImages = dto.images() == null
                 ? List.of()
@@ -93,7 +123,7 @@ public class CustomerRepairRequestService {
                 .customerId(customer.getId())
                 .customerUserId(customerUserId)
                 .customerName(customer.getCustomerName())
-                .customerPhone(customer.getPhone())
+                .customerPhone(resolvedPhone)
                 .deviceName(dto.deviceName().trim())
                 .deviceType(dto.deviceType() != null && !dto.deviceType().isBlank() ? dto.deviceType().trim() : null)
                 .serialNumber(dto.serialNumber() != null && !dto.serialNumber().isBlank() ? dto.serialNumber().trim() : null)

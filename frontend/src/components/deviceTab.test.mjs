@@ -211,7 +211,7 @@ test('AttendanceTabletPanel renders compact empty state without empty table head
   const mod = { exports: {} };
   const localRequire = (name) => {
     if (name === 'react') return React;
-    if (name === 'lucide-react') return lucide;
+    if (name === 'lucide-react' || name === '@/components/icons') return lucide;
     if (name.endsWith('.css')) return {};
     if (name === '../utils/attendanceDevices') {
       return {

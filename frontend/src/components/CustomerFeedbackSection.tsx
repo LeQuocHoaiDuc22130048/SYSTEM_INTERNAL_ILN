@@ -8,6 +8,7 @@ import {
   Search,
   RefreshCw,
   Phone,
+  Mail,
   Building2,
   Tag,
   Send,
@@ -17,9 +18,16 @@ import {
   Flame,
   Filter,
 } from '@/components/icons';
-import type { CustomerFeedback, FeedbackStatus } from '../types/customerFeedback';
+import type {
+  CustomerFeedback,
+  FeedbackChannel,
+  FeedbackChannelStatus,
+  FeedbackStatus,
+} from '../types/customerFeedback';
 import {
   getCustomerFeedbacks,
+  getFeedbackChannelStatus,
+  retryFeedbackReplyEmail,
   updateFeedbackReply,
   updateFeedbackStatusOnly,
 } from '../utils/customerFeedbackApi';
@@ -29,11 +37,20 @@ import './CustomerFeedbackSection.css';
 interface CustomerFeedbackSectionProps {
   showToast: (msg: string) => void;
   currentUser?: UserInfo | null;
+  onOpenDirectChat?: (customerId: string) => void;
 }
+
+const CHANNEL_LABELS: Record<string, string> = {
+  PORTAL: 'Cổng Portal',
+  IN_APP_CHAT: 'Chat trực tiếp',
+  EMAIL: 'Email',
+  ZALO: 'Zalo',
+};
 
 export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = ({
   showToast,
   currentUser,
+  onOpenDirectChat,
 }) => {
   const [feedbacks, setFeedbacks] = useState<CustomerFeedback[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -43,17 +60,26 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
   const [ratingFilter, setRatingFilter] = useState<string>('ALL');
   const [onlyUrgent, setOnlyUrgent] = useState<boolean>(false);
 
-  // Modal Xử lý & Phản hồi
+  // Modal Xử lý & Phản hồi đa kênh
   const [selectedFeedback, setSelectedFeedback] = useState<CustomerFeedback | null>(null);
   const [modalStatus, setModalStatus] = useState<FeedbackStatus>('IN_PROGRESS');
   const [modalReplyText, setModalReplyText] = useState<string>('');
+  const [selectedChannels, setSelectedChannels] = useState<FeedbackChannel[]>(['PORTAL', 'IN_APP_CHAT']);
+  const [overrideEmail, setOverrideEmail] = useState<string>('');
+  const [overridePhone, setOverridePhone] = useState<string>('');
+  const [channelStatus, setChannelStatus] = useState<FeedbackChannelStatus | null>(null);
+  const [retryingReplyId, setRetryingReplyId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const fetchFeedbacks = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getCustomerFeedbacks();
+      const [data, statusInfo] = await Promise.all([
+        getCustomerFeedbacks(),
+        getFeedbackChannelStatus(),
+      ]);
       setFeedbacks(data);
+      setChannelStatus(statusInfo);
     } catch {
       showToast('Không thể tải danh sách phản hồi');
     } finally {
@@ -109,14 +135,32 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
     });
   }, [feedbacks, onlyUrgent, statusFilter, typeFilter, ratingFilter, searchTerm]);
 
-  // Mở modal trả lời
+  // Mở modal trả lời đa kênh
   const handleOpenReplyModal = (f: CustomerFeedback) => {
     setSelectedFeedback(f);
     setModalStatus(f.status === 'PENDING' ? 'IN_PROGRESS' : f.status);
-    setModalReplyText(f.reply || '');
+    setModalReplyText('');
+    setOverrideEmail(f.customerEmail || '');
+    setOverridePhone(f.customerPhone || '');
+
+    const defaults: FeedbackChannel[] = ['PORTAL'];
+    if (f.preferredChannel === 'EMAIL' && channelStatus?.emailConfigured) {
+      defaults.push('EMAIL');
+    } else if (f.preferredChannel === 'ZALO' && f.customerPhone) {
+      defaults.push('ZALO');
+    } else if (f.customerId) {
+      defaults.push('IN_APP_CHAT');
+    }
+    setSelectedChannels(defaults);
   };
 
-  // Submit trả lời
+  const toggleChannel = (ch: FeedbackChannel) => {
+    setSelectedChannels((prev) =>
+      prev.includes(ch) ? prev.filter((c) => c !== ch) : [...prev, ch]
+    );
+  };
+
+  // Submit trả lời đa kênh
   const handleSubmitReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFeedback) return;
@@ -132,15 +176,43 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
         status: modalStatus,
         reply: modalReplyText,
         repliedBy: currentUser?.fullName || currentUser?.username || 'Kỹ sư trưởng LikeNew',
+        channels: selectedChannels,
+        overrideEmail: selectedChannels.includes('EMAIL') ? overrideEmail : undefined,
+        overridePhone: selectedChannels.includes('ZALO') ? overridePhone : undefined,
       });
 
       setFeedbacks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-      showToast('Đã gửi phản hồi và cập nhật tiến độ giải quyết!');
+
+      if (selectedChannels.includes('ZALO') && updated.latestZaloDeepLink) {
+        if (updated.latestZaloMessage && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(updated.latestZaloMessage).catch(() => {});
+        }
+        window.open(updated.latestZaloDeepLink, '_blank', 'noopener,noreferrer');
+        showToast('Đã lưu phản hồi, sao chép tin nhắn mẫu và mở Zalo khách hàng!');
+      } else {
+        showToast('Đã gửi phản hồi đa kênh và cập nhật tiến độ giải quyết!');
+      }
       setSelectedFeedback(null);
-    } catch {
-      showToast('Có lỗi xảy ra khi lưu phản hồi');
+    } catch (err: any) {
+      showToast(err?.message || 'Có lỗi xảy ra khi lưu phản hồi');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleRetryEmail = async (feedbackId: string, replyId: string) => {
+    setRetryingReplyId(replyId);
+    try {
+      const updated = await retryFeedbackReplyEmail(feedbackId, replyId);
+      setFeedbacks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      if (selectedFeedback?.id === updated.id) {
+        setSelectedFeedback(updated);
+      }
+      showToast('Đã gửi lại Email phản hồi thành công!');
+    } catch (err: any) {
+      showToast(err?.message || 'Gửi lại Email thất bại');
+    } finally {
+      setRetryingReplyId(null);
     }
   };
 
@@ -354,6 +426,19 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
                         <strong>Thiết bị:</strong> {f.deviceModel}
                       </span>
                     )}
+                    {f.preferredChannel && (
+                      <span
+                        className="device-pill"
+                        style={{ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}
+                      >
+                        <strong>Kênh ưu tiên:</strong> {CHANNEL_LABELS[f.preferredChannel] || f.preferredChannel}
+                      </span>
+                    )}
+                    {f.customerEmail && (
+                      <span className="device-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Mail size={12} /> {f.customerEmail}
+                      </span>
+                    )}
                   </div>
                   <div className="time-stamp">
                     <Clock size={13} />
@@ -393,8 +478,69 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
                   <p className="content-text">{f.content}</p>
                 </div>
 
-                {/* Technician Reply Box (If any) */}
-                {f.reply && (
+                {/* Technician Reply Timeline (Multi-turn omnichannel history) */}
+                {f.replies && f.replies.length > 0 ? (
+                  <div className="reply-display-box" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {f.replies.map((rep) => (
+                      <div
+                        key={rep.id}
+                        style={{
+                          borderBottom: '1px dashed #cbd5e1',
+                          paddingBottom: '8px',
+                        }}
+                      >
+                        <div className="reply-header" style={{ flexWrap: 'wrap', gap: '6px' }}>
+                          <MessageSquareCheck size={15} className="text-primary" />
+                          <span className="replier-name">{rep.senderName}</span>
+                          {rep.createdAt && <span className="reply-time">({rep.createdAt})</span>}
+                          <div style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                            {rep.channels.map((ch) => (
+                              <span
+                                key={ch}
+                                style={{
+                                  fontSize: '0.7rem',
+                                  padding: '1px 7px',
+                                  borderRadius: '999px',
+                                  background: '#e0f2fe',
+                                  color: '#0369a1',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {CHANNEL_LABELS[ch] || ch}
+                              </span>
+                            ))}
+                            {rep.emailStatus === 'SENT' && (
+                              <span style={{ fontSize: '0.7rem', padding: '1px 7px', borderRadius: '999px', background: '#dcfce7', color: '#166534', fontWeight: 600 }}>
+                                Email: Đã gửi
+                              </span>
+                            )}
+                            {rep.emailStatus === 'FAILED' && (
+                              <button
+                                type="button"
+                                disabled={retryingReplyId === rep.id}
+                                onClick={() => void handleRetryEmail(f.id, rep.id)}
+                                title={rep.emailError || 'Lỗi gửi email'}
+                                style={{
+                                  fontSize: '0.7rem',
+                                  padding: '1px 8px',
+                                  borderRadius: '999px',
+                                  background: '#fee2e2',
+                                  color: '#b91c1c',
+                                  border: '1px solid #fecaca',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {retryingReplyId === rep.id ? 'Đang gửi lại...' : 'Email lỗi • Gửi lại'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="reply-content" style={{ marginTop: '4px' }}>{rep.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : f.reply ? (
                   <div className="reply-display-box">
                     <div className="reply-header">
                       <MessageSquareCheck size={15} className="text-primary" />
@@ -405,7 +551,7 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
                     </div>
                     <p className="reply-content">{f.reply}</p>
                   </div>
-                )}
+                ) : null}
 
                 {/* Card Bottom Actions */}
                 <div className="card-actions-row">
@@ -431,14 +577,27 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn-action-reply"
-                    onClick={() => handleOpenReplyModal(f)}
-                  >
-                    <Send size={14} />
-                    {f.reply ? 'Cập nhật câu trả lời' : 'Xử lý & Trả lời khách'}
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {f.customerId && onOpenDirectChat && (
+                      <button
+                        type="button"
+                        className="btn-status-quick"
+                        style={{ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        onClick={() => onOpenDirectChat(f.customerId!)}
+                      >
+                        <MessageSquare size={14} />
+                        Mở Chat trực tiếp
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-action-reply"
+                      onClick={() => handleOpenReplyModal(f)}
+                    >
+                      <Send size={14} />
+                      {f.reply ? 'Gửi thêm phản hồi' : 'Xử lý & Trả lời khách'}
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -513,6 +672,77 @@ export const CustomerFeedbackSection: React.FC<CustomerFeedbackSectionProps> = (
                     <span>✅ Đã giải quyết</span>
                   </label>
                 </div>
+              </div>
+
+              {/* Omnichannel Selection */}
+              <div className="form-group">
+                <label className="form-label">
+                  Chọn kênh gửi phản hồi (có thể chọn nhiều kênh cùng lúc):
+                </label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                  <label
+                    className={`status-option-pill ${selectedChannels.includes('IN_APP_CHAT') ? 'active' : ''}`}
+                    style={{ opacity: selectedFeedback.customerId ? 1 : 0.5 }}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!selectedFeedback.customerId}
+                      checked={selectedChannels.includes('IN_APP_CHAT')}
+                      onChange={() => toggleChannel('IN_APP_CHAT')}
+                    />
+                    <span>💬 Chat trực tiếp (App &amp; Web)</span>
+                  </label>
+
+                  <label className={`status-option-pill ${selectedChannels.includes('EMAIL') ? 'active' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={selectedChannels.includes('EMAIL')}
+                      onChange={() => toggleChannel('EMAIL')}
+                    />
+                    <span>✉️ Gửi Email</span>
+                  </label>
+
+                  <label className={`status-option-pill ${selectedChannels.includes('ZALO') ? 'active' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={selectedChannels.includes('ZALO')}
+                      onChange={() => toggleChannel('ZALO')}
+                    />
+                    <span>📱 Mở Zalo &amp; copy mẫu</span>
+                  </label>
+                </div>
+
+                {selectedChannels.includes('EMAIL') && (
+                  <div style={{ marginTop: '10px', padding: '10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    {channelStatus && !channelStatus.emailConfigured && (
+                      <div style={{ fontSize: '0.78rem', color: '#b45309', marginBottom: '6px' }}>
+                        ⚠️ Máy chủ chưa cấu hình SMTP (MAIL_USERNAME / MAIL_PASSWORD). Lượt gửi sẽ ghi nhận trạng thái Lỗi Email để có thể bấm Gửi lại sau khi cấu hình.
+                      </div>
+                    )}
+                    <input
+                      type="email"
+                      placeholder="Email người nhận (VD: khach@gmail.com)"
+                      value={overrideEmail}
+                      onChange={(e) => setOverrideEmail(e.target.value)}
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                    />
+                  </div>
+                )}
+
+                {selectedChannels.includes('ZALO') && (
+                  <div style={{ marginTop: '10px', padding: '10px', borderRadius: '8px', background: '#f0f9ff', border: '1px solid #bae6fd' }}>
+                    <div style={{ fontSize: '0.77rem', color: '#0369a1', marginBottom: '6px' }}>
+                      Sau khi lưu, hệ thống tự động sao chép mẫu phản hồi và mở thẳng <strong>zalo.me</strong> theo SĐT bên dưới:
+                    </div>
+                    <input
+                      type="tel"
+                      placeholder="Số điện thoại Zalo của khách hàng..."
+                      value={overridePhone}
+                      onChange={(e) => setOverridePhone(e.target.value)}
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: '6px', border: '1px solid #7dd3fc', fontSize: '0.84rem' }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Reply Textarea */}

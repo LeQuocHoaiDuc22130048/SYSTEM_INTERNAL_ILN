@@ -6,6 +6,7 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,6 +23,8 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     Optional<UserEntity> findForFieldWorkUpdate(@Param("id") UUID id);
 
     Optional<UserEntity> findByUsernameAndIsDeletedFalse(String username);
+
+    Optional<UserEntity> findByGoogleSubAndIsDeletedFalse(String googleSub);
 
     List<UserEntity> findByRoleInAndStatusAndIsDeletedFalse(
             Collection<UserRole> role, UserStatus status);
@@ -106,4 +109,8 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
               AND u.isDeleted = false
             """)
     Optional<Integer> findMaxSequenceByPrefix(@Param("prefix") String prefix);
+
+    @Modifying
+    @Query("UPDATE UserEntity u SET u.deviceToken = null WHERE u.deviceToken IN :tokens")
+    int clearDeviceTokens(@Param("tokens") Collection<String> tokens);
 }

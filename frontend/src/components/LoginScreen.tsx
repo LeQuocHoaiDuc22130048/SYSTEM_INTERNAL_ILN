@@ -10,6 +10,8 @@ import {
   AlertCircle, 
   X 
 } from '@/components/icons';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import { loginWithGoogleIdToken } from '../utils/googleAuth';
 
 interface LoginScreenProps {
   onLoginSuccess: (userInfo: any) => void;
@@ -27,6 +29,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
+  const [googleLoading, setGoogleLoading] = useState<boolean>(false);
+
+  const handleGoogleCredential = async (idToken: string) => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      const res = await loginWithGoogleIdToken(idToken);
+      if (!res.success || !res.data) {
+        throw new Error(res.message || 'Đăng nhập bằng Google thất bại.');
+      }
+      const { accessToken, refreshToken, userInfo } = res.data;
+      localStorage.setItem('accessToken', accessToken);
+      localStorage.setItem('refreshToken', refreshToken);
+      localStorage.setItem('currentUser', JSON.stringify(userInfo));
+      onLoginSuccess(userInfo);
+      showToast(`Đăng nhập thành công! Chào mừng ${userInfo.fullName || userInfo.email || userInfo.username}`);
+    } catch (err: any) {
+      setError(err.message || 'Không thể đăng nhập bằng Google.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   // Register Form State (Customer Self-Registration)
   const [fullName, setFullName] = useState<string>('');
@@ -303,11 +327,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                     <button 
                       type="submit" 
                       className="login-btn-primary"
-                      disabled={loginLoading}
+                      disabled={loginLoading || googleLoading}
                     >
                       {loginLoading ? <span className="login-spinner"></span> : 'Đăng nhập'}
                     </button>
                   </form>
+
+                  <div style={{ margin: '18px 0 12px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+                    <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500 }}>
+                      Hoặc dành cho Khách hàng
+                    </span>
+                    <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+                  </div>
+
+                  <GoogleSignInButton
+                    text="continue_with"
+                    disabled={loginLoading || googleLoading}
+                    onCredential={handleGoogleCredential}
+                    onError={(msg) => setError(msg)}
+                  />
+                  <p style={{ margin: '6px 0 0', fontSize: '11.5px', color: '#64748b', textAlign: 'center' }}>
+                    Đăng nhập nhanh bằng tài khoản Google (chỉ dành cho Khách hàng)
+                  </p>
 
                   <div className="login-switch-mode-wrapper">
                     <button 
@@ -443,12 +485,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                     <button 
                       type="submit" 
                       className="login-btn-primary"
-                      disabled={registerLoading}
+                      disabled={registerLoading || googleLoading}
                       style={{ marginTop: '10px' }}
                     >
                       {registerLoading ? <span className="login-spinner"></span> : 'Đăng ký'}
                     </button>
                   </form>
+
+                  <div style={{ margin: '16px 0 10px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+                    <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 500 }}>
+                      Hoặc đăng ký nhanh bằng Google
+                    </span>
+                    <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+                  </div>
+
+                  <GoogleSignInButton
+                    text="signup_with"
+                    disabled={registerLoading || googleLoading}
+                    onCredential={handleGoogleCredential}
+                    onError={(msg) => setError(msg)}
+                  />
 
                   <div className="login-switch-mode-wrapper">
                     <button 

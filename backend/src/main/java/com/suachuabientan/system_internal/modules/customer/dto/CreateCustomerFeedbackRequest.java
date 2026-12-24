@@ -25,5 +25,8 @@ public class CreateCustomerFeedbackRequest {
 
     private List<String> images;
     private boolean isUrgent = false;
+    private String preferredChannel = "IN_APP_CHAT"; // IN_APP_CHAT, EMAIL, ZALO, PORTAL
+    private String contactEmail;
+    private String contactPhone;
 }
 

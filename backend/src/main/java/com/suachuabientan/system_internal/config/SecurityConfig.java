@@ -64,6 +64,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public endpoints
                         .requestMatchers("/api/v1/auth/login").permitAll()
+                        .requestMatchers("/api/v1/auth/google").permitAll()
                         .requestMatchers("/api/v1/auth/register").permitAll()
                         .requestMatchers("/api/v1/auth/refresh").permitAll()
                         .requestMatchers("/api/v1/auth/forgot-password").permitAll()
@@ -75,6 +76,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/app-updates/download/**").permitAll()
                         .requestMatchers("/api/v1/banners", "/api/v1/banners/active", "/api/v1/banners/images/**").permitAll()
                         .requestMatchers("/api/v1/repair-media/**").permitAll()
+                        .requestMatchers("/api/v1/terminal/stream").permitAll()
                         .requestMatchers("/privacy-policy", "/api/v1/privacy-policy").permitAll()
                         // Actuator health check
                         .requestMatchers("/actuator/health").permitAll()

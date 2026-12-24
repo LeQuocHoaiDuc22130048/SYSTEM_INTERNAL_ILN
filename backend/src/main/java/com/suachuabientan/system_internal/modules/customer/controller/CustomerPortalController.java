@@ -20,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerAccountProfileResponse;
+import com.suachuabientan.system_internal.modules.customer.dto.LinkExistingCustomerProfileRequest;
 import com.suachuabientan.system_internal.modules.customer.dto.UpdateCustomerAccountProfileRequest;
 import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
@@ -207,6 +208,18 @@ public class CustomerPortalController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         portalService.changePassword(userDetails.getUserId(), request);
         return ResponseEntity.ok(ApiResponse.success(null, "Đổi mật khẩu thành công"));
+    }
+
+    @Operation(summary = "Khách hàng tự liên kết tài khoản vào hồ sơ khách hàng cũ bằng SĐT và Mã đơn sửa chữa")
+    @PostMapping("/link-existing-profile")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<CustomerAccountProfileResponse>> linkExistingProfile(
+            @Valid @RequestBody LinkExistingCustomerProfileRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                portalService.linkExistingProfile(userDetails.getUserId(), request),
+                "Liên kết hồ sơ khách hàng thành công"
+        ));
     }
 }
 
