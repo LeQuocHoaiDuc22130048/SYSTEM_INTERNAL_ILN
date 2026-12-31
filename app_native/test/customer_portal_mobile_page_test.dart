@@ -1145,11 +1145,12 @@ void main() {
     expect(find.byKey(const ValueKey('customer_nav_notification_badge')), findsOneWidget);
     expect(find.text('1'), findsWidgets);
 
-    // Tap Warranty tile on Home -> opens dedicated Warranty page
+    // Tap Warranty tile on Home -> opens dedicated Warranty page showing active warranty devices
     await tester.tap(find.byKey(const ValueKey('home_tile_warranty')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('customer_warranty_page')), findsOneWidget);
-    expect(find.text('Sổ bảo hành điện tử'), findsWidgets);
+    expect(find.text('Bảo hành điện tử'), findsWidgets);
+    expect(find.text('Máy của bạn còn bảo hành'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -2152,15 +2153,28 @@ void main() {
     );
     expect(find.text('Liên hệ trực tiếp'), findsOneWidget);
 
-    // Tap "Chat" to open in-app support chat page
+    // Tap "Chat" to open Chat hỗ trợ Hub first
     await tester.tap(find.byKey(const ValueKey('contact_option_chat')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('customer_support_chat_hub_page')),
+      findsOneWidget,
+    );
+    expect(find.text('Chat hỗ trợ'), findsOneWidget);
+    expect(find.text('Tạo cuộc trò chuyện mới'), findsOneWidget);
+    expect(find.text('Lịch sử trò chuyện'), findsOneWidget);
+
+    // Tap "Chat ngay" CTA on the Hero Banner to enter the chat room
+    await tester.tap(find.byKey(const ValueKey('support_hub_chat_now_button')));
     await tester.pumpAndSettle();
 
     expect(
       find.byKey(const ValueKey('customer_support_chat_page')),
       findsOneWidget,
     );
-    expect(find.text('Chat hỗ trợ kỹ thuật'), findsOneWidget);
+    expect(find.text('Hỗ trợ Inverter Like New'), findsOneWidget);
+    expect(find.text('Trực tuyến'), findsOneWidget);
     expect(
       find.text('Chào anh, kỹ thuật LikeNew có thể hỗ trợ gì ạ?'),
       findsOneWidget,
@@ -2229,7 +2243,7 @@ void main() {
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       }
-      if (request.url.path == '/api/v1/customer/repair-requests' &&
+      if (request.url.path == '/api/v1/customer/service-requests' &&
           request.method == 'POST') {
         submittedPayload = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
@@ -2335,23 +2349,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(submittedPayload, isNotNull);
+    expect(submittedPayload!['serviceCode'], 'solar_install');
     expect(
-      submittedPayload!['deviceName'],
-      '[Dịch vụ] Lắp đặt hệ thống năng lượng mặt trời',
+      submittedPayload!['serviceTitle'],
+      'Lắp đặt hệ thống năng lượng mặt trời',
     );
-    expect(submittedPayload!['deviceType'], 'Dịch vụ kỹ thuật');
+    expect(submittedPayload!['equipmentScope'], 'Hệ thống áp mái 100kWp');
+    expect(submittedPayload!['serviceAddress'], 'KCN VSIP II, Bình Dương');
     expect(
-      submittedPayload!['issueDescription'],
-      contains('Hệ thống áp mái 100kWp'),
+      submittedPayload!['notes'],
+      'Cần khảo sát mái tôn nhà xưởng trong tuần này',
     );
-    expect(
-      submittedPayload!['issueDescription'],
-      contains('KCN VSIP II, Bình Dương'),
-    );
-    expect(
-      submittedPayload!['issueDescription'],
-      contains('Cần khảo sát mái tôn nhà xưởng trong tuần này'),
-    );
+    expect(submittedPayload!['preferredSchedule'], isNotEmpty);
 
     expect(
       find.byKey(const ValueKey('service_booking_success_dialog')),

@@ -5,10 +5,13 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
 import com.suachuabientan.system_internal.modules.auth.enums.UserStatus;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
+import com.suachuabientan.system_internal.modules.customer.dto.AskSupportFaqResponse;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
+import com.suachuabientan.system_internal.modules.customer.entity.SupportChatFaq;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
+import com.suachuabientan.system_internal.modules.customer.repository.SupportChatFaqRepository;
 import com.suachuabientan.system_internal.modules.messaging.dto.request.SendMessageRequest;
 import com.suachuabientan.system_internal.modules.messaging.dto.response.ConversationResponse;
 import com.suachuabientan.system_internal.modules.messaging.dto.response.MessageResponse;
@@ -54,21 +57,27 @@ class CustomerSupportChatServiceTest {
     @Mock
     private CustomerRepository customerRepository;
     @Mock
+    private SupportChatFaqRepository supportChatFaqRepository;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private MessagingService messagingService;
     @Mock
     private MessagingResponseMapper responseMapper;
 
+    private SupportChatFaqService supportChatFaqService;
     private CustomerSupportChatService service;
 
     @BeforeEach
     void setUp() {
+        supportChatFaqService = new SupportChatFaqService(supportChatFaqRepository);
         service = new CustomerSupportChatService(
                 conversationRepository,
                 conversationMemberRepository,
                 customerAccountRepository,
                 customerRepository,
+                supportChatFaqRepository,
+                supportChatFaqService,
                 userRepository,
                 messagingService,
                 responseMapper
@@ -219,5 +228,149 @@ class CustomerSupportChatServiceTest {
         assertThatThrownBy(() -> service.getOrCreateSupportConversation(customerUserId))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("hotline");
+    }
+
+    @Test
+    void getUnreadSummaryForCustomer_doesNotCreateConversationWhenMissing() {
+        UUID customerUserId = UUID.randomUUID();
+        when(conversationRepository.findByMember(customerUserId)).thenReturn(List.of());
+
+        var summary = service.getUnreadSummaryForCustomer(customerUserId);
+
+        assertThat(summary.unreadCount()).isZero();
+        assertThat(summary.unreadConversations()).isZero();
+        assertThat(summary.conversationId()).isNull();
+        verify(conversationRepository, never()).save(any());
+    }
+
+    @Test
+    void getUnreadSummaryForCustomer_returnsUnreadCountForSupportConversation() {
+        UUID customerUserId = UUID.randomUUID();
+        UUID convId = UUID.randomUUID();
+        Conversation support = Conversation.builder()
+                .type(ConversationType.GROUP)
+                .name("Hỗ trợ • Khách VIP")
+                .build();
+        support.setId(convId);
+
+        when(conversationRepository.findByMember(customerUserId)).thenReturn(List.of(support));
+        when(responseMapper.countUnreadForMember(convId, customerUserId)).thenReturn(3L);
+
+        var summary = service.getUnreadSummaryForCustomer(customerUserId);
+
+        assertThat(summary.unreadCount()).isEqualTo(3L);
+        assertThat(summary.unreadConversations()).isEqualTo(1);
+        assertThat(summary.conversationId()).isEqualTo(convId);
+    }
+
+    @Test
+    void getUnreadSummaryForStaff_aggregatesUnreadAcrossSupportConversations() {
+        UUID staffUserId = UUID.randomUUID();
+        UUID conv1Id = UUID.randomUUID();
+        UUID conv2Id = UUID.randomUUID();
+
+        Conversation c1 = Conversation.builder().type(ConversationType.GROUP).name("Hỗ trợ • A").build();
+        c1.setId(conv1Id);
+        Conversation c2 = Conversation.builder().type(ConversationType.GROUP).name("Hỗ trợ • B").build();
+        c2.setId(conv2Id);
+
+        when(conversationRepository.findSupportGroupConversations("Hỗ trợ • ", null))
+                .thenReturn(List.of(c1, c2));
+        when(responseMapper.countUnreadForSupportStaff(conv1Id, staffUserId)).thenReturn(2L);
+        when(responseMapper.countUnreadForSupportStaff(conv2Id, staffUserId)).thenReturn(0L);
+
+        var summary = service.getUnreadSummaryForStaff(staffUserId);
+
+        assertThat(summary.unreadCount()).isEqualTo(2L);
+        assertThat(summary.unreadConversations()).isEqualTo(1);
+        assertThat(summary.conversationId()).isNull();
+    }
+
+    @Test
+    void askPresetFaq_sendsCustomerQuestionAndInstantAutoReplyFromSupportStaff() {
+        UUID customerUserId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        UUID convId = UUID.randomUUID();
+        UUID faqId = UUID.randomUUID();
+
+        SupportChatFaq faq = SupportChatFaq.builder()
+                .question("Thời gian bảo hành linh kiện thay thế là bao lâu?")
+                .shortLabel("Chính sách bảo hành")
+                .answer("Bảo hành từ 12 đến 24 tháng tùy dòng biến tần.")
+                .category("WARRANTY")
+                .displayOrder(1)
+                .showAsQuickChip(true)
+                .isActive(true)
+                .build();
+        faq.setId(faqId);
+
+        Conversation existing = Conversation.builder()
+                .type(ConversationType.GROUP)
+                .name("Hỗ trợ • Khách C")
+                .build();
+        existing.setId(convId);
+
+        UserEntity adminUser = new UserEntity();
+        adminUser.setId(staffId);
+        adminUser.setUsername("cskh_1");
+        adminUser.setFullName("Hỗ trợ Inverter Like New");
+        adminUser.setRole(UserRole.ADMIN);
+
+        when(supportChatFaqRepository.findByIdAndIsDeletedFalse(faqId)).thenReturn(Optional.of(faq));
+        when(conversationRepository.findByMember(customerUserId)).thenReturn(List.of(existing));
+        when(conversationMemberRepository.findByConversationId(convId)).thenReturn(List.of(
+                ConversationMember.builder().conversationId(convId).userId(customerUserId).build(),
+                ConversationMember.builder().conversationId(convId).userId(staffId).build()
+        ));
+        when(userRepository.findByRoleInAndStatusAndIsDeletedFalse(
+                List.of(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.MANAGER),
+                UserStatus.ACTIVE
+        )).thenReturn(List.of(adminUser));
+
+        MessageResponse customerMsg = new MessageResponse(
+                UUID.randomUUID(),
+                convId,
+                new MessageResponse.SenderInfo(customerUserId, "Khách C", null),
+                "[Đơn #IC-01] Thời gian bảo hành linh kiện thay thế là bao lâu?",
+                null,
+                "TEXT",
+                Instant.now(),
+                null,
+                null,
+                List.of(customerUserId),
+                List.of(),
+                List.of(),
+                null,
+                null
+        );
+        MessageResponse autoReplyMsg = new MessageResponse(
+                UUID.randomUUID(),
+                convId,
+                new MessageResponse.SenderInfo(staffId, "Hỗ trợ Inverter Like New", null),
+                "[Trả lời tự động]\nBảo hành từ 12 đến 24 tháng tùy dòng biến tần.",
+                null,
+                "TEXT",
+                Instant.now(),
+                null,
+                null,
+                List.of(staffId),
+                List.of(),
+                List.of(),
+                null,
+                null
+        );
+
+        when(messagingService.sendMessage(eq(convId), any(SendMessageRequest.class), eq(customerUserId)))
+                .thenReturn(customerMsg);
+        when(messagingService.sendMessage(eq(convId), any(SendMessageRequest.class), eq(staffId)))
+                .thenReturn(autoReplyMsg);
+
+        AskSupportFaqResponse result = service.askPresetFaq(customerUserId, faqId, "IC-01");
+
+        assertThat(result.faq().id()).isEqualTo(faqId);
+        assertThat(result.customerMessage().content())
+                .isEqualTo("[Đơn #IC-01] Thời gian bảo hành linh kiện thay thế là bao lâu?");
+        assertThat(result.autoReplyMessage().content())
+                .isEqualTo("[Trả lời tự động]\nBảo hành từ 12 đến 24 tháng tùy dòng biến tần.");
     }
 }

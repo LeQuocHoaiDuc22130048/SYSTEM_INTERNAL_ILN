@@ -19,7 +19,7 @@ public class NetworkPingService {
 
     private static final Pattern TIME_PATTERN = Pattern.compile("(?:time|thời gian)[=<]([0-9]+)\\s*ms", Pattern.CASE_INSENSITIVE);
     private static final Pattern LESS_THAN_ONE_PATTERN = Pattern.compile("(?:time|thời gian)<1\\s*ms", Pattern.CASE_INSENSITIVE);
-    private static final Pattern VALID_HOST_PATTERN = Pattern.compile("^[a-zA-Z0-9.:-]+$");
+    private static final Pattern VALID_HOST_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9.:-]{0,252}$");
 
     public record PingResult(boolean isOnline, int pingMs, String message) {}
 
@@ -29,8 +29,11 @@ public class NetworkPingService {
         }
 
         String target = ipAddress.trim();
-        if (!VALID_HOST_PATTERN.matcher(target).matches()) {
+        if (!VALID_HOST_PATTERN.matcher(target).matches() || target.startsWith("-") || target.contains("..")) {
             return new PingResult(false, 0, "Địa chỉ IP/Host không hợp lệ");
+        }
+        if (isDisallowedTarget(target)) {
+            return new PingResult(false, 0, "Địa chỉ IP/Host bị chặn vì lý do bảo mật");
         }
 
         // 1. Try OS Native ICMP Ping
@@ -124,6 +127,19 @@ public class NetworkPingService {
             log.debug("Lỗi probe InetAddress cho host {}: {}", host, e.getMessage());
         }
         return new PingResult(false, 0, "InetAddress.isReachable không tới được thiết bị");
+    }
+
+    private boolean isDisallowedTarget(String target) {
+        String lower = target.toLowerCase();
+        if ("0.0.0.0".equals(lower) || lower.startsWith("169.254.") || "metadata.google.internal".equals(lower)) {
+            return true;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(target);
+            return address.isLinkLocalAddress() || address.isAnyLocalAddress() || address.isMulticastAddress();
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private int extractPingMs(String pingOutput) {

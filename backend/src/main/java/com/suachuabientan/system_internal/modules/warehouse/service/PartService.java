@@ -588,8 +588,43 @@ public class PartService {
                             return scanLocationQr(locOpt.get().getCode());
                         }
                     }
-                    String loc = b.getLocation() != null ? b.getLocation() : "KHO";
-                    return scanLocationQr(loc);
+                    if (StringUtils.hasText(b.getLocation())) {
+                        return scanLocationQr(b.getLocation());
+                    }
+                    int bQty = b.getQuantity() != null ? b.getQuantity() : 0;
+                    List<LocationScanResponse.LocationBoardItem> singleBoard = List.of(
+                            new LocationScanResponse.LocationBoardItem(
+                                    b.getId(),
+                                    b.getQrCode(),
+                                    b.getName(),
+                                    b.getModel(),
+                                    null,
+                                    b.getCategory(),
+                                    b.getStatus() != null ? b.getStatus().name() : "AVAILABLE",
+                                    bQty,
+                                    b.getMinQuantity() != null ? b.getMinQuantity() : 0,
+                                    b.getLocation()
+                            )
+                    );
+                    return new LocationScanResponse(
+                            null,
+                            "KHO-BO-MACH",
+                            "Kho Bo Mạch",
+                            "Bo mạch chưa gán kệ",
+                            b.getQrCode(),
+                            false,
+                            List.of(),
+                            singleBoard,
+                            List.of(),
+                            1,
+                            BigDecimal.valueOf(bQty),
+                            0,
+                            BigDecimal.ZERO,
+                            1,
+                            BigDecimal.valueOf(bQty),
+                            0,
+                            BigDecimal.ZERO
+                    );
                 }
                 throw new ResourceNotFoundException("Không tìm thấy vị trí kho, bo mạch hoặc linh kiện với mã: " + codeOrQr);
             }
@@ -807,13 +842,27 @@ public class PartService {
             throw new BusinessException("Lượt lấy linh kiện này đã hoàn thành hoặc không ở trạng thái mở");
         }
 
+        if (checkout.getTakenBy() != null && !checkout.getTakenBy().equals(userId)) {
+            UserEntity actor = userRepository.findByIdAndIsDeletedFalse(userId).orElse(null);
+            boolean canReturnOthers = actor != null && (
+                    actor.getRole() == com.suachuabientan.system_internal.modules.auth.enums.UserRole.SUPER_ADMIN
+                            || actor.getRole() == com.suachuabientan.system_internal.modules.auth.enums.UserRole.ADMIN
+                            || actor.getRole() == com.suachuabientan.system_internal.modules.auth.enums.UserRole.MANAGER
+                            || actor.getRole() == com.suachuabientan.system_internal.modules.auth.enums.UserRole.WAREHOUSE);
+            if (!canReturnOthers) {
+                throw new BusinessException("Bạn chỉ có thể trả linh kiện do chính mình mượn", 403);
+            }
+        }
+
         BigDecimal remainingQty = checkout.getQuantity().subtract(checkout.getReturnedQuantity() != null ? checkout.getReturnedQuantity() : BigDecimal.ZERO);
         if (request.returnedQuantity().compareTo(remainingQty) > 0) {
             throw new BusinessException("Số lượng trả (" + request.returnedQuantity() + ") vượt quá số lượng còn mượn (" + remainingQty + ")");
         }
 
-        PartLot lot = partLotRepository.findByIdAndIsDeletedFalse(checkout.getPartLotId())
-                .orElseGet(() -> partLotRepository.findByPartIdAndStoreLocationIdAndIsDeletedFalse(checkout.getPartId(), checkout.getStoreLocationId())
+        PartLot lot = (checkout.getPartLotId() != null ? partLotRepository.findByIdForUpdate(checkout.getPartLotId()) : Optional.<PartLot>empty())
+                .or(() -> partLotRepository.findByIdAndIsDeletedFalse(checkout.getPartLotId()))
+                .orElseGet(() -> partLotRepository.findByPartIdAndStoreLocationIdForUpdate(checkout.getPartId(), checkout.getStoreLocationId())
+                        .or(() -> partLotRepository.findByPartIdAndStoreLocationIdAndIsDeletedFalse(checkout.getPartId(), checkout.getStoreLocationId()))
                         .orElse(null));
 
         PartCondition condition = request.conditionStatus() != null ? request.conditionStatus() : PartCondition.GOOD;
@@ -1005,7 +1054,7 @@ public class PartService {
 
         // 2. Kiểm tra xem vị trí có đang chứa bo mạch nào không
         List<com.suachuabientan.system_internal.modules.warehouse.entity.BoardItem> boardsAtLocation =
-                boardItemRepository.findByLocationText(location.getCode());
+                boardItemRepository.findByLocationOrLocationIds(location.getCode(), List.of(location.getId()));
         long activeBoardsCount = boardsAtLocation.stream()
                 .filter(b -> !Boolean.TRUE.equals(b.getIsDeleted()) && (b.getQuantity() == null || b.getQuantity() > 0))
                 .count();

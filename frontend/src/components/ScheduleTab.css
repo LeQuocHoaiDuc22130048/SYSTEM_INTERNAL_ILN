@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
 }
 
 .schedule-subtabs {
@@ -75,6 +76,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .schedule-card-header {
@@ -310,11 +312,13 @@
 .schedule-credit-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .schedule-credit-pill.paid {
@@ -332,10 +336,153 @@
   color: var(--color-ot);
 }
 
+/* Dedicated table layout for Holidays & Custom Shifts (isolated from Monthly .attendance-table) */
+.schedule-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.schedule-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.schedule-holidays-table {
+  min-width: 860px;
+}
+
+.schedule-shifts-table {
+  min-width: 860px;
+}
+
+.schedule-table thead th {
+  background: var(--color-surface-subtle);
+  padding: 12px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.schedule-table tbody td {
+  padding: 13px 14px;
+  font-size: 14px;
+  color: var(--color-text-dark);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+  line-height: 1.45;
+  transition: background-color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.schedule-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.schedule-table tbody tr:hover td {
+  background: var(--color-surface-hover);
+}
+
+/* Holidays table column widths & alignment */
+.schedule-table .schedule-col-date {
+  width: 112px;
+  min-width: 104px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-table .schedule-col-weekday {
+  width: 96px;
+  min-width: 88px;
+  white-space: nowrap;
+}
+
+.schedule-table .schedule-col-name {
+  min-width: 220px;
+  width: 28%;
+}
+
+.schedule-table .schedule-col-credit {
+  width: 152px;
+  min-width: 136px;
+  text-align: center;
+}
+
+.schedule-table .schedule-col-credit-worked {
+  width: 162px;
+  min-width: 146px;
+  text-align: center;
+}
+
+.schedule-table .schedule-col-note {
+  min-width: 150px;
+  width: auto;
+  text-align: left;
+}
+
+.schedule-table tbody td.schedule-col-note {
+  color: var(--color-text);
+}
+
+.schedule-table .schedule-col-actions {
+  width: 154px;
+  min-width: 148px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Custom shifts table column widths & alignment */
+.schedule-table .schedule-col-employee {
+  min-width: 190px;
+  width: 22%;
+}
+
+.schedule-table .schedule-col-date-wide {
+  width: 172px;
+  min-width: 160px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-table .schedule-col-shift-time {
+  width: 176px;
+  min-width: 160px;
+  text-align: center;
+}
+
+.schedule-table tbody td.schedule-col-shift-time {
+  white-space: nowrap;
+}
+
+.schedule-table .schedule-col-shift-custom {
+  min-width: 170px;
+  width: 22%;
+}
+
+.schedule-table .schedule-col-actions-compact {
+  width: 124px;
+  min-width: 116px;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .schedule-row-actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .schedule-icon-btn {
@@ -350,6 +497,8 @@
   color: var(--color-text);
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all var(--motion-fast);
 }

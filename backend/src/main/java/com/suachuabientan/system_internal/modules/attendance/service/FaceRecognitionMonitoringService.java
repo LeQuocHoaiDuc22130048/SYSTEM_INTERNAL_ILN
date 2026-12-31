@@ -115,6 +115,7 @@ public class FaceRecognitionMonitoringService {
     }
 
     @Scheduled(cron = "${app.attendance.face.frr-monitor-cron:0 5 0 * * *}", zone = "Asia/Ho_Chi_Minh")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "faceRecognitionFrrDailyCheck", lockAtLeastFor = "PT1M", lockAtMostFor = "PT15M")
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void evaluateYesterday() {
         evaluateAndAlert(LocalDate.now(BUSINESS_ZONE).minusDays(1));

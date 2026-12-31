@@ -83,6 +83,8 @@ class ChatProvider extends ChangeNotifier {
         );
         if (index != -1) {
           final conv = conversations[index];
+          final isFromSelf =
+              _currentUserId != null && message.sender.userId == _currentUserId;
           final updatedConv = conv.copyWith(
             lastMessage: ConversationMessageInfo(
               id: message.id,
@@ -93,7 +95,7 @@ class ChatProvider extends ChangeNotifier {
             ),
             unreadCount: message.conversationId == activeConversationId
                 ? 0
-                : conv.unreadCount + 1,
+                : (isFromSelf ? conv.unreadCount : conv.unreadCount + 1),
           );
           conversations.removeAt(index);
           conversations.insert(0, updatedConv);

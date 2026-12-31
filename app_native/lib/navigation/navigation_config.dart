@@ -33,6 +33,16 @@ List<NavigationItem> buildMainNavigationItems(AuthProvider auth) {
         activeIcon: Icons.build,
         tabIndex: MainTabs.repairOrders,
       ),
+    if (auth.can(AppPermission.viewRepairOrders) &&
+        (auth.isAdminOrAbove ||
+            auth.can(AppPermission.manageRepairQuotations) ||
+            auth.can(AppPermission.approveRepairQuotations)))
+      const NavigationItem(
+        icon: Icons.request_quote_outlined,
+        label: 'Báo giá',
+        activeIcon: Icons.request_quote,
+        tabIndex: MainTabs.quotations,
+      ),
     if (auth.can(AppPermission.viewWarehouse))
       const NavigationItem(
         icon: Icons.inventory_2_outlined,
@@ -53,6 +63,21 @@ List<NavigationItem> buildMainNavigationItems(AuthProvider auth) {
         label: 'Qu\u1EA3n l\u00FD NV',
         activeIcon: Icons.people,
         tabIndex: MainTabs.employeeManagement,
+      ),
+    if (auth.can(AppPermission.viewAttendanceReports))
+      const NavigationItem(
+        icon: Icons.calendar_month_outlined,
+        label: 'B\u1EA3ng c\u00F4ng',
+        activeIcon: Icons.calendar_month,
+        tabIndex: MainTabs.monthlyAttendance,
+      ),
+    if (auth.can(AppPermission.viewServiceCatalog) ||
+        auth.can(AppPermission.reviewCustomerRequests))
+      const NavigationItem(
+        icon: Icons.layers_outlined,
+        label: 'Dịch vụ',
+        activeIcon: Icons.layers,
+        tabIndex: MainTabs.serviceRequests,
       ),
     if (auth.can(AppPermission.viewCustomers))
       const NavigationItem(
@@ -83,8 +108,16 @@ bool canAccessMainTab(AuthProvider auth, int tabIndex) {
       return auth.can(AppPermission.viewDashboard);
     case MainTabs.repairOrders:
       return auth.can(AppPermission.viewRepairOrders);
+    case MainTabs.quotations:
+      return auth.can(AppPermission.viewRepairOrders) &&
+          (auth.isAdminOrAbove ||
+              auth.can(AppPermission.manageRepairQuotations) ||
+              auth.can(AppPermission.approveRepairQuotations));
     case MainTabs.warehouse:
       return auth.can(AppPermission.viewWarehouse);
+    case MainTabs.serviceRequests:
+      return auth.can(AppPermission.viewServiceCatalog) ||
+          auth.can(AppPermission.reviewCustomerRequests);
     case MainTabs.customers:
       return auth.can(AppPermission.viewCustomers);
     case MainTabs.attendance:
@@ -95,6 +128,8 @@ bool canAccessMainTab(AuthProvider auth, int tabIndex) {
       return auth.can(AppPermission.viewNotifications);
     case MainTabs.employeeManagement:
       return auth.can(AppPermission.viewEmployees);
+    case MainTabs.monthlyAttendance:
+      return auth.can(AppPermission.viewAttendanceReports);
     case MainTabs.profile:
       return auth.can(AppPermission.viewProfile);
     default:

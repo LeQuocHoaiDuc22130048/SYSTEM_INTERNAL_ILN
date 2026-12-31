@@ -14,7 +14,7 @@ import {
 import { usePermissionCheck } from '../../utils/permissionContext';
 import { generateQrDataUrl } from '../../utils/pdf';
 import type { Inverter, InverterHistoryItem } from '../../types/warehouse';
-import { getInverterConditionLabel, getInverterStatusMeta } from './InverterListPanel';
+import { getInverterConditionLabel, getInverterStatusMeta } from './inverterUtils';
 
 interface InverterDetailPanelProps {
   inverter: Inverter;

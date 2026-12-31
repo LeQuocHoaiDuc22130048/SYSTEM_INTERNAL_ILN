@@ -10,7 +10,11 @@ import 'package:system_inverter_likenew/utils/api_client.dart';
 class ReceiptApi extends ApiClient {
   Map<String, dynamic>? sent;
   @override
-  Future<dynamic> post(String path, {Object? body}) async {
+  Future<dynamic> post(
+    String path, {
+    Object? body,
+    Duration? timeout,
+  }) async {
     sent = Map<String, dynamic>.from(body as Map);
     final log = (sent!['logs'] as List).first as Map;
     return {
@@ -28,6 +32,7 @@ class ReceiptApi extends ApiClient {
   Future<dynamic> get(
     String path, {
     Map<String, dynamic>? queryParameters,
+    Duration? timeout,
   }) async => [
     {'id': 'review-receipt', 'status': 'SYNCED', 'recordId': 'server-record'},
   ];

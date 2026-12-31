@@ -52,8 +52,51 @@ public record RepairOrderResponse(
         String workflowStepName,
         String workflowStepColor,
         String workflowStepType,
-        Instant mediaCleanedAt
+        Instant mediaCleanedAt,
+        String confirmationStatus
 ) {
+    public RepairOrderResponse(
+            UUID id,
+            String orderCode,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            String customerName,
+            String customerPhone,
+            String description,
+            String status,
+            Integer priority,
+            UserSummary receivedBy,
+            UserSummary assignedTo,
+            List<UserSummary> assignees,
+            Instant receivedAt,
+            Instant estimatedDone,
+            Instant startedAt,
+            Instant completedAt,
+            Instant deliveredAt,
+            Boolean underWarranty,
+            List<ImageInfo> images,
+            Instant createdAt,
+            List<RepairDeviceResponse> devices,
+            String notes,
+            UUID customerId,
+            UUID workflowStepId,
+            String workflowStepKey,
+            String workflowStepName,
+            String workflowStepColor,
+            String workflowStepType,
+            Instant mediaCleanedAt
+    ) {
+        this(
+                id, orderCode, deviceName, deviceType, serialNumber,
+                customerName, customerPhone, description, status, priority,
+                receivedBy, assignedTo, assignees,
+                receivedAt, estimatedDone, startedAt, completedAt, deliveredAt,
+                underWarranty, images, createdAt, devices, notes, customerId,
+                workflowStepId, workflowStepKey, workflowStepName, workflowStepColor, workflowStepType,
+                mediaCleanedAt, null
+        );
+    }
     public RepairOrderResponse(
             UUID id,
             String orderCode,

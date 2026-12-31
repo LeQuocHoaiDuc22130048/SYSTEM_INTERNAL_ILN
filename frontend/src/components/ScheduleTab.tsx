@@ -880,44 +880,44 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
               </span>
             </div>
           ) : (
-            <div className="table-scroll-container">
-              <table className="attendance-table">
+            <div className="schedule-table-wrap">
+              <table className="schedule-table schedule-holidays-table">
                 <thead>
                   <tr>
-                    <th>Ngày lễ</th>
-                    <th>Thứ</th>
-                    <th>Tên ngày lễ / Nghỉ lễ</th>
-                    <th>Ngày công nghỉ lễ</th>
-                    <th>Ngày công đi làm lễ</th>
-                    <th>Ghi chú</th>
-                    {canUpdate && <th>Hành động</th>}
+                    <th className="schedule-col-date">Ngày lễ</th>
+                    <th className="schedule-col-weekday">Thứ</th>
+                    <th className="schedule-col-name">Tên ngày lễ / Nghỉ lễ</th>
+                    <th className="schedule-col-credit">Ngày công nghỉ lễ</th>
+                    <th className="schedule-col-credit-worked">Ngày công đi làm lễ</th>
+                    <th className="schedule-col-note">Ghi chú</th>
+                    {canUpdate && <th className="schedule-col-actions">Hành động</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {holidays.map((item) => (
-                    <tr key={item.id} className="table-row">
-                      <td className="number-cell">
+                    <tr key={item.id} className="schedule-table-row">
+                      <td className="schedule-col-date number-cell">
                         <strong>{formatDateVi(item.holidayDate)}</strong>
                       </td>
-                      <td>{getWeekdayVi(item.holidayDate)}</td>
-                      <td>
+                      <td className="schedule-col-weekday">{getWeekdayVi(item.holidayDate)}</td>
+                      <td className="schedule-col-name">
                         <strong>{item.name}</strong>
                       </td>
-                      <td>
+                      <td className="schedule-col-credit">
                         <span
                           className={`schedule-credit-pill ${item.workDayCredit > 0 ? 'paid' : 'unpaid'}`}
                         >
                           {formatWorkDayNumber(item.workDayCredit)} công
                         </span>
                       </td>
-                      <td>
+                      <td className="schedule-col-credit-worked">
                         <span className="schedule-credit-pill worked">
                           {formatWorkDayNumber(item.workedWorkDayCredit)} công
                         </span>
                       </td>
-                      <td>{item.note || '-'}</td>
+                      <td className="schedule-col-note">{item.note || '-'}</td>
                       {canUpdate && (
-                        <td>
+                        <td className="schedule-col-actions">
                           <div className="schedule-row-actions">
                             <button
                               type="button"
@@ -1021,22 +1021,22 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
               </span>
             </div>
           ) : (
-            <div className="table-scroll-container">
-              <table className="attendance-table">
+            <div className="schedule-table-wrap">
+              <table className="schedule-table schedule-shifts-table">
                 <thead>
                   <tr>
-                    <th>Nhân viên</th>
-                    <th>Ngày áp dụng</th>
-                    <th>Giờ bắt đầu – Kết thúc ca</th>
-                    <th>Tùy chỉnh nghỉ trưa / OT</th>
-                    <th>Ghi chú</th>
-                    {canUpdate && <th>Hành động</th>}
+                    <th className="schedule-col-employee">Nhân viên</th>
+                    <th className="schedule-col-date-wide">Ngày áp dụng</th>
+                    <th className="schedule-col-shift-time">Giờ bắt đầu – Kết thúc ca</th>
+                    <th className="schedule-col-shift-custom">Tùy chỉnh nghỉ trưa / OT</th>
+                    <th className="schedule-col-note">Ghi chú</th>
+                    {canUpdate && <th className="schedule-col-actions-compact">Hành động</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {customSchedules.map((item) => (
-                    <tr key={item.id} className="table-row">
-                      <td>
+                    <tr key={item.id} className="schedule-table-row">
+                      <td className="schedule-col-employee">
                         <div className="emp-info">
                           <span className="emp-name">{item.employeeName}</span>
                           {item.employeeCode && (
@@ -1044,15 +1044,15 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="number-cell">
+                      <td className="schedule-col-date-wide number-cell">
                         <strong>{formatDateVi(item.workDate)}</strong> ({getWeekdayVi(item.workDate)})
                       </td>
-                      <td>
+                      <td className="schedule-col-shift-time">
                         <span className="shift-badge">
                           {item.shiftStart} – {item.shiftEnd}
                         </span>
                       </td>
-                      <td>
+                      <td className="schedule-col-shift-custom">
                         {item.morningEnd || item.afternoonStart || item.overtimeStart || item.overtimeMinCheckout ? (
                           <div style={{ fontSize: 12.5 }}>
                             {(item.morningEnd || item.afternoonStart) && (
@@ -1072,9 +1072,9 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                           <span className="schedule-field-hint">Theo cấu hình chung</span>
                         )}
                       </td>
-                      <td>{item.note || '-'}</td>
+                      <td className="schedule-col-note">{item.note || '-'}</td>
                       {canUpdate && (
-                        <td>
+                        <td className="schedule-col-actions-compact">
                           <div className="schedule-row-actions">
                             <button
                               type="button"

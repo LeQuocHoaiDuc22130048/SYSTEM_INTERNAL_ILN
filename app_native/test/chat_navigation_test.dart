@@ -36,7 +36,8 @@ class _Updates extends UpdateProvider {
   @override
   Future<void> checkForUpdate(
     BuildContext context, {
-    bool manual = false,
+    required bool manual,
+    String channel = 'PRODUCTION',
   }) async {}
 }
 

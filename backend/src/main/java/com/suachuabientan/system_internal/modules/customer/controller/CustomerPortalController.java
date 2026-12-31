@@ -20,7 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerAccountProfileResponse;
-import com.suachuabientan.system_internal.modules.customer.dto.LinkExistingCustomerProfileRequest;
+import com.suachuabientan.system_internal.modules.customer.dto.CustomerWarrantyDeviceResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.UpdateCustomerAccountProfileRequest;
 import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
@@ -33,6 +33,9 @@ import com.suachuabientan.system_internal.modules.customer.dto.CustomerFeedbackR
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerRepairRequestResponse;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerFeedbackService;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerRepairRequestService;
+import com.suachuabientan.system_internal.modules.servicecatalog.dto.CreateServiceRequestDto;
+import com.suachuabientan.system_internal.modules.servicecatalog.dto.ServiceRequestResponse;
+import com.suachuabientan.system_internal.modules.servicecatalog.service.ServiceRequestService;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @Tag(name = "Customer Portal", description = "Các API dành riêng cho khách hàng theo dõi đơn hàng")
@@ -107,13 +110,64 @@ public class CustomerPortalController {
         ));
     }
 
+    @Operation(summary = "Danh sách các máy/thiết bị còn thời hạn bảo hành của khách hàng")
+    @GetMapping("/warranties")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<java.util.List<CustomerWarrantyDeviceResponse>>> getMyActiveWarranties(
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                portalService.getMyActiveWarranties(userDetails.getUserId())
+        ));
+    }
+
     private final PortalSupportConfigService supportConfigService;
     private final CustomerFeedbackService feedbackService;
     private CustomerRepairRequestService repairRequestService;
+    private ServiceRequestService serviceRequestService;
 
     @Autowired(required = false)
     public void setRepairRequestService(CustomerRepairRequestService repairRequestService) {
         this.repairRequestService = repairRequestService;
+    }
+
+    @Autowired(required = false)
+    public void setServiceRequestService(ServiceRequestService serviceRequestService) {
+        this.serviceRequestService = serviceRequestService;
+    }
+
+    @Operation(summary = "Khách hàng gửi yêu cầu đặt lịch dịch vụ")
+    @PostMapping("/service-requests")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<ServiceRequestResponse>> createServiceRequest(
+            @Valid @RequestBody CreateServiceRequestDto request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.status(201).body(ApiResponse.success(
+                serviceRequestService.createRequest(userDetails.getUserId(), request),
+                "Đã gửi yêu cầu đặt dịch vụ thành công. Bộ phận kỹ thuật sẽ liên hệ xác nhận lịch sớm nhất."
+        ));
+    }
+
+    @Operation(summary = "Khách hàng xem danh sách yêu cầu dịch vụ đã đặt")
+    @GetMapping("/service-requests")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Page<ServiceRequestResponse>>> getMyServiceRequests(
+            @PageableDefault(size = 20) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                serviceRequestService.getMyRequests(userDetails.getUserId(), pageable)
+        ));
+    }
+
+    @Operation(summary = "Khách hàng hủy yêu cầu dịch vụ đang chờ tiếp nhận")
+    @PostMapping("/service-requests/{id}/cancel")
+    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<ServiceRequestResponse>> cancelMyServiceRequest(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                serviceRequestService.cancelMyRequest(userDetails.getUserId(), id),
+                "Đã hủy yêu cầu dịch vụ"
+        ));
     }
 
     @Operation(summary = "Khách hàng gửi yêu cầu sửa chữa mới")
@@ -208,18 +262,6 @@ public class CustomerPortalController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         portalService.changePassword(userDetails.getUserId(), request);
         return ResponseEntity.ok(ApiResponse.success(null, "Đổi mật khẩu thành công"));
-    }
-
-    @Operation(summary = "Khách hàng tự liên kết tài khoản vào hồ sơ khách hàng cũ bằng SĐT và Mã đơn sửa chữa")
-    @PostMapping("/link-existing-profile")
-    @PreAuthorize("hasAuthority('CUSTOMER_PORTAL_VIEW') or hasRole('SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<CustomerAccountProfileResponse>> linkExistingProfile(
-            @Valid @RequestBody LinkExistingCustomerProfileRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(ApiResponse.success(
-                portalService.linkExistingProfile(userDetails.getUserId(), request),
-                "Liên kết hồ sơ khách hàng thành công"
-        ));
     }
 }
 

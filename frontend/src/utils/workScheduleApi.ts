@@ -51,7 +51,7 @@ export interface BatchSchedulePayload {
 }
 
 async function parseApiJson<T>(response: Response, fallbackMessage: string): Promise<T> {
-  let body: any = null;
+  let body: any;
   try {
     body = await response.json();
   } catch {

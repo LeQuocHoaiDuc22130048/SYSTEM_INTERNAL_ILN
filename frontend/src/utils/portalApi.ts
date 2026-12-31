@@ -12,7 +12,7 @@ import type {
   PublishCustomerMediaRequest,
   CustomerChangePasswordRequest,
   CustomerAccountProfileResponse,
-  LinkExistingCustomerProfileRequest,
+  CustomerWarrantyDeviceResponse,
   UpdateCustomerAccountProfileRequest,
   CreateCustomerFeedbackPortalRequest,
 } from '../types/customer';
@@ -288,29 +288,21 @@ export async function publishCustomerMedia(
 }
 
 /**
- * Khách hàng tự liên kết tài khoản hiện tại vào hồ sơ khách hàng cũ bằng SĐT + Mã đơn sửa chữa
+ * Danh sách các máy/thiết bị còn thời hạn bảo hành của khách hàng
  */
-export async function linkExistingCustomerProfile(
-  req: LinkExistingCustomerProfileRequest
-): Promise<ApiResult<CustomerAccountProfileResponse>> {
+export async function getMyActiveWarranties(): Promise<ApiResult<CustomerWarrantyDeviceResponse[]>> {
   try {
-    const res = await fetch('/api/v1/customer/link-existing-profile', {
-      method: 'POST',
-      headers: getJsonAuthHeaders(),
-      body: JSON.stringify(req),
+    const res = await fetch('/api/v1/customer/warranties', {
+      method: 'GET',
+      headers: getAuthHeaders(),
     });
     const json = await res.json().catch(() => null);
-    if (res.ok && json?.data) {
-      return {
-        success: true,
-        data: json.data,
-        message: json?.message || 'Liên kết hồ sơ khách hàng thành công',
-        statusCode: res.status,
-      };
+    if (res.ok && Array.isArray(json?.data)) {
+      return { success: true, data: json.data, statusCode: res.status };
     }
     return {
       success: false,
-      message: json?.message || 'Không thể liên kết hồ sơ khách hàng',
+      message: json?.message || 'Không thể tải danh sách bảo hành điện tử',
       statusCode: res.status,
     };
   } catch (err: any) {

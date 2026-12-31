@@ -46,7 +46,6 @@ class CustomerProfileView extends StatelessWidget {
     this.googleLinked = false,
     this.googleEmail,
     this.onLinkGoogle,
-    this.onLinkExistingProfile,
     this.onDeleteAccount,
     this.onOpenContact,
     this.isGuest = false,
@@ -84,7 +83,6 @@ class CustomerProfileView extends StatelessWidget {
   final bool googleLinked;
   final String? googleEmail;
   final VoidCallback? onLinkGoogle;
-  final VoidCallback? onLinkExistingProfile;
   final VoidCallback? onDeleteAccount;
   final VoidCallback? onOpenContact;
   final bool isGuest;
@@ -299,12 +297,6 @@ class CustomerProfileView extends StatelessWidget {
                   Navigator.of(sheetContext).pop();
                   onLinkGoogle!();
                 },
-          onLinkExistingProfile: onLinkExistingProfile == null
-              ? null
-              : () {
-                  Navigator.of(sheetContext).pop();
-                  onLinkExistingProfile!();
-                },
           onDeleteAccount: onDeleteAccount == null
               ? null
               : () {
@@ -491,7 +483,7 @@ class CustomerProfileView extends StatelessWidget {
               codeDisplay: codeDisplay,
             ),
 
-            // 1.5 Gợi ý bổ sung SĐT / liên kết hồ sơ cũ cho khách mới đăng nhập Google
+            // 1.5 Gợi ý bổ sung SĐT cho khách mới đăng nhập Google
             if (!isGuest && formattedPhone.trim().isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
@@ -535,7 +527,7 @@ class CustomerProfileView extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Bổ sung số điện thoại để gửi yêu cầu sửa chữa thuận tiện hơn, hoặc liên kết với hồ sơ cũ nếu bạn từng gửi thiết bị tại xưởng.',
+                        'Bổ sung số điện thoại để gửi yêu cầu sửa chữa và theo dõi đơn hàng thuận tiện hơn.',
                         style: AppTypography.primary(
                           fontSize: 12.2,
                           color: isDark
@@ -566,26 +558,6 @@ class CustomerProfileView extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (onLinkExistingProfile != null)
-                            OutlinedButton.icon(
-                              onPressed: onLinkExistingProfile,
-                              icon: const Icon(LucideIcons.link2, size: 14),
-                              label: const Text('Liên kết hồ sơ cũ'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFF1769E0),
-                                side: const BorderSide(
-                                  color: Color(0xFF93C5FD),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 12.2,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ],
@@ -1198,7 +1170,6 @@ class _ProfileSettingsBottomSheet extends StatelessWidget {
     required this.onOpenNotifications,
     required this.onChangePassword,
     this.onLinkGoogle,
-    this.onLinkExistingProfile,
     this.onDeleteAccount,
   });
 
@@ -1213,7 +1184,6 @@ class _ProfileSettingsBottomSheet extends StatelessWidget {
   final VoidCallback onOpenNotifications;
   final VoidCallback onChangePassword;
   final VoidCallback? onLinkGoogle;
-  final VoidCallback? onLinkExistingProfile;
   final VoidCallback? onDeleteAccount;
 
   @override
@@ -1422,19 +1392,6 @@ class _ProfileSettingsBottomSheet extends StatelessWidget {
                     textPrimary: textPrimary,
                     textSecondary: textSecondary,
                     onTap: googleLinked ? () {} : onLinkGoogle!,
-                  ),
-                  Divider(height: 1, color: border),
-                ],
-                if (onLinkExistingProfile != null) ...[
-                  _buildSheetRow(
-                    key: const ValueKey('profile_link_existing_row'),
-                    icon: LucideIcons.link2,
-                    iconColor: const Color(0xFF0EA5E9),
-                    title: 'Liên kết hồ sơ khách hàng cũ',
-                    subtitle: 'Đồng bộ đơn cũ bằng SĐT & mã đơn sửa chữa',
-                    textPrimary: textPrimary,
-                    textSecondary: textSecondary,
-                    onTap: onLinkExistingProfile!,
                   ),
                   Divider(height: 1, color: border),
                 ],

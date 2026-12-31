@@ -227,7 +227,8 @@ export interface Inverter {
 
 export interface InverterHistoryItem {
   id: string;
-  inverterItemId: string;
+  inverterId?: string;
+  inverterItemId?: string;
   inverterName: string;
   qrCode: string;
   takenBy: string;

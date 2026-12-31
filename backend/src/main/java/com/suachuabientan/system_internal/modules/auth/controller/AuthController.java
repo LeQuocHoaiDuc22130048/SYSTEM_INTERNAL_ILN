@@ -196,7 +196,7 @@ public class AuthController {
 
     @Operation(summary = "Danh sách tất cả user (có filter keyword & role) — chỉ ADMIN+")
     @GetMapping("/users")
-    @PreAuthorize("hasAnyAuthority('PERMISSION_VIEW', 'EMPLOYEE_STATUS_UPDATE') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasAnyAuthority('PERMISSION_VIEW', 'EMPLOYEE_STATUS_UPDATE', 'ACCOUNT_CREATE') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Page<UserResponse>>> getUsers(
             @RequestParam(required = false, defaultValue = "") String keyword,
             @RequestParam(required = false) String role,

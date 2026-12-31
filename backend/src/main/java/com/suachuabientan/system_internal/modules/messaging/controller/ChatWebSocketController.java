@@ -8,9 +8,12 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.annotation.SendToUser;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
+
+import java.security.Principal;
 
 @Controller
 @RequiredArgsConstructor
@@ -22,7 +25,11 @@ public class ChatWebSocketController {
     @PreAuthorize("hasAuthority('MESSAGE_SEND') or hasRole('SUPER_ADMIN')")
     public MessageResponse send(
             @Valid SendMessageWSRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+            Principal principal) {
+        if (!(principal instanceof Authentication authentication)
+                || !(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
+            throw new AccessDeniedException("WebSocket authentication required");
+        }
         return messagingService.sendMessage(request, userDetails.getUserId());
     }
 }

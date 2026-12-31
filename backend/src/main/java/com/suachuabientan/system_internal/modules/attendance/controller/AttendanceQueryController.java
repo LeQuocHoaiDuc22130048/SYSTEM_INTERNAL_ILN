@@ -36,7 +36,6 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/api/attendance")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class AttendanceQueryController {
 
     private final UserRepository userRepository;
@@ -339,10 +338,6 @@ public class AttendanceQueryController {
             }
 
             workDays = Math.round(workDays * 100.0) / 100.0;
-
-            if ("Nguyễn Kim Thy".equalsIgnoreCase(employee.getFullName())) {
-                formattedNoteList.add(0, "Làm việc Online");
-            }
             String consolidatedNotes = String.join("; ", formattedNoteList);
 
             employeeStatsList.add(new EmployeeMonthlyStats(
@@ -651,79 +646,9 @@ public class AttendanceQueryController {
     }
 
     private List<UserEntity> checkAndSeedUsers() {
-        List<UserEntity> users = userRepository.findAll().stream()
+        return userRepository.findAll().stream()
                 .filter(u -> !Boolean.TRUE.equals(u.getIsDeleted()))
                 .toList();
-
-        if (users.isEmpty()) {
-            log.info("Database contains no users. Seeding 5 test users for monthly attendance view...");
-            UserEntity u1 = UserEntity.builder()
-                    .username("nguyenvantest")
-                    .passwordHash("$2a$10$7zBv4RUpS/k3Xv2XF1/W5O2H52Z/gQx7tT9HwB9JNzY0wY0k.5222") // dummy
-                    .fullName("Nguyen Van Test")
-                    .employeeCode("IT-2025-001")
-                    .department("IT")
-                    .status(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE)
-                    .faceEnrolled(true)
-                    .build();
-            u1.setIsDeleted(false);
-            u1 = userRepository.save(u1);
-
-            UserEntity u2 = UserEntity.builder()
-                    .username("tranthihr")
-                    .passwordHash("dummy")
-                    .fullName("Tran Thi HR")
-                    .employeeCode("HR-2025-002")
-                    .department("HR")
-                    .status(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE)
-                    .faceEnrolled(true)
-                    .build();
-            u2.setIsDeleted(false);
-            u2 = userRepository.save(u2);
-
-            UserEntity u3 = UserEntity.builder()
-                    .username("levandev")
-                    .passwordHash("dummy")
-                    .fullName("Le Van Dev")
-                    .employeeCode("IT-2025-003")
-                    .department("IT")
-                    .status(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE)
-                    .faceEnrolled(true)
-                    .build();
-            u3.setIsDeleted(false);
-            u3 = userRepository.save(u3);
-
-            UserEntity u4 = UserEntity.builder()
-                    .username("phanminhadmin")
-                    .passwordHash("dummy")
-                    .fullName("Phan Minh Admin")
-                    .employeeCode("ADM-2025-004")
-                    .department("Administration")
-                    .status(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE)
-                    .role(UserRole.ADMIN)
-                    .faceEnrolled(true)
-                    .build();
-            u4.setIsDeleted(false);
-            u4 = userRepository.save(u4);
-
-            UserEntity u5 = UserEntity.builder()
-                    .username("vuthisale")
-                    .passwordHash("dummy")
-                    .fullName("Vu Thi Sale")
-                    .employeeCode("SAL-2025-005")
-                    .department("Sales")
-                    .status(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE)
-                    .faceEnrolled(true)
-                    .build();
-            u5.setIsDeleted(false);
-            u5 = userRepository.save(u5);
-
-            List<UserEntity> seeded = List.of(u1, u2, u3, u4, u5);
-            seedAttendanceForJune2025(seeded);
-            return seeded;
-        }
-
-        return users;
     }
 
     private void seedAttendanceForJune2025(List<UserEntity> users) {

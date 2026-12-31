@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import '../models/app_permission.dart';
 import '../models/repair_order.dart';
 import '../models/repair_quotation.dart';
 import '../utils/api_client.dart';
@@ -391,7 +392,7 @@ class _StaffOrderQuotationCardState extends State<StaffOrderQuotationCard> {
   Widget _buildQuotationDetails(RepairQuotationModel q) {
     final auth = context.watch<AuthProvider>();
     final api = auth.api;
-    final isManagerOrAbove = auth.isManagerOrAbove;
+    final isManagerOrAbove = auth.can(AppPermission.approveRepairQuotations);
     final statusColor = switch (q.status) {
       'PENDING_APPROVAL' => const Color(0xFF6D28D9),
       'APPROVED' => const Color(0xFF059669),
@@ -799,8 +800,8 @@ class _DraftDeviceForm {
   final String deviceName;
   final TextEditingController errorsCtrl = TextEditingController();
   final List<_DraftLineRow> lines = [_DraftLineRow()];
-  bool include6M = true;
-  bool include12M = true;
+  String selectedWarrantyCode = 'STANDARD_6M';
+  double selectedWarrantyFee = 0;
 
   _DraftDeviceForm({
     required this.repairOrderId,
@@ -808,8 +809,10 @@ class _DraftDeviceForm {
     required this.deviceName,
   });
 
-  double get deviceTotal =>
+  double get linesTotal =>
       lines.fold<double>(0, (sum, row) => sum + row.lineTotal);
+
+  double get deviceTotal => linesTotal + selectedWarrantyFee;
 
   void dispose() {
     errorsCtrl.dispose();
@@ -870,11 +873,29 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
     ),
   ];
 
+  static const List<WarrantyOptionModel> _fallbackWarrantyPackages = [
+    WarrantyOptionModel(
+      code: 'STANDARD_6M',
+      label: 'Bảo hành 6 tháng',
+      description: 'Gói tiêu chuẩn',
+      months: 6,
+      fee: 0,
+    ),
+    WarrantyOptionModel(
+      code: 'EXTENDED_12M',
+      label: 'Bảo hành 1 năm',
+      description: 'Bảo vệ toàn diện linh kiện',
+      months: 12,
+      fee: 500000,
+    ),
+  ];
+
   bool _loadingOrders = true;
   bool _submitting = false;
   String? _error;
   List<PendingQuotationOrderModel> _mergeCandidates = [];
   List<RepairPricingCatalogItemModel> _catalog = _fallbackCatalog;
+  List<WarrantyOptionModel> _warrantyPackages = _fallbackWarrantyPackages;
   final Map<String, _DraftDeviceForm> _forms = {};
 
   double get _grandTotal =>
@@ -890,6 +911,45 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
     );
     _loadPendingOrders();
     _loadPricingCatalog();
+    _loadWarrantyPackages();
+  }
+
+  Future<void> _loadWarrantyPackages() async {
+    try {
+      final api = context.read<AuthProvider>().api;
+      final res = await api.get('/api/v1/repair-pricing/warranty-packages');
+      if (!mounted) return;
+      final list = res is List
+          ? res
+              .whereType<Map<String, dynamic>>()
+              .where((m) => m['isActive'] != false)
+              .map(
+                (m) => WarrantyOptionModel(
+                  code: (m['code'] ?? '').toString(),
+                  label: (m['label'] ?? '').toString(),
+                  description: m['description']?.toString(),
+                  months: (m['months'] as num?)?.toInt() ?? 6,
+                  fee: (m['defaultFee'] as num?)?.toDouble() ?? 0,
+                ),
+              )
+              .where((w) => w.code.isNotEmpty)
+              .toList()
+          : <WarrantyOptionModel>[];
+      if (list.isNotEmpty) {
+        setState(() {
+          _warrantyPackages = list;
+          for (final form in _forms.values) {
+            final match = list.where((w) => w.code == form.selectedWarrantyCode);
+            if (match.isEmpty) {
+              form.selectedWarrantyCode = list.first.code;
+              form.selectedWarrantyFee = list.first.fee;
+            }
+          }
+        });
+      }
+    } catch (_) {
+      // Giữ danh sách gói bảo hành mặc định
+    }
   }
 
   @override
@@ -1240,23 +1300,18 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
             .map((s) => {'label': s, 'severity': 'HIGH'})
             .toList();
 
+        final selectedPkg = _warrantyPackages.firstWhere(
+          (w) => w.code == form.selectedWarrantyCode,
+          orElse: () => _warrantyPackages.first,
+        );
         final warrantyOptions = <Map<String, dynamic>>[
-          if (form.include6M)
-            {
-              'code': '6M',
-              'label': 'Bảo hành 6 tháng',
-              'description': 'Gói tiêu chuẩn',
-              'months': 6,
-              'fee': 0,
-            },
-          if (form.include12M)
-            {
-              'code': '12M',
-              'label': 'Bảo hành 1 năm',
-              'description': 'Bảo vệ toàn diện linh kiện',
-              'months': 12,
-              'fee': 500000,
-            },
+          {
+            'code': selectedPkg.code,
+            'label': selectedPkg.label,
+            'description': selectedPkg.description ?? '',
+            'months': selectedPkg.months,
+            'fee': form.selectedWarrantyFee,
+          },
         ];
 
         itemsPayload.add({
@@ -1301,7 +1356,8 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
   @override
   Widget build(BuildContext context) {
     final screenH = MediaQuery.of(context).size.height;
-    final isManagerOrAbove = context.watch<AuthProvider>().isManagerOrAbove;
+    final auth = context.watch<AuthProvider>();
+    final isManagerOrAbove = auth.can(AppPermission.approveRepairQuotations);
     return Container(
       constraints: BoxConstraints(maxHeight: screenH * 0.92),
       decoration: const BoxDecoration(
@@ -1712,6 +1768,35 @@ class _StaffCreateQuotationSheetState extends State<StaffCreateQuotationSheet> {
               ),
             );
           }),
+          const SizedBox(height: 6),
+          const Text(
+            'Gói bảo hành (chọn 1)',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: _warrantyPackages.map((pkg) {
+              final feeText = pkg.fee > 0 ? '+${formatVnd(pkg.fee)}' : 'Miễn phí';
+              return ChoiceChip(
+                label: Text(
+                  '${pkg.label} ($feeText)',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                selected: form.selectedWarrantyCode == pkg.code,
+                onSelected: (_) => setState(() {
+                  form.selectedWarrantyCode = pkg.code;
+                  form.selectedWarrantyFee = pkg.fee;
+                }),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 6),
           Row(
             children: [
               TextButton.icon(

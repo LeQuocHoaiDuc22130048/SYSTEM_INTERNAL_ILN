@@ -10,7 +10,9 @@ import '../utils/backend_data_provider.dart';
 import 'field_work_bottom_sheet.dart';
 
 class HomeAttendance extends StatefulWidget {
-  const HomeAttendance({super.key});
+  final VoidCallback? onOpenMonthlyAttendance;
+
+  const HomeAttendance({super.key, this.onOpenMonthlyAttendance});
   @override
   State<HomeAttendance> createState() => _HomeAttendanceState();
 }
@@ -260,6 +262,8 @@ class _HomeAttendanceState extends State<HomeAttendance> {
             Expanded(
               child: Text(
                 'Chấm công hôm nay',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -270,13 +274,27 @@ class _HomeAttendanceState extends State<HomeAttendance> {
                 ),
               ),
             ),
+            if (team && widget.onOpenMonthlyAttendance != null)
+              IconButton(
+                key: const ValueKey('home-open-monthly-attendance'),
+                tooltip: 'Xem bảng công theo tháng',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: const EdgeInsets.all(5),
+                onPressed: widget.onOpenMonthlyAttendance,
+                icon: const Icon(
+                  LucideIcons.calendarDays,
+                  size: 19,
+                  color: AppColors.primary,
+                ),
+              ),
             if (team) ...[
               IconButton(
                 key: const ValueKey('attendance-search-toggle'),
                 tooltip: 'Tìm kiếm nhân viên',
                 visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: const EdgeInsets.all(5),
                 onPressed: () {
                   setState(() {
                     _showSearch = !_showSearch;
@@ -292,13 +310,12 @@ class _HomeAttendanceState extends State<HomeAttendance> {
                   color: _showSearch ? const Color(0xFF2563EB) : null,
                 ),
               ),
-              const SizedBox(width: 12),
             ],
             IconButton(
               tooltip: 'Tải lại chấm công',
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: const EdgeInsets.all(5),
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh, size: 20),
             ),

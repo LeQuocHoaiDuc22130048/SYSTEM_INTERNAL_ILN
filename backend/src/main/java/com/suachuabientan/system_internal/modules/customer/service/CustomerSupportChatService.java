@@ -6,10 +6,13 @@ import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
 import com.suachuabientan.system_internal.modules.auth.enums.UserStatus;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
+import com.suachuabientan.system_internal.modules.customer.dto.AskSupportFaqResponse;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
+import com.suachuabientan.system_internal.modules.customer.entity.SupportChatFaq;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
+import com.suachuabientan.system_internal.modules.customer.repository.SupportChatFaqRepository;
 import com.suachuabientan.system_internal.modules.messaging.dto.request.SendMessageRequest;
 import com.suachuabientan.system_internal.modules.messaging.dto.response.ConversationResponse;
 import com.suachuabientan.system_internal.modules.messaging.dto.response.MessageResponse;
@@ -53,6 +56,8 @@ public class CustomerSupportChatService {
     private final ConversationMemberRepository conversationMemberRepository;
     private final CustomerAccountRepository customerAccountRepository;
     private final CustomerRepository customerRepository;
+    private final SupportChatFaqRepository supportChatFaqRepository;
+    private final SupportChatFaqService supportChatFaqService;
     private final UserRepository userRepository;
     private final MessagingService messagingService;
     private final MessagingResponseMapper responseMapper;
@@ -76,6 +81,36 @@ public class CustomerSupportChatService {
     }
 
     @Transactional
+    public AskSupportFaqResponse askPresetFaq(UUID customerUserId, UUID faqId, String orderCode) {
+        SupportChatFaq faq = supportChatFaqRepository.findByIdAndIsDeletedFalse(faqId)
+                .filter(f -> Boolean.TRUE.equals(f.getIsActive()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy câu hỏi thường gặp đang hoạt động: " + faqId));
+
+        Conversation conversation = resolveOrCreateConversation(customerUserId);
+
+        String customerContent = StringUtils.hasText(orderCode)
+                ? "[Đơn #" + orderCode.trim() + "] " + faq.getQuestion()
+                : faq.getQuestion();
+        SendMessageRequest customerReq = new SendMessageRequest(customerContent, null, "TEXT", null, null);
+        MessageResponse customerMessage = messagingService.sendMessage(conversation.getId(), customerReq, customerUserId);
+
+        MessageResponse autoReplyMessage = null;
+        UUID staffSenderId = resolveFallbackStaffUserId(customerUserId);
+        if (staffSenderId != null) {
+            ensureStaffMemberPresent(conversation.getId(), staffSenderId);
+            String replyContent = "[Trả lời tự động]\n" + faq.getAnswer().trim();
+            SendMessageRequest replyReq = new SendMessageRequest(replyContent, null, "TEXT", null, null);
+            autoReplyMessage = messagingService.sendMessage(conversation.getId(), replyReq, staffSenderId);
+        }
+
+        return new AskSupportFaqResponse(
+                supportChatFaqService.toResponse(faq),
+                customerMessage,
+                autoReplyMessage
+        );
+    }
+
+    @Transactional
     public MessageResponse sendMediaMessage(
             UUID customerUserId,
             MultipartFile file,
@@ -93,6 +128,22 @@ public class CustomerSupportChatService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public SupportChatUnreadSummary getUnreadSummaryForCustomer(UUID customerUserId) {
+        List<Conversation> existing = conversationRepository.findByMember(customerUserId);
+        if (existing.isEmpty()) {
+            return new SupportChatUnreadSummary(0, 0, null);
+        }
+        Conversation supportConversation = existing.stream()
+                .filter(c -> c.getType() == ConversationType.GROUP
+                        && c.getName() != null
+                        && c.getName().startsWith(SUPPORT_GROUP_PREFIX))
+                .findFirst()
+                .orElse(existing.get(0));
+        long unread = responseMapper.countUnreadForMember(supportConversation.getId(), customerUserId);
+        return new SupportChatUnreadSummary(unread, unread > 0 ? 1 : 0, supportConversation.getId());
+    }
+
     @Transactional
     public void markAsRead(UUID customerUserId) {
         Conversation conversation = resolveOrCreateConversation(customerUserId);
@@ -100,6 +151,22 @@ public class CustomerSupportChatService {
     }
 
     // ── Admin / CSKH Support Chat APIs ────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public SupportChatUnreadSummary getUnreadSummaryForStaff(UUID staffUserId) {
+        List<Conversation> conversations = conversationRepository
+                .findSupportGroupConversations(SUPPORT_GROUP_PREFIX, null);
+        long totalUnread = 0;
+        int unreadConversations = 0;
+        for (Conversation c : conversations) {
+            long unread = responseMapper.countUnreadForSupportStaff(c.getId(), staffUserId);
+            if (unread > 0) {
+                totalUnread += unread;
+                unreadConversations++;
+            }
+        }
+        return new SupportChatUnreadSummary(totalUnread, unreadConversations, null);
+    }
 
     @Transactional(readOnly = true)
     public List<ConversationResponse> listSupportConversationsForStaff(UUID staffUserId, String keyword) {
@@ -247,6 +314,8 @@ public class CustomerSupportChatService {
     }
 
     public record ChatDispatchResult(UUID conversationId, UUID messageId, boolean sent, String error) {}
+
+    public record SupportChatUnreadSummary(long unreadCount, int unreadConversations, UUID conversationId) {}
 
     private Conversation resolveOrCreateConversation(UUID customerUserId) {
         List<Conversation> existing = conversationRepository.findByMember(customerUserId);

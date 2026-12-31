@@ -365,6 +365,9 @@ class RepairQuotationModel {
 class PendingQuotationOrderModel {
   final String id;
   final String orderCode;
+  final String? customerId;
+  final String customerName;
+  final String? customerPhone;
   final String deviceName;
   final String? deviceType;
   final String? serialNumber;
@@ -372,10 +375,17 @@ class PendingQuotationOrderModel {
   final String statusLabel;
   final String? receivedAt;
   final String? description;
+  final String? latestInspectionTitle;
+  final String? latestInspectionMessage;
+  final String? latestInspectionAt;
+  final bool hasInspectionReport;
 
   const PendingQuotationOrderModel({
     required this.id,
     required this.orderCode,
+    this.customerId,
+    this.customerName = '',
+    this.customerPhone,
     required this.deviceName,
     this.deviceType,
     this.serialNumber,
@@ -383,12 +393,19 @@ class PendingQuotationOrderModel {
     required this.statusLabel,
     this.receivedAt,
     this.description,
+    this.latestInspectionTitle,
+    this.latestInspectionMessage,
+    this.latestInspectionAt,
+    this.hasInspectionReport = false,
   });
 
   factory PendingQuotationOrderModel.fromJson(Map<String, dynamic> json) {
     return PendingQuotationOrderModel(
       id: json['id']?.toString() ?? '',
       orderCode: json['orderCode']?.toString() ?? '',
+      customerId: json['customerId']?.toString(),
+      customerName: json['customerName']?.toString() ?? '',
+      customerPhone: json['customerPhone']?.toString(),
       deviceName: json['deviceName']?.toString() ?? '',
       deviceType: json['deviceType']?.toString(),
       serialNumber: json['serialNumber']?.toString(),
@@ -396,6 +413,10 @@ class PendingQuotationOrderModel {
       statusLabel: json['statusLabel']?.toString() ?? '',
       receivedAt: json['receivedAt']?.toString(),
       description: json['description']?.toString(),
+      latestInspectionTitle: json['latestInspectionTitle']?.toString(),
+      latestInspectionMessage: json['latestInspectionMessage']?.toString(),
+      latestInspectionAt: json['latestInspectionAt']?.toString(),
+      hasInspectionReport: json['hasInspectionReport'] == true,
     );
   }
 }
@@ -406,10 +427,12 @@ class RepairPricingCatalogItemModel {
   final String name;
   final String category;
   final String? powerTier;
+  final String severity;
   final double defaultPrice;
   final String? unit;
   final String? description;
   final bool isActive;
+  final int sortOrder;
 
   const RepairPricingCatalogItemModel({
     required this.id,
@@ -417,10 +440,12 @@ class RepairPricingCatalogItemModel {
     required this.name,
     required this.category,
     this.powerTier,
+    this.severity = 'MEDIUM',
     required this.defaultPrice,
     this.unit,
     this.description,
     this.isActive = true,
+    this.sortOrder = 0,
   });
 
   String get categoryLabel {
@@ -428,11 +453,24 @@ class RepairPricingCatalogItemModel {
       case 'TECHNICAL_FAULT':
         return 'Lỗi kỹ thuật';
       case 'PART':
-        return 'Linh kiện';
+        return 'Linh kiện thay thế';
       case 'LABOR':
-        return 'Công kỹ thuật';
+        return 'Công kỹ thuật / Test tải';
       default:
         return 'Khác';
+    }
+  }
+
+  String get severityLabel {
+    switch (severity.toUpperCase()) {
+      case 'LOW':
+        return 'Nhẹ';
+      case 'HIGH':
+        return 'Nặng';
+      case 'CRITICAL':
+        return 'Nghiêm trọng';
+      default:
+        return 'Trung bình';
     }
   }
 
@@ -443,10 +481,53 @@ class RepairPricingCatalogItemModel {
       name: json['name']?.toString() ?? '',
       category: json['category']?.toString() ?? 'TECHNICAL_FAULT',
       powerTier: json['powerTier']?.toString(),
+      severity: json['severity']?.toString() ?? 'MEDIUM',
       defaultPrice: (json['defaultPrice'] as num?)?.toDouble() ?? 0,
       unit: json['unit']?.toString(),
       description: json['description']?.toString(),
       isActive: json['isActive'] != false,
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class RepairWarrantyPackageModel {
+  final String id;
+  final String code;
+  final String label;
+  final String? description;
+  final String? policyContent;
+  final int months;
+  final double defaultFee;
+  final bool isDefault;
+  final bool isActive;
+  final int sortOrder;
+
+  const RepairWarrantyPackageModel({
+    required this.id,
+    required this.code,
+    required this.label,
+    this.description,
+    this.policyContent,
+    required this.months,
+    required this.defaultFee,
+    this.isDefault = false,
+    this.isActive = true,
+    this.sortOrder = 0,
+  });
+
+  factory RepairWarrantyPackageModel.fromJson(Map<String, dynamic> json) {
+    return RepairWarrantyPackageModel(
+      id: json['id']?.toString() ?? '',
+      code: json['code']?.toString() ?? '',
+      label: json['label']?.toString() ?? '',
+      description: json['description']?.toString(),
+      policyContent: json['policyContent']?.toString(),
+      months: (json['months'] as num?)?.toInt() ?? 6,
+      defaultFee: (json['defaultFee'] as num?)?.toDouble() ?? 0,
+      isDefault: json['isDefault'] == true,
+      isActive: json['isActive'] != false,
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
     );
   }
 }

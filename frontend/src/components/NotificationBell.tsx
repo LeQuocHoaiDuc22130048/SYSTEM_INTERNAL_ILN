@@ -195,6 +195,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       onNavigateToTab?.('warehouse');
       setIsOpen(false);
     } else if (
+      item.type.startsWith('SERVICE_REQUEST_') ||
+      item.refType === 'SERVICE_REQUEST'
+    ) {
+      onNavigateToTab?.('service-requests');
+      setIsOpen(false);
+    } else if (
       item.type.startsWith('CUSTOMER_REPAIR_REQUEST_') ||
       item.refType === 'CUSTOMER_REPAIR_REQUEST' ||
       item.type.startsWith('CUSTOMER_FEEDBACK_') ||

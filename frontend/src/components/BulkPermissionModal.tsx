@@ -58,6 +58,7 @@ interface SourcePermissionPreviewItem {
   effectiveGranted: boolean;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function buildBulkOverridePayload(
   choices: Record<string, BulkOverrideChoice>,
 ): Record<string, boolean | null> {

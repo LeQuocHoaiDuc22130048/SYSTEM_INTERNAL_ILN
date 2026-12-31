@@ -200,8 +200,6 @@ class DeviceServiceTest {
     void receiveHeartbeat_success() {
         when(deviceRepository.findByDeviceIdAndIsDeletedFalse("ATT-01"))
                 .thenReturn(Optional.of(sampleDevice));
-        when(userRepository.findByUsernameAndIsDeletedFalse("att-01"))
-                .thenReturn(Optional.empty());
 
         deviceService.receiveHeartbeat("att-01");
 

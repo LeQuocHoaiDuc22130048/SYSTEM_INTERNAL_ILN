@@ -30,6 +30,8 @@ import {
   ArrowUpDown,
   AlertTriangle,
   FileText,
+  Layers,
+  ShieldCheck,
 } from '@/components/icons';
 import type { UserInfo } from '../../mockData';
 import { isOrderAwaitingCustomerConfirmation } from '../../types/orders';
@@ -38,6 +40,7 @@ import type {
   CustomerOrderResponse,
   CustomerOrderDetailResponse,
   CustomerAccountProfileResponse,
+  CustomerWarrantyDeviceResponse,
 } from '../../types/customer';
 import type { QuotationResponse } from '../../types/quotation';
 import { DEFAULT_WORKFLOW_STEPS, type RepairWorkflowStep } from '../../types/workflow';
@@ -47,9 +50,9 @@ import {
   getMyCustomerOrders,
   getMyCustomerOrderDetail,
   getMyCustomerProfile,
+  getMyActiveWarranties,
   changeCustomerPassword,
   getCustomerAccountProfile,
-  linkExistingCustomerProfile,
   updateCustomerAccountProfile,
   uploadCustomerAvatar,
 } from '../../utils/portalApi';
@@ -59,11 +62,13 @@ import {
 } from '../../utils/googleAuth';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 import { getMyCustomerQuotations } from '../../utils/quotationApi';
+import { getCustomerSupportUnreadCount } from '../../utils/supportChatApi';
 import { getPortalSupportConfig } from '../../utils/portalConfigApi';
 import { NotificationBell, type SystemNotification } from '../NotificationBell';
 import { CustomerQuotationModal } from './CustomerQuotationModal';
 import { CustomerFeedbackPortalTab } from './CustomerFeedbackPortalTab';
 import { CustomerRepairRequestPortalTab } from './CustomerRepairRequestPortalTab';
+import { CustomerServicesPortalTab } from './CustomerServicesPortalTab';
 import { CustomerSupportChatPortalTab } from './CustomerSupportChatPortalTab';
 import './CustomerPortalApp.css';
 
@@ -80,10 +85,14 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 }) => {
   const isAuth = !!currentUser && currentUser.role === 'CUSTOMER';
 
-  // Navigation tab: 'orders' | 'requests' | 'feedbacks' | 'chat' | 'track'
-  const [activeTab, setActiveTab] = useState<'orders' | 'requests' | 'feedbacks' | 'chat' | 'track'>(isAuth ? 'orders' : 'track');
+  // Navigation tab: 'orders' | 'warranties' | 'requests' | 'services' | 'feedbacks' | 'chat' | 'track'
+  const [activeTab, setActiveTab] = useState<'orders' | 'warranties' | 'requests' | 'services' | 'feedbacks' | 'chat' | 'track'>(isAuth ? 'orders' : 'track');
   const [feedbackInitialOrderCode, setFeedbackInitialOrderCode] = useState<string | null>(null);
   const [feedbackInitialMode, setFeedbackInitialMode] = useState<'CREATE' | 'HISTORY'>('CREATE');
+  const [activeWarranties, setActiveWarranties] = useState<CustomerWarrantyDeviceResponse[]>([]);
+  const [warrantiesLoading, setWarrantiesLoading] = useState(false);
+  const [warrantySearchKeyword, setWarrantySearchKeyword] = useState('');
+  const [supportChatUnreadCount, setSupportChatUnreadCount] = useState(0);
 
   // Customer Profile (when logged in)
   const [customerProfile, setCustomerProfile] = useState<Customer | null>(null);
@@ -214,6 +223,16 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       .catch(() => {});
   }, []);
 
+  const fetchActiveWarranties = useCallback(async () => {
+    if (!isAuth) return;
+    setWarrantiesLoading(true);
+    const res = await getMyActiveWarranties();
+    if (res.success && res.data) {
+      setActiveWarranties(res.data);
+    }
+    setWarrantiesLoading(false);
+  }, [isAuth]);
+
   useEffect(() => {
     if (isAuth && activeTab === 'orders' && !selectedOrder) {
       fetchOrders();
@@ -222,10 +241,46 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
   }, [isAuth, activeTab, selectedOrder, fetchOrders, fetchQuotations]);
 
   useEffect(() => {
+    if (isAuth && activeTab === 'warranties' && !selectedOrder) {
+      void fetchActiveWarranties();
+    }
+  }, [isAuth, activeTab, selectedOrder, fetchActiveWarranties]);
+
+  useEffect(() => {
     if (isAuth) {
       fetchQuotations();
+      void fetchActiveWarranties();
     }
-  }, [isAuth, fetchQuotations]);
+  }, [isAuth, fetchQuotations, fetchActiveWarranties]);
+
+  const fetchSupportChatUnreadCount = useCallback(async () => {
+    if (!isAuth) {
+      setSupportChatUnreadCount(0);
+      return;
+    }
+    const res = await getCustomerSupportUnreadCount();
+    if (res.success && res.data) {
+      setSupportChatUnreadCount(res.data.unreadCount);
+    }
+  }, [isAuth]);
+
+  useEffect(() => {
+    if (!isAuth) {
+      setSupportChatUnreadCount(0);
+      return;
+    }
+    if (activeTab === 'chat') {
+      setSupportChatUnreadCount(0);
+      return;
+    }
+    void fetchSupportChatUnreadCount();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchSupportChatUnreadCount();
+      }
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [isAuth, activeTab, fetchSupportChatUnreadCount]);
 
   const findQuotationForOrder = useCallback(
     (orderId: string): QuotationResponse | undefined => {
@@ -281,6 +336,36 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
 
   const handlePortalNotificationClick = useCallback(
     async (item: SystemNotification) => {
+      if (item.refType === 'REPAIR_ORDER' && item.refId) {
+        setDetailLoading(true);
+        const detailRes = await getMyCustomerOrderDetail(item.refId);
+        setDetailLoading(false);
+        if (detailRes.success && detailRes.data) {
+          setSelectedOrder(detailRes.data);
+          setActiveTab('orders');
+          return;
+        }
+      }
+
+      if (
+        item.refType === 'CONVERSATION' ||
+        item.type === 'NEW_MESSAGE' ||
+        item.type.startsWith('SUPPORT_CHAT_')
+      ) {
+        setSelectedOrder(null);
+        setActiveTab('chat');
+        return;
+      }
+
+      if (
+        item.refType === 'SERVICE_REQUEST' ||
+        item.type.startsWith('SERVICE_REQUEST_')
+      ) {
+        setSelectedOrder(null);
+        setActiveTab('services');
+        return;
+      }
+
       if (
         item.refType === 'CUSTOMER_REPAIR_REQUEST' ||
         item.type.startsWith('CUSTOMER_REPAIR_REQUEST_')
@@ -322,17 +407,6 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
           setActiveTab('orders');
         }
         return;
-      }
-
-      if (item.refType === 'REPAIR_ORDER' && item.refId) {
-        setDetailLoading(true);
-        const detailRes = await getMyCustomerOrderDetail(item.refId);
-        setDetailLoading(false);
-        if (detailRes.success && detailRes.data) {
-          setSelectedOrder(detailRes.data);
-          setActiveTab('orders');
-          return;
-        }
       }
 
       setSelectedOrder(null);
@@ -427,12 +501,8 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  // Google linking & Existing customer profile claiming state
+  // Google linking state
   const [googleLinkLoading, setGoogleLinkLoading] = useState(false);
-  const [showClaimOldProfile, setShowClaimOldProfile] = useState(false);
-  const [claimPhone, setClaimPhone] = useState('');
-  const [claimOrderCode, setClaimOrderCode] = useState('');
-  const [claimLoading, setClaimLoading] = useState(false);
 
   const handleLinkGoogleAccount = async (idToken: string) => {
     setProfileError(null);
@@ -445,38 +515,6 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
       void fetchAccountProfile();
     } else {
       setProfileError(res.message || 'Không thể liên kết tài khoản Google');
-    }
-  };
-
-  const handleClaimExistingProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileError(null);
-    setProfileSuccess(null);
-    if (!claimPhone.trim() || !claimOrderCode.trim()) {
-      setProfileError('Vui lòng nhập đầy đủ số điện thoại và mã đơn sửa chữa gần nhất');
-      return;
-    }
-    setClaimLoading(true);
-    const res = await linkExistingCustomerProfile({
-      phone: claimPhone.trim(),
-      orderCode: claimOrderCode.trim(),
-    });
-    setClaimLoading(false);
-    if (res.success && res.data) {
-      setAccountProfile(res.data);
-      setProfilePhone(res.data.phone || '');
-      setProfileEmail(res.data.email || '');
-      setClaimPhone('');
-      setClaimOrderCode('');
-      setShowClaimOldProfile(false);
-      setProfileSuccess(`Đã liên kết vào hồ sơ ${res.data.customerName} (${res.data.customerCode})! Đang tải lại đơn hàng...`);
-      void getMyCustomerProfile().then((p) => {
-        if (p.success && p.data) setCustomerProfile(p.data);
-      });
-      void fetchOrders();
-      void fetchQuotations();
-    } else {
-      setProfileError(res.message || 'Không thể liên kết hồ sơ khách hàng cũ');
     }
   };
 
@@ -499,7 +537,9 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
           }
           localStorage.setItem('currentUser', JSON.stringify(userObj));
         }
-      } catch (e) {}
+      } catch {
+        // Ignore storage errors
+      }
     }
   }, [isAuth]);
 
@@ -539,7 +579,9 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
           userObj.avatarUrl = res.data.avatarUrl;
           localStorage.setItem('currentUser', JSON.stringify(userObj));
         }
-      } catch (e) {}
+      } catch {
+        // Ignore storage errors
+      }
     } else {
       setProfileError(res.message || 'Không thể tải lên ảnh đại diện');
     }
@@ -577,7 +619,9 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
           userObj.fullName = res.data.contactName;
           localStorage.setItem('currentUser', JSON.stringify(userObj));
         }
-      } catch (e) {}
+      } catch {
+        // Ignore storage errors
+      }
       setTimeout(() => {
         setProfileSuccess(null);
       }, 2000);
@@ -675,7 +719,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
     const st = (status || '').toUpperCase();
     const label = getVietnameseStatus(status, rawLabel);
     let className = `portal-status-pill ${getStatusBadgeClass(st)}`;
-    let iconNode = <Clock size={isLarge ? 15 : 12} />;
+    let iconNode: React.ReactNode;
     let hasPulse = false;
 
     switch (st) {
@@ -1235,7 +1279,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <AlertCircle size={16} />
               <span>
-                Bổ sung <strong>số điện thoại</strong> để thuận tiện gửi yêu cầu sửa chữa, hoặc liên kết với <strong>hồ sơ khách hàng cũ</strong> nếu bạn từng sửa thiết bị tại xưởng.
+                Bổ sung <strong>số điện thoại</strong> để thuận tiện gửi yêu cầu sửa chữa và theo dõi đơn hàng.
               </span>
             </div>
             <button
@@ -1251,7 +1295,7 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 setIsProfileModalOpen(true);
               }}
             >
-              Cập nhật / Liên kết ngay
+              Cập nhật ngay
             </button>
           </div>
         )}
@@ -1277,6 +1321,22 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             </button>
             <button
               type="button"
+              className={`portal-nav-btn ${activeTab === 'warranties' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('warranties');
+                setSelectedOrder(null);
+              }}
+            >
+              <span className="portal-nav-icon-wrap">
+                <ShieldCheck size={17} />
+              </span>
+              <span className="portal-nav-label-desktop">
+                Bảo hành điện tử{activeWarranties.length > 0 ? ` (${activeWarranties.length})` : ''}
+              </span>
+              <span className="portal-nav-label-mobile">Bảo hành</span>
+            </button>
+            <button
+              type="button"
               className={`portal-nav-btn ${activeTab === 'requests' ? 'active' : ''}`}
               onClick={() => {
                 setActiveTab('requests');
@@ -1288,6 +1348,20 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               </span>
               <span className="portal-nav-label-desktop">Yêu cầu sửa chữa</span>
               <span className="portal-nav-label-mobile">Gửi sửa</span>
+            </button>
+            <button
+              type="button"
+              className={`portal-nav-btn ${activeTab === 'services' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('services');
+                setSelectedOrder(null);
+              }}
+            >
+              <span className="portal-nav-icon-wrap">
+                <Layers size={17} />
+              </span>
+              <span className="portal-nav-label-desktop">Dịch vụ</span>
+              <span className="portal-nav-label-mobile">Dịch vụ</span>
             </button>
             <button
               type="button"
@@ -1311,10 +1385,19 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               onClick={() => {
                 setActiveTab('chat');
                 setSelectedOrder(null);
+                setSupportChatUnreadCount(0);
               }}
             >
               <span className="portal-nav-icon-wrap">
                 <MessageSquare size={17} />
+                {supportChatUnreadCount > 0 && (
+                  <span
+                    className="portal-nav-icon-badge"
+                    aria-label={`${supportChatUnreadCount} tin nhắn chưa đọc`}
+                  >
+                    {supportChatUnreadCount > 9 ? '9+' : supportChatUnreadCount}
+                  </span>
+                )}
               </span>
               <span className="portal-nav-label-desktop">Chat hỗ trợ</span>
               <span className="portal-nav-label-mobile">Chat</span>
@@ -1788,6 +1871,301 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
               </form>
             )}
           </div>
+        ) : activeTab === 'warranties' && isAuth ? (
+          /* VIEW 2.3: ELECTRONIC WARRANTY — ACTIVE WARRANTY DEVICES */
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #132668 0%, #1769e0 100%)',
+                color: '#ffffff',
+                borderRadius: '16px',
+                padding: '20px 22px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '14px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '12px',
+                    background: 'rgba(255,255,255,0.16)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <ShieldCheck size={24} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                    Bảo hành điện tử — Máy của bạn còn bảo hành
+                  </h3>
+                  <p style={{ margin: '4px 0 0', fontSize: '0.84rem', opacity: 0.9 }}>
+                    Danh sách các thiết bị còn thời hạn bảo hành điện tử theo từng máy.
+                  </p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    background: 'rgba(255,255,255,0.18)',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {activeWarranties.length} máy còn bảo hành
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void fetchActiveWarranties()}
+                  style={{
+                    background: 'rgba(255,255,255,0.14)',
+                    color: '#ffffff',
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    borderRadius: '999px',
+                    padding: '6px 12px',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <RefreshCw size={13} className={warrantiesLoading ? 'animate-spin' : ''} />
+                  Làm mới
+                </button>
+              </div>
+            </div>
+
+            {activeWarranties.length > 0 && (
+              <div style={{ position: 'relative', maxWidth: '420px' }}>
+                <Search
+                  size={16}
+                  style={{
+                    position: 'absolute',
+                    left: '12px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: '#64748b',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={warrantySearchKeyword}
+                  onChange={(e) => setWarrantySearchKeyword(e.target.value)}
+                  placeholder="Tìm theo tên máy, loại máy, số Serial, mã đơn..."
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px 9px 36px',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.88rem',
+                  }}
+                />
+              </div>
+            )}
+
+            {warrantiesLoading && activeWarranties.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '48px 16px', color: '#64748b' }}>
+                <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 10px' }} />
+                <p style={{ margin: 0 }}>Đang tải danh sách máy còn bảo hành...</p>
+              </div>
+            ) : (() => {
+              const kw = warrantySearchKeyword.trim().toLowerCase();
+              const filtered = kw
+                ? activeWarranties.filter((w) =>
+                    [w.deviceName, w.deviceType, w.serialNumber, w.orderCode, w.warrantyCode]
+                      .filter(Boolean)
+                      .some((v) => String(v).toLowerCase().includes(kw))
+                  )
+                : activeWarranties;
+
+              if (filtered.length === 0) {
+                return (
+                  <div
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '16px',
+                      padding: '44px 20px',
+                      textAlign: 'center',
+                      color: '#475569',
+                    }}
+                  >
+                    <ShieldCheck size={36} style={{ color: '#94a3b8', margin: '0 auto 10px' }} />
+                    <div style={{ fontWeight: 700, fontSize: '0.98rem', color: '#0f172a' }}>
+                      {activeWarranties.length === 0
+                        ? 'Bạn chưa có máy nào còn thời hạn bảo hành'
+                        : 'Không tìm thấy máy phù hợp với từ khóa'}
+                    </div>
+                    <p style={{ margin: '6px 0 0', fontSize: '0.84rem', color: '#64748b' }}>
+                      {activeWarranties.length === 0
+                        ? 'Các thiết bị sửa chữa hoàn tất còn hạn bảo hành sẽ tự động hiển thị tại đây.'
+                        : 'Vui lòng thử tìm bằng tên thiết bị, số Serial hoặc mã đơn khác.'}
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+                    gap: '14px',
+                  }}
+                >
+                  {filtered.map((item) => {
+                    const days = typeof item.daysRemaining === 'number' ? item.daysRemaining : null;
+                    const expiringSoon = days !== null && days <= 30;
+                    const badgeLabel =
+                      days === null
+                        ? 'Còn bảo hành'
+                        : days === 0
+                          ? 'Hết hạn hôm nay'
+                          : expiringSoon
+                            ? `Sắp hết hạn • Còn ${days} ngày`
+                            : `Còn ${days} ngày`;
+                    const formatDate = (val?: string | null) =>
+                      val ? new Date(val).toLocaleDateString('vi-VN') : '—';
+
+                    return (
+                      <div
+                        key={`${item.orderId}-${item.deviceId}`}
+                        style={{
+                          background: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '14px',
+                          padding: '16px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: '0.98rem', color: '#0f172a' }}>
+                              {item.deviceName}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
+                              {item.deviceType ? `${item.deviceType}` : ''}
+                              {item.deviceType && item.serialNumber ? ' • ' : ''}
+                              {item.serialNumber ? `S/N: ${item.serialNumber}` : ''}
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              padding: '4px 9px',
+                              borderRadius: '999px',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              background: expiringSoon ? '#fef3c7' : '#dcfce7',
+                              color: expiringSoon ? '#b45309' : '#15803d',
+                            }}
+                          >
+                            {badgeLabel}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '8px',
+                            background: '#f8fafc',
+                            border: '1px solid #eef2f6',
+                            borderRadius: '10px',
+                            padding: '10px 12px',
+                            fontSize: '0.8rem',
+                          }}
+                        >
+                          <div>
+                            <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Mã bảo hành</div>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{item.warrantyCode || item.orderCode}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Gói bảo hành</div>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{item.warrantyPackageLabel || 'Tiêu chuẩn'}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Ngày bắt đầu</div>
+                            <div style={{ fontWeight: 600, color: '#334155' }}>{formatDate(item.warrantyStartDate)}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Hạn bảo hành</div>
+                            <div style={{ fontWeight: 700, color: expiringSoon ? '#b45309' : '#0f172a' }}>
+                              {item.warrantyExpiry ? formatDate(item.warrantyExpiry) : 'Theo phiếu BH'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', paddingTop: '2px' }}>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setDetailLoading(true);
+                              const detailRes = await getMyCustomerOrderDetail(item.orderId);
+                              setDetailLoading(false);
+                              if (detailRes.success && detailRes.data) {
+                                setSelectedOrder(detailRes.data);
+                              }
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#1d4ed8',
+                              fontWeight: 700,
+                              fontSize: '0.8rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '4px 0',
+                            }}
+                          >
+                            <FileText size={14} /> Xem đơn hàng
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFeedbackInitialOrderCode(item.orderCode);
+                              setFeedbackInitialMode('CREATE');
+                              setActiveTab('feedbacks');
+                              setSelectedOrder(null);
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#dc2626',
+                              fontWeight: 700,
+                              fontSize: '0.8rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '4px 0',
+                            }}
+                          >
+                            <AlertTriangle size={14} /> Báo sự cố bảo hành
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
         ) : activeTab === 'requests' && isAuth ? (
           /* VIEW 2.4: CUSTOMER NEW REPAIR REQUESTS */
           <CustomerRepairRequestPortalTab
@@ -1804,6 +2182,14 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                 setSelectedOrder(detailRes.data);
                 setActiveTab('orders');
               }
+            }}
+          />
+        ) : activeTab === 'services' && isAuth ? (
+          /* VIEW 2.45: CUSTOMER SERVICE BOOKING */
+          <CustomerServicesPortalTab
+            customerPhone={accountProfile?.phone || customerProfile?.phone || null}
+            onPhoneSaved={() => {
+              void fetchAccountProfile();
             }}
           />
         ) : activeTab === 'feedbacks' && isAuth ? (
@@ -1829,6 +2215,8 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
             hotlineNumber={portalHotline}
             zaloUrl={portalZaloUrl || undefined}
             supportEmail={portalSupportEmail || undefined}
+            orders={orders}
+            onUnreadCleared={() => setSupportChatUnreadCount(0)}
           />
         ) : (
           /* VIEW 3: MY ORDERS LIST (When Authenticated) */
@@ -2552,61 +2940,6 @@ export const CustomerPortalApp: React.FC<CustomerPortalAppProps> = ({
                       onError={(msg) => setProfileError(msg)}
                     />
                   </div>
-                )}
-              </div>
-
-              {/* CLAIM / LINK EXISTING CUSTOMER PROFILE SECTION (LAYER 2) */}
-              <div
-                className="portal-info-box"
-                style={{ marginTop: '14px', borderTop: '1px solid #e2e8f0', paddingTop: '14px' }}
-              >
-                <div
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
-                  onClick={() => setShowClaimOldProfile((prev) => !prev)}
-                >
-                  <div className="portal-info-box-title" style={{ marginBottom: 0 }}>
-                    <span>Đã từng sửa biến tần tại xưởng? Liên kết hồ sơ cũ</span>
-                  </div>
-                  <span style={{ fontSize: '0.78rem', color: '#2563eb', fontWeight: 600 }}>
-                    {showClaimOldProfile ? 'Ẩn' : 'Mở'}
-                  </span>
-                </div>
-                {showClaimOldProfile && (
-                  <form onSubmit={handleClaimExistingProfile} style={{ marginTop: '10px' }}>
-                    <p style={{ margin: '0 0 10px', fontSize: '0.79rem', color: '#64748b' }}>
-                      Nhập <strong>Số điện thoại</strong> và <strong>Mã đơn sửa chữa bất kỳ</strong> bạn từng gửi tại xưởng để đồng bộ toàn bộ lịch sử đơn cũ về tài khoản này.
-                    </p>
-                    <div className="portal-field-group">
-                      <label>Số điện thoại trên đơn cũ *</label>
-                      <input
-                        type="tel"
-                        required
-                        placeholder="VD: 0912345678"
-                        value={claimPhone}
-                        onChange={(e) => setClaimPhone(e.target.value)}
-                        disabled={claimLoading}
-                      />
-                    </div>
-                    <div className="portal-field-group">
-                      <label>Mã đơn sửa chữa *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="VD: RO-20261015-001"
-                        value={claimOrderCode}
-                        onChange={(e) => setClaimOrderCode(e.target.value)}
-                        disabled={claimLoading}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="btn-portal-login"
-                      disabled={claimLoading}
-                      style={{ width: '100%' }}
-                    >
-                      {claimLoading ? 'Đang xác minh...' : 'Xác minh & Liên kết hồ sơ cũ'}
-                    </button>
-                  </form>
                 )}
               </div>
             </div>

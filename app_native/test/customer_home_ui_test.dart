@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,6 +17,30 @@ import 'package:system_inverter_likenew/utils/network_provider.dart';
 import 'package:system_inverter_likenew/utils/notification_provider.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final Map<String, String> mockSecureStorage = {};
+  const secureStorageChannel = MethodChannel(
+    'plugins.it_nomads.com/flutter_secure_storage',
+  );
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(secureStorageChannel, (MethodCall call) async {
+    if (call.method == 'write') {
+      mockSecureStorage[call.arguments['key'] as String] =
+          call.arguments['value'] as String;
+      return null;
+    } else if (call.method == 'read') {
+      return mockSecureStorage[call.arguments['key'] as String];
+    } else if (call.method == 'delete') {
+      mockSecureStorage.remove(call.arguments['key'] as String);
+      return null;
+    } else if (call.method == 'deleteAll') {
+      mockSecureStorage.clear();
+      return null;
+    }
+    return null;
+  });
+
   test('resolution-aware @1x, @2x, @3x About Us building PNGs exist', () {
     for (final file in const [
       'assets/images/home_about_building.png',
@@ -293,13 +318,13 @@ void main() {
       await tester.pumpAndSettle();
       await expectAndDismissGuestModal();
 
-      // 2. Home services open Chi tiết dịch vụ publicly without login;
-      //    tapping "Đặt lịch ngay" inside detail page triggers login/register modal,
-      //    while "Liên hệ tư vấn" works publicly.
+      // 2. Service catalog tiles (Sửa chữa, Bảo trì, Bảo vệ thiết bị) open
+      //    Chi tiết dịch vụ publicly without login; tapping "Đặt lịch ngay"
+      //    triggers login/register modal. Tapping "Bảo hành điện tử" requires
+      //    login directly because it displays the customer's active warranty devices.
       for (final tileKey in const [
         ValueKey('home_tile_create_order'),
         ValueKey('home_tile_services'),
-        ValueKey('home_tile_warranty'),
         ValueKey('home_tile_protection'),
       ]) {
         await tester.tap(find.byKey(tileKey));
@@ -324,6 +349,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('service_detail_back_btn')));
         await tester.pumpAndSettle();
       }
+
+      await tester.tap(find.byKey(const ValueKey('home_tile_warranty')));
+      await tester.pumpAndSettle();
+      await expectAndDismissGuestModal();
 
       // 3. Switch to Profile tab -> Thông tin cá nhân, Địa chỉ lắp đặt, Lịch sử dịch vụ
       await tester.tap(find.byKey(const ValueKey('customer_nav_profile')));
@@ -503,6 +532,132 @@ void main() {
 
       expect(find.byKey(const ValueKey('home_about_card')), findsNothing);
       expect(find.byKey(const ValueKey('home_about_learn_more')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Electronic Warranty page lists active warranty devices from /api/v1/customer/warranties',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final apiClient = ApiClient(
+        baseUrl: 'https://test.api',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/auth/login') {
+            return http.Response(
+              jsonEncode({
+                'data': {
+                  'accessToken': 'tok-w',
+                  'refreshToken': 'ref-w',
+                  'userInfo': {
+                    'id': 'u-w',
+                    'username': 'khach_bh',
+                    'fullName': 'Anh Minh',
+                    'role': 'CUSTOMER',
+                  },
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          if (request.url.path == '/api/v1/customer/warranties') {
+            return http.Response(
+              jsonEncode({
+                'data': [
+                  {
+                    'deviceId': 'dev-1',
+                    'orderId': 'ord-1',
+                    'orderCode': 'RO-20261201-001',
+                    'warrantyCode': 'BH-RO-20261201-001',
+                    'deviceName': 'Biến tần Yaskawa A1000 15kW',
+                    'deviceType': 'A1000',
+                    'serialNumber': 'SN-YK-001',
+                    'status': 'DELIVERED',
+                    'statusLabel': 'Đã bàn giao',
+                    'warrantyStartDate': '2026-12-01',
+                    'warrantyExpiry': '2027-06-01',
+                    'daysRemaining': 159,
+                    'warrantyMonths': 6,
+                    'warrantyPackageLabel': 'Bảo hành 6 tháng',
+                  },
+                  {
+                    'deviceId': 'dev-2',
+                    'orderId': 'ord-2',
+                    'orderCode': 'RO-20261110-002',
+                    'warrantyCode': 'BH-RO-20261110-002',
+                    'deviceName': 'Biến tần ABB ACS580 22kW',
+                    'deviceType': 'ACS580',
+                    'serialNumber': 'SN-ABB-002',
+                    'status': 'DELIVERED',
+                    'statusLabel': 'Đã bàn giao',
+                    'warrantyStartDate': '2026-07-10',
+                    'warrantyExpiry': '2027-01-10',
+                    'daysRemaining': 17,
+                    'warrantyMonths': 6,
+                    'warrantyPackageLabel': 'Bảo hành 6 tháng',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          if (request.url.path == '/api/v1/customer/orders') {
+            return http.Response(
+              jsonEncode({'data': {'content': []}}),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          if (request.url.path == '/api/v1/banners' ||
+              request.url.path == '/api/v1/portal/repair-workflow/steps') {
+            return http.Response(jsonEncode([]), 200);
+          }
+          return http.Response(jsonEncode({}), 200);
+        }),
+      );
+      final auth = AuthProvider(apiClient: apiClient);
+      await auth.login(username: 'khach_bh', password: '123456');
+      final notifications = NotificationProvider(api: apiClient);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: notifications),
+            ChangeNotifierProvider(
+              create: (_) => ChatProvider(
+                api: apiClient,
+                notificationProvider: notifications,
+              ),
+            ),
+            ChangeNotifierProvider(create: (_) => NetworkProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CustomerPortalMobilePage(onLogout: () async {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('home_tile_warranty')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('customer_warranty_page')), findsOneWidget);
+      expect(find.text('Bảo hành điện tử'), findsOneWidget);
+      expect(find.text('Máy của bạn còn bảo hành'), findsOneWidget);
+      expect(find.text('2 máy còn bảo hành'), findsOneWidget);
+      expect(find.text('1 máy sắp hết hạn (≤30 ngày)'), findsOneWidget);
+      expect(find.text('Biến tần Yaskawa A1000 15kW'), findsOneWidget);
+      expect(find.text('Biến tần ABB ACS580 22kW'), findsOneWidget);
+      expect(find.text('Còn 159 ngày'), findsOneWidget);
+      expect(find.text('Sắp hết hạn • Còn 17 ngày'), findsOneWidget);
+      expect(find.text('S/N: SN-YK-001'), findsOneWidget);
     },
   );
 }

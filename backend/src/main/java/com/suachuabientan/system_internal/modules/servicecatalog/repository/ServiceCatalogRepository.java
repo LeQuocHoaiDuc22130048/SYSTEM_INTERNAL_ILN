@@ -21,4 +21,7 @@ public interface ServiceCatalogRepository extends JpaRepository<ServiceCatalogIt
 
     @Query("SELECT s FROM ServiceCatalogItem s WHERE s.isDeleted = false AND LOWER(s.code) = LOWER(:code)")
     Optional<ServiceCatalogItem> findByCodeIgnoreCase(@Param("code") String code);
+
+    @Query("SELECT s FROM ServiceCatalogItem s WHERE LOWER(s.code) = LOWER(:code)")
+    Optional<ServiceCatalogItem> findAnyByCodeIgnoreCase(@Param("code") String code);
 }

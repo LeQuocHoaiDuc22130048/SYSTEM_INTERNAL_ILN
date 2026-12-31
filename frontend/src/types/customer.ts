@@ -252,9 +252,25 @@ export interface CustomerAccountProfileResponse {
   googleEmail?: string | null;
 }
 
-export interface LinkExistingCustomerProfileRequest {
-  phone: string;
+export interface CustomerWarrantyDeviceResponse {
+  deviceId: string;
+  orderId: string;
   orderCode: string;
+  warrantyCode: string;
+  deviceName: string;
+  deviceType?: string | null;
+  serialNumber?: string | null;
+  description?: string | null;
+  status: string;
+  statusLabel: string;
+  warrantyStartDate?: string | null;
+  warrantyExpiry?: string | null;
+  daysRemaining?: number | null;
+  warrantyMonths?: number | null;
+  warrantyPackageLabel?: string | null;
+  deliveredAt?: string | null;
+  completedAt?: string | null;
+  receivedAt?: string | null;
 }
 
 export interface UpdateCustomerAccountProfileRequest {

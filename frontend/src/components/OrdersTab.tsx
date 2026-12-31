@@ -1,5 +1,5 @@
 import { usePermissionCheck } from '../utils/permissionContext';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Wrench,
   Plus,
@@ -16,6 +16,7 @@ import { MediaPreviewModal } from './MediaPreviewModal';
 import type {
   RepairDevice,
   RepairOrder,
+  RepairOrderStats,
   Employee,
   TimelineEvent,
   OrdersTabProps,
@@ -50,6 +51,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   // State
   const [orders, setOrders] = useState<RepairOrder[]>([]);
   const [totalOrdersInDb, setTotalOrdersInDb] = useState<number | null>(null);
+  const [serverTotalElements, setServerTotalElements] = useState<number | null>(null);
+  const [orderStats, setOrderStats] = useState<RepairOrderStats | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -64,6 +67,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const listWrapperRef = React.useRef<HTMLDivElement | null>(null);
+  const ordersRequestSeqRef = React.useRef<number>(0);
+  const ordersAbortControllerRef = React.useRef<AbortController | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
@@ -84,6 +89,9 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
 
   // Customer Picker in Create Order
   const [customerMode, setCustomerMode] = useState<'SELECT' | 'MANUAL'>(() => (canViewCustomers ? 'SELECT' : 'MANUAL'));
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [customerSearch, setCustomerSearch] = useState<string>('');
+  const [customerOptions, setCustomerOptions] = useState<Customer[]>([]);
   useEffect(() => {
     if (!canViewCustomers && customerMode === 'SELECT') {
       setCustomerMode('MANUAL');
@@ -91,9 +99,6 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       setCustomerOptions([]);
     }
   }, [canViewCustomers, customerMode]);
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [customerSearch, setCustomerSearch] = useState<string>('');
-  const [customerOptions, setCustomerOptions] = useState<Customer[]>([]);
   const [isSearchingCustomers, setIsSearchingCustomers] = useState<boolean>(false);
   const [isQuickCreateOpen, setIsQuickCreateOpen] = useState<boolean>(false);
   const [quickName, setQuickName] = useState<string>('');
@@ -129,6 +134,20 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     setIsPreviewModalOpen(true);
   };
 
+  const selectedStepMappedStatus = useMemo<string | null>(() => {
+    if (!statusFilter.startsWith('STEP:')) return null;
+    const targetStepId = statusFilter.slice(5);
+    const stepObj = workflowSteps.find((s) => s.id === targetStepId);
+    if (
+      stepObj?.mappedStatus &&
+      stepObj.mappedStatus !== 'PENDING' &&
+      stepObj.mappedStatus !== 'CHECKING'
+    ) {
+      return stepObj.mappedStatus;
+    }
+    return null;
+  }, [statusFilter, workflowSteps]);
+
   const buildOrdersQuery = useCallback(
     (page: number) => {
       const params = new URLSearchParams({
@@ -140,39 +159,71 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       }
       if (statusFilter !== 'ALL' && !statusFilter.startsWith('STEP:')) {
         params.set('status', statusFilter);
-      } else if (statusFilter.startsWith('STEP:')) {
-        const targetStepId = statusFilter.slice(5);
-        const stepObj = workflowSteps.find((s) => s.id === targetStepId);
-        if (stepObj?.mappedStatus && stepObj.mappedStatus !== 'PENDING' && stepObj.mappedStatus !== 'CHECKING') {
-          params.set('status', stepObj.mappedStatus);
-        }
+      } else if (selectedStepMappedStatus) {
+        params.set('status', selectedStepMappedStatus);
       }
       return params.toString();
     },
-    [debouncedSearch, statusFilter, workflowSteps]
+    [debouncedSearch, statusFilter, selectedStepMappedStatus]
   );
 
-  // Fetch orders với phân trang phía server (30 đơn/trang + nạp thêm khi cuộn)
-  const fetchOrders = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
+  // Fetch DB-wide order stats
+  const fetchOrderStats = useCallback(async () => {
     try {
-      const response = await fetch(`/api/v1/repair-orders?${buildOrdersQuery(0)}`, {
+      const response = await fetch('/api/v1/repair-orders/stats', {
         headers: getAuthHeaders(),
       });
       if (response.ok) {
         const result = await response.json();
+        if (result?.data) {
+          setOrderStats(result.data);
+        }
+      }
+    } catch (e) {
+      console.error('Lỗi tải thống kê đơn hàng:', e);
+    }
+  }, []);
+
+  // Fetch orders với phân trang phía server (30 đơn/trang + nạp thêm khi cuộn)
+  const fetchOrders = useCallback(async (isSilent = false) => {
+    if (ordersAbortControllerRef.current) {
+      ordersAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    ordersAbortControllerRef.current = controller;
+    const reqSeq = ++ordersRequestSeqRef.current;
+
+    if (!isSilent) setLoading(true);
+    try {
+      const response = await fetch(`/api/v1/repair-orders?${buildOrdersQuery(0)}`, {
+        headers: getAuthHeaders(),
+        signal: controller.signal,
+      });
+      if (reqSeq !== ordersRequestSeqRef.current) return;
+      if (response.ok) {
+        const result = await response.json();
+        if (reqSeq !== ordersRequestSeqRef.current) return;
         if (result?.data?.content) {
           const content: RepairOrder[] = result.data.content;
           const totalPages = result.data.totalPages || 1;
           const totalElements = result.data.totalElements ?? content.length;
+          const hasMore =
+            content.length > 0 &&
+            (typeof result.data.last === 'boolean' ? !result.data.last : totalPages > 1);
           setOrders(content);
-          setTotalOrdersInDb(totalElements);
+          setServerTotalElements(totalElements);
+          if (!debouncedSearch && statusFilter === 'ALL') {
+            setTotalOrdersInDb(totalElements);
+          }
           setServerPage(0);
-          setHasMoreServerPages(totalPages > 1);
+          setHasMoreServerPages(hasMore);
           setVisibleCount(Math.max(30, content.length));
         } else if (Array.isArray(result?.data)) {
           setOrders(result.data);
-          setTotalOrdersInDb(result.data.length);
+          setServerTotalElements(result.data.length);
+          if (!debouncedSearch && statusFilter === 'ALL') {
+            setTotalOrdersInDb(result.data.length);
+          }
           setServerPage(0);
           setHasMoreServerPages(false);
           setVisibleCount(Math.max(30, result.data.length));
@@ -180,41 +231,67 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       } else {
         showToast('Không thể tải danh sách đơn hàng');
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
+      if (reqSeq !== ordersRequestSeqRef.current) return;
       console.error(e);
       showToast('Lỗi kết nối server');
     } finally {
-      if (!isSilent) setLoading(false);
+      if (!isSilent && ordersRequestSeqRef.current === reqSeq) {
+        setLoading(false);
+      }
     }
-  }, [buildOrdersQuery, showToast]);
+  }, [buildOrdersQuery, debouncedSearch, statusFilter, showToast]);
 
   const loadMoreOrders = useCallback(async () => {
-    if (loadingMore || !hasMoreServerPages) return;
+    if (loadingMore || loading || !hasMoreServerPages) return;
     setLoadingMore(true);
     const nextPage = serverPage + 1;
+    const reqSeq = ordersRequestSeqRef.current;
     try {
       const response = await fetch(`/api/v1/repair-orders?${buildOrdersQuery(nextPage)}`, {
         headers: getAuthHeaders(),
       });
+      if (reqSeq !== ordersRequestSeqRef.current) return;
       if (response.ok) {
         const result = await response.json();
+        if (reqSeq !== ordersRequestSeqRef.current) return;
         const incoming: RepairOrder[] = result?.data?.content || [];
         const totalPages = result?.data?.totalPages || 1;
+        const totalElements =
+          result?.data?.totalElements ?? serverTotalElements ?? incoming.length;
+        const hasMore =
+          incoming.length > 0 &&
+          (typeof result?.data?.last === 'boolean'
+            ? !result.data.last
+            : nextPage + 1 < totalPages);
         setOrders((prev) => {
           const seen = new Set(prev.map((o) => o.id));
-          const merged = [...prev, ...incoming.filter((o) => !seen.has(o.id))];
-          setVisibleCount(merged.length);
-          return merged;
+          return [...prev, ...incoming.filter((o) => !seen.has(o.id))];
         });
+        setVisibleCount((prev) => prev + incoming.length);
         setServerPage(nextPage);
-        setHasMoreServerPages(nextPage + 1 < totalPages);
+        setHasMoreServerPages(hasMore);
+        setServerTotalElements(totalElements);
+      } else {
+        showToast('Không thể tải thêm đơn hàng');
       }
     } catch (e) {
+      if (reqSeq !== ordersRequestSeqRef.current) return;
       console.error('Lỗi tải thêm đơn hàng:', e);
+      showToast('Lỗi kết nối khi tải thêm đơn hàng');
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMoreServerPages, serverPage, buildOrdersQuery]);
+  }, [
+    loadingMore,
+    loading,
+    hasMoreServerPages,
+    serverPage,
+    serverTotalElements,
+    buildOrdersQuery,
+    showToast,
+  ]);
 
   // Fetch employees (for assignment dropdown)
   const fetchEmployees = useCallback(async () => {
@@ -252,11 +329,25 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
     }
   }, []);
 
-  // Tải danh sách đơn hàng ban đầu khi mount
+  // Tải bước quy trình & thống kê tổng quan 1 lần khi mount
   useEffect(() => {
-    fetchOrders();
-    fetchWorkflowSteps();
-  }, [fetchOrders, fetchWorkflowSteps]);
+    void fetchWorkflowSteps();
+    void fetchOrderStats();
+  }, [fetchWorkflowSteps, fetchOrderStats]);
+
+  // Tải danh sách đơn hàng khi bộ lọc / tìm kiếm server thay đổi
+  useEffect(() => {
+    void fetchOrders();
+  }, [fetchOrders]);
+
+  // Hủy request đang chạy khi unmount
+  useEffect(() => {
+    return () => {
+      if (ordersAbortControllerRef.current) {
+        ordersAbortControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   // Tải danh sách kỹ thuật viên nếu có quyền phân công
   useEffect(() => {
@@ -303,10 +394,11 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
       }
       fetchTimeline(selectedOrder.id);
       fetchOrders(true);
+      void fetchOrderStats();
     } catch (e) {
       console.error(e);
     }
-  }, [selectedOrder, fetchOrders]);
+  }, [selectedOrder, fetchOrders, fetchOrderStats]);
 
   // Status mapping to label, CSS class, and configured hex color
   const getStatusMeta = useCallback(
@@ -409,10 +501,10 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
   // Handle infinite scroll event on orders list container
   const handleScrollList = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollTop + clientHeight >= scrollHeight - 60) {
+    if (scrollTop + clientHeight >= scrollHeight - 80) {
       if (visibleCount < filteredOrders.length) {
         setVisibleCount((prev) => Math.min(prev + 30, filteredOrders.length));
-      } else if (hasMoreServerPages && !loadingMore) {
+      } else if (hasMoreServerPages && !loadingMore && !loading) {
         void loadMoreOrders();
       }
     }
@@ -544,6 +636,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
           setCreatedOrderForQr(result.data);
         }
         fetchOrders();
+        void fetchOrderStats();
       } else {
         const errData = await response.json();
         showToast(`Lỗi: ${errData.message || 'Không tạo được đơn'}`);
@@ -754,6 +847,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
         }
         fetchTimeline(selectedOrder.id);
         fetchOrders(true);
+        void fetchOrderStats();
       } else {
         showToast(resJson?.message || 'Cập nhật trạng thái thất bại');
       }
@@ -835,6 +929,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
         }
         fetchTimeline(selectedOrder.id);
         fetchOrders(true);
+        void fetchOrderStats();
       } else {
         showToast('Hủy đơn hàng thất bại');
       }
@@ -859,6 +954,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
         showToast('Xóa đơn hàng thành công!');
         setSelectedOrder(null);
         fetchOrders();
+        void fetchOrderStats();
       } else {
         showToast('Xóa đơn hàng thất bại');
       }
@@ -956,24 +1052,36 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
           {/* Header Stats */}
           <div className="orders-summary-bar">
             <div className="summary-stat">
-              <span className="summary-val">{totalOrdersInDb !== null ? Math.max(totalOrdersInDb, orders.length) : orders.length}</span>
+              <span className="summary-val">
+                {orderStats
+                  ? orderStats.totalOrders
+                  : totalOrdersInDb !== null
+                    ? Math.max(totalOrdersInDb, orders.length)
+                    : orders.length}
+              </span>
               <span className="summary-lbl">Tổng số đơn</span>
             </div>
             <div className="summary-stat">
               <span className="summary-val status-color-pending">
-                {orders.filter((o) => o.status === 'PENDING').length}
+                {orderStats
+                  ? orderStats.pendingOrders
+                  : orders.filter((o) => o.status === 'PENDING' || o.status === 'WAITING_FOR_CHECK').length}
               </span>
               <span className="summary-lbl">Chưa kiểm tra</span>
             </div>
             <div className="summary-stat">
               <span className="summary-val status-color-inprogress">
-                {orders.filter((o) => o.status === 'IN_PROGRESS').length}
+                {orderStats
+                  ? orderStats.inProgressOrders
+                  : orders.filter((o) => o.status === 'IN_PROGRESS').length}
               </span>
               <span className="summary-lbl">Đang sửa</span>
             </div>
             <div className="summary-stat">
               <span className="summary-val status-color-completed">
-                {orders.filter((o) => o.status === 'COMPLETED' || o.status === 'DELIVERED').length}
+                {orderStats
+                  ? orderStats.completedOrders
+                  : orders.filter((o) => o.status === 'COMPLETED').length}
               </span>
               <span className="summary-lbl">Hoàn thành</span>
             </div>
@@ -999,6 +1107,11 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
             handleSelectOrder={handleSelectOrder}
             getStatusMeta={getStatusMeta}
             visibleCount={visibleCount}
+            hasMoreServerPages={hasMoreServerPages}
+            loadingMore={loadingMore}
+            loadedOrdersCount={orders.length}
+            serverTotalElements={serverTotalElements}
+            onLoadMore={loadMoreOrders}
             workflowSteps={workflowSteps}
             canManageWorkflow={canManageWorkflow}
             onOpenWorkflowConfig={() => setIsWorkflowConfigOpen(true)}
@@ -1672,6 +1785,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ showToast, currentUser }) 
             setWorkflowSteps(nextActiveSteps);
           }
           fetchOrders(true);
+          void fetchOrderStats();
           if (selectedOrder) {
             refreshSelectedOrder();
           }

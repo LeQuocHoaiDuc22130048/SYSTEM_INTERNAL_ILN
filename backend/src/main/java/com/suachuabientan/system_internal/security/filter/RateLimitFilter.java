@@ -115,7 +115,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return null;
         }
         if ("POST".equalsIgnoreCase(method)) {
-            if ("/api/v1/auth/login".equals(uri)) {
+            if ("/api/v1/auth/login".equals(uri) || "/api/v1/auth/google".equals(uri) || "/api/v1/auth/refresh".equals(uri)) {
                 return new Rule("auth_login", loginMaxRequests, loginWindowSeconds);
             }
             if ("/api/v1/auth/register".equals(uri)) {

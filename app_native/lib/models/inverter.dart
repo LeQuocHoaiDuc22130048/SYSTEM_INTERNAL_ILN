@@ -235,7 +235,7 @@ class InverterHistoryItem {
   factory InverterHistoryItem.fromJson(Map<String, dynamic> json) {
     return InverterHistoryItem(
       id: (json['id'] ?? '').toString(),
-      inverterItemId: (json['inverterItemId'] ?? '').toString(),
+      inverterItemId: (json['inverterId'] ?? json['inverterItemId'] ?? '').toString(),
       inverterName: (json['inverterName'] ?? '').toString(),
       qrCode: (json['qrCode'] ?? '').toString(),
       takenBy: (json['takenBy'] ?? '').toString(),

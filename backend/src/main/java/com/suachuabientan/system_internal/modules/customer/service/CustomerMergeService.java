@@ -181,34 +181,6 @@ public class CustomerMergeService {
         );
     }
 
-    /**
-     * Dùng nội bộ khi khách hàng tự liên kết sang hồ sơ cũ: gộp dữ liệu từ hồ sơ tạm sang hồ sơ cũ
-     * nếu hồ sơ tạm không còn tài khoản nào khác.
-     */
-    @Transactional
-    public void mergeAndArchiveTemporaryCustomer(UUID sourceCustomerId, UUID targetCustomerId, UUID excludeAccountId, UUID actorUserId) {
-        if (sourceCustomerId == null || targetCustomerId == null || sourceCustomerId.equals(targetCustomerId)) {
-            return;
-        }
-        long remainingAccounts = customerAccountRepository
-                .countByCustomerIdAndIsDeletedFalseAndIdNot(sourceCustomerId, excludeAccountId);
-        if (remainingAccounts > 0) {
-            return;
-        }
-        Customer source = customerRepository.findByIdAndIsDeletedFalse(sourceCustomerId).orElse(null);
-        Customer target = customerRepository.findByIdAndIsDeletedFalse(targetCustomerId).orElse(null);
-        if (source == null || target == null) {
-            return;
-        }
-        moveCustomerData(sourceCustomerId, targetCustomerId);
-        backfillCustomerFields(target, source);
-        customerRepository.save(target);
-
-        source.setActive(false);
-        source.softDelete(actorUserId);
-        customerRepository.save(source);
-    }
-
     private MergeCounts moveCustomerData(UUID sourceCustomerId, UUID targetCustomerId) {
         int movedOrders = updateCustomerForeignKey("repair_orders", targetCustomerId, sourceCustomerId);
         updateCustomerForeignKey("customer_invitations", targetCustomerId, sourceCustomerId);
@@ -221,17 +193,11 @@ public class CustomerMergeService {
     }
 
     private int updateCustomerForeignKey(String tableName, UUID targetCustomerId, UUID sourceCustomerId) {
-        try {
-            return jdbcTemplate.update(
-                    "UPDATE " + tableName + " SET customer_id = ? WHERE customer_id = ?",
-                    targetCustomerId,
-                    sourceCustomerId
-            );
-        } catch (Exception ex) {
-            log.warn("Bỏ qua cập nhật bảng {} khi gộp khách hàng {} -> {}: {}",
-                    tableName, sourceCustomerId, targetCustomerId, ex.getMessage());
-            return 0;
-        }
+        return jdbcTemplate.update(
+                "UPDATE " + tableName + " SET customer_id = ? WHERE customer_id = ?",
+                targetCustomerId,
+                sourceCustomerId
+        );
     }
 
     private void backfillCustomerFields(Customer target, Customer source) {

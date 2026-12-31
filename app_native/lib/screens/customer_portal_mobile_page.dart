@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import '../theme/app_motion.dart';
 import '../theme/app_typography.dart';
 import '../utils/api_client.dart';
 import '../utils/auth_provider.dart';
+import '../utils/notification_provider.dart';
 import '../widgets/animated_lucide_icon.dart';
 import '../widgets/app_banner_carousel.dart';
 import '../widgets/customer/customer_notifications_page.dart';
@@ -23,6 +25,7 @@ import '../widgets/customer/customer_order_rating_sheet.dart';
 import '../widgets/customer/customer_profile_view.dart';
 import '../widgets/customer/customer_service_booking_page.dart';
 import '../widgets/customer/customer_service_detail_page.dart';
+import '../widgets/customer/customer_support_chat_hub_page.dart';
 import '../widgets/customer/customer_support_chat_page.dart';
 import '../widgets/customer/order_confirmation_sheet.dart';
 import '../widgets/customer/public_inverter_detail_page.dart';
@@ -55,6 +58,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   bool _isLoading = true;
   String? _error;
   List<Map<String, dynamic>> _orders = [];
+  List<Map<String, dynamic>> _activeWarranties = [];
+  bool _isLoadingWarranties = false;
+  bool _warrantiesLoadedFromApi = false;
+  String _warrantySearchQuery = '';
+  final ValueNotifier<int> _warrantyPageTick = ValueNotifier<int>(0);
+  bool _isWarrantyPageOpen = false;
   List<RepairWorkflowStep> _workflowSteps = List<RepairWorkflowStep>.from(
     RepairWorkflowStep.defaults,
   );
@@ -92,6 +101,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   List<Map<String, dynamic>> _myFeedbacks = [];
   List<Map<String, dynamic>> _portalNotifications = [];
   int _portalUnreadCount = 0;
+  int _supportChatUnreadCount = 0;
+  String? _supportChatConversationId;
+  bool _isSupportChatPageOpen = false;
+  StreamSubscription<Map<String, dynamic>>? _supportChatMsgSub;
   bool _loadingNotifications = false;
   bool _isUploadingProfileAvatar = false;
   String _notificationsInitialCategory = 'ALL';
@@ -143,10 +156,13 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       _isLoading = false;
     } else {
       _fetchOrders();
+      _fetchActiveWarranties();
       _fetchQuotations();
       _fetchAccountProfile();
       _fetchMyFeedbacks();
       _fetchPortalNotifications();
+      _fetchSupportChatUnreadCount();
+      _bindSupportChatRealtime();
     }
   }
 
@@ -321,17 +337,122 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     if (_isFeedbackPageOpen) {
       _feedbackPageTick.value++;
     }
+    if (_isWarrantyPageOpen) {
+      _warrantyPageTick.value++;
+    }
   }
 
   @override
   void dispose() {
+    _supportChatMsgSub?.cancel();
     _searchController.dispose();
     _feedbackContentController.dispose();
     _feedbackContactEmailController.dispose();
     _feedbackContactPhoneController.dispose();
     _feedbackPageTick.dispose();
+    _warrantyPageTick.dispose();
     _isHeaderScrolled.dispose();
     super.dispose();
+  }
+
+  Future<void> _fetchActiveWarranties() async {
+    if (widget.isGuest) return;
+    if (mounted) {
+      setState(() => _isLoadingWarranties = true);
+    }
+    try {
+      final api = context.read<AuthProvider>().api;
+      final res = await api.get('/api/v1/customer/warranties');
+      final rawList = res is Map<String, dynamic> && res['data'] is List
+          ? res['data'] as List
+          : (res is List ? res : null);
+      if (rawList != null && mounted) {
+        final parsed = rawList
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        setState(() {
+          _activeWarranties = parsed;
+          _warrantiesLoadedFromApi = true;
+          _isLoadingWarranties = false;
+        });
+        return;
+      }
+    } catch (_) {
+      // Fallback gracefully to order-derived warranty list when offline/mocked
+    }
+    if (mounted) {
+      setState(() => _isLoadingWarranties = false);
+    }
+  }
+
+  List<Map<String, dynamic>> get _resolvedActiveWarranties {
+    if (_warrantiesLoadedFromApi) {
+      return _activeWarranties;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final items = <Map<String, dynamic>>[];
+    for (final o in _orders) {
+      final st = (o['status'] ?? '').toString().toUpperCase();
+      if (st == 'CANCELLED' || st == 'RETURNED') continue;
+
+      final isWarrantyFlag = o['underWarranty'] == true;
+      final isFinished = st == 'COMPLETED' || st == 'DELIVERED';
+      if (!isWarrantyFlag && !isFinished) continue;
+
+      DateTime? expiry;
+      final rawExpiry = o['warrantyExpiry']?.toString();
+      if (rawExpiry != null && rawExpiry.trim().isNotEmpty) {
+        final parsed = DateTime.tryParse(rawExpiry.trim());
+        if (parsed != null) {
+          expiry = DateTime(parsed.year, parsed.month, parsed.day);
+        }
+      }
+
+      DateTime? start;
+      final startRaw =
+          (o['deliveredAt'] ?? o['completedAt'] ?? o['receivedAt'] ?? '')
+              .toString();
+      if (startRaw.isNotEmpty) {
+        final parsed = DateTime.tryParse(startRaw);
+        if (parsed != null) {
+          final local = parsed.toLocal();
+          start = DateTime(local.year, local.month, local.day);
+        }
+      }
+
+      if (expiry == null && isFinished && start != null) {
+        expiry = DateTime(start.year, start.month + 6, start.day);
+      }
+
+      if (expiry != null && today.isAfter(expiry)) {
+        continue;
+      }
+
+      final daysRemaining = expiry?.difference(today).inDays;
+      final orderCode = (o['orderCode'] ?? '').toString();
+      items.add({
+        'deviceId': o['id']?.toString() ?? '',
+        'orderId': o['id']?.toString() ?? '',
+        'orderCode': orderCode,
+        'warrantyCode': orderCode.isNotEmpty ? 'BH-$orderCode' : '',
+        'deviceName': _resolveOrderTitle(o),
+        'deviceType': (o['deviceType'] ?? '').toString(),
+        'serialNumber': (o['serialNumber'] ?? '').toString(),
+        'description': (o['description'] ?? '').toString(),
+        'status': st,
+        'statusLabel': (o['statusLabel'] ?? o['friendlyStatus'] ?? '').toString(),
+        'warrantyStartDate': start?.toIso8601String(),
+        'warrantyExpiry': expiry?.toIso8601String(),
+        'daysRemaining': daysRemaining,
+        'warrantyPackageLabel': expiry != null ? 'Bảo hành 6 tháng' : null,
+        'deliveredAt': o['deliveredAt'],
+        'completedAt': o['completedAt'],
+        'receivedAt': o['receivedAt'],
+      });
+    }
+    return items;
   }
 
   bool _handlePortalBodyScroll(ScrollNotification notification) {
@@ -472,6 +593,10 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openServiceDetailPage(ServiceCatalogItem service) async {
+    if (service.code.trim().toLowerCase() == 'warranty') {
+      await _openWarrantyPage();
+      return;
+    }
     final baseUrl = context.read<AuthProvider>().api.activeBaseUrl;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -1359,17 +1484,60 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                   child: Row(
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2563EB),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          LucideIcons.messageCircle,
-                          color: Colors.white,
-                          size: 20,
+                      SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          alignment: Alignment.center,
+                          children: [
+                            Icon(
+                              LucideIcons.messageCircle,
+                              color: isDark
+                                  ? const Color(0xFF60A5FA)
+                                  : const Color(0xFF2563EB),
+                              size: 28,
+                            ),
+                            if (!widget.isGuest && _supportChatUnreadCount > 0)
+                              Positioned(
+                                top: -2,
+                                right: -4,
+                                child: Container(
+                                  key: const ValueKey('contact_option_chat_badge'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4.5,
+                                    vertical: 1,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 16,
+                                    minHeight: 16,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEF4444),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF172554)
+                                          : const Color(0xFFEFF6FF),
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      _supportChatUnreadCount > 9
+                                          ? '9+'
+                                          : '$_supportChatUnreadCount',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1435,17 +1603,17 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                   child: Row(
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          LucideIcons.phoneCall,
-                          color: Colors.white,
-                          size: 20,
+                      SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: Center(
+                          child: Icon(
+                            LucideIcons.phoneCall,
+                            color: isDark
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFF10B981),
+                            size: 26,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1511,17 +1679,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                   child: Row(
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0068FF),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          LucideIcons.externalLink,
-                          color: Colors.white,
-                          size: 20,
+                      SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: Center(
+                          child: SvgPicture.asset(
+                            'assets/icons/zalo.svg',
+                            width: 32,
+                            height: 32,
+                            fit: BoxFit.contain,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1587,17 +1754,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                   child: Row(
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD97706),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          LucideIcons.mail,
-                          color: Colors.white,
-                          size: 20,
+                      SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: Center(
+                          child: SvgPicture.asset(
+                            'assets/icons/gmail.svg',
+                            width: 30,
+                            height: 30,
+                            fit: BoxFit.contain,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1694,18 +1860,43 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     }
   }
 
-  Future<void> _openSupportChatPage() async {
+  Future<void> _openSupportChatPage({String? orderCode}) async {
     if (!_requireLogin('chat hỗ trợ kỹ thuật')) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CustomerSupportChatPage(
-          hotlineNumber: _hotlineNumber,
-          hotlineLabel: _hotlineLabel,
-          onCallHotline: () => _makePhoneCall(_hotlineNumber),
-          imagePicker: _imagePicker,
+    _isSupportChatPageOpen = true;
+    final currentUnread = _supportChatUnreadCount;
+    if (mounted && _supportChatUnreadCount > 0) {
+      setState(() => _supportChatUnreadCount = 0);
+    }
+    try {
+      final hasSpecificOrder =
+          orderCode != null && orderCode.trim().isNotEmpty;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => hasSpecificOrder
+              ? CustomerSupportChatPage(
+                  hotlineNumber: _hotlineNumber,
+                  hotlineLabel: _hotlineLabel,
+                  onCallHotline: () => _makePhoneCall(_hotlineNumber),
+                  imagePicker: _imagePicker,
+                  initialOrders: _orders,
+                  initialSelectedOrderCode: orderCode,
+                )
+              : CustomerSupportChatHubPage(
+                  hotlineNumber: _hotlineNumber,
+                  hotlineLabel: _hotlineLabel,
+                  onCallHotline: () => _makePhoneCall(_hotlineNumber),
+                  imagePicker: _imagePicker,
+                  initialOrders: _orders,
+                  initialUnreadCount: currentUnread,
+                ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _isSupportChatPageOpen = false;
+      if (mounted && !widget.isGuest) {
+        unawaited(_fetchSupportChatUnreadCount());
+      }
+    }
   }
 
   // New repair request sheet with 2 choices: Form entry & Hotline call
@@ -3022,10 +3213,16 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                                   final safeContactName = effectiveContactName.length > 100
                                       ? effectiveContactName.substring(0, 100)
                                       : effectiveContactName;
-                                  final rawPhone = contactPhone.replaceAll(RegExp(r'\s+'), '');
-                                  final safePhone = RegExp(r'^(0|\+84)[0-9]{9,10}$').hasMatch(rawPhone)
-                                      ? rawPhone
-                                      : '';
+                                  final rawPhone = contactPhone.replaceAll(RegExp(r'[\s.-]+'), '');
+                                  if (rawPhone.isNotEmpty &&
+                                      !RegExp(r'^(0|\+84)[0-9]{9,10}$').hasMatch(rawPhone)) {
+                                    setDialogState(() {
+                                      dialogError =
+                                          'Số điện thoại không hợp lệ (VD: 0912345678 hoặc +84912345678)';
+                                    });
+                                    return;
+                                  }
+                                  final safePhone = rawPhone;
 
                                   setDialogState(() {
                                     isSaving = true;
@@ -3181,154 +3378,6 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         ),
       );
     }
-  }
-
-  Future<void> _showLinkExistingProfileDialog(BuildContext context) async {
-    if (!_requireLogin('liên kết hồ sơ khách hàng cũ')) return;
-    final phoneController = TextEditingController(
-      text: _accountProfile?['phone']?.toString() ?? '',
-    );
-    final orderCodeController = TextEditingController();
-    bool isSubmitting = false;
-    String? dialogError;
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: !isSubmitting,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
-            children: [
-              Icon(LucideIcons.link2, color: Color(0xFF0EA5E9)),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Liên kết hồ sơ khách hàng cũ',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Nhập số điện thoại và mã đơn sửa chữa bất kỳ bạn từng gửi tại xưởng để đồng bộ toàn bộ lịch sử đơn cũ về tài khoản này.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF475569)),
-                ),
-                const SizedBox(height: 12),
-                if (dialogError != null)
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
-                    ),
-                    child: Text(
-                      dialogError!,
-                      style: TextStyle(color: Colors.red.shade800, fontSize: 13),
-                    ),
-                  ),
-                TextField(
-                  controller: phoneController,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    labelText: 'Số điện thoại trên đơn cũ *',
-                    hintText: 'VD: 0912345678',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: orderCodeController,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: InputDecoration(
-                    labelText: 'Mã đơn sửa chữa *',
-                    hintText: 'VD: RO-20261015-001',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1769E0),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      final phone = phoneController.text.trim();
-                      final orderCode = orderCodeController.text.trim();
-                      if (phone.isEmpty || orderCode.isEmpty) {
-                        setDialogState(() => dialogError = 'Vui lòng nhập đầy đủ SĐT và mã đơn sửa chữa.');
-                        return;
-                      }
-                      setDialogState(() {
-                        isSubmitting = true;
-                        dialogError = null;
-                      });
-                      try {
-                        final api = context.read<AuthProvider>().api;
-                        await api.post(
-                          '/api/v1/customer/link-existing-profile',
-                          body: {'phone': phone, 'orderCode': orderCode},
-                        );
-                        await Future.wait([
-                          _fetchAccountProfile(),
-                          _fetchOrders(),
-                          _fetchQuotations(),
-                        ]);
-                        if (ctx.mounted) {
-                          Navigator.of(ctx).pop();
-                        }
-                        if (mounted) {
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Đã liên kết hồ sơ khách hàng cũ và đồng bộ đơn hàng thành công!'),
-                              backgroundColor: Colors.green,
-                            ),
-                          );
-                        }
-                      } on ApiException catch (e) {
-                        setDialogState(() {
-                          isSubmitting = false;
-                          dialogError = e.message;
-                        });
-                      } catch (_) {
-                        setDialogState(() {
-                          isSubmitting = false;
-                          dialogError = 'Không thể liên kết hồ sơ cũ. Vui lòng thử lại.';
-                        });
-                      }
-                    },
-              child: isSubmitting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('Xác minh & Liên kết'),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _showDeleteCustomerAccountDialog(BuildContext context) async {
@@ -3773,6 +3822,67 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
+  void _bindSupportChatRealtime() {
+    if (widget.isGuest) return;
+    NotificationProvider? notifications;
+    try {
+      notifications = context.read<NotificationProvider>();
+    } catch (_) {
+      return;
+    }
+    _supportChatMsgSub?.cancel();
+    _supportChatMsgSub = notifications.messageStream.listen((payload) {
+      if (!mounted || _isSupportChatPageOpen) return;
+      final currentUserId = context.read<AuthProvider>().currentUser?.id;
+      final senderObj = payload['sender'];
+      final senderId = senderObj is Map
+          ? (senderObj['id'] ?? senderObj['userId'])?.toString()
+          : payload['senderId']?.toString();
+      if (currentUserId != null && senderId == currentUserId) return;
+      final convId = payload['conversationId']?.toString();
+      if (_supportChatConversationId != null &&
+          convId != null &&
+          convId.isNotEmpty &&
+          convId != _supportChatConversationId) {
+        return;
+      }
+      setState(() {
+        if (convId != null && convId.isNotEmpty) {
+          _supportChatConversationId = convId;
+        }
+        _supportChatUnreadCount = (_supportChatUnreadCount + 1).clamp(0, 999);
+      });
+    });
+  }
+
+  Future<void> _fetchSupportChatUnreadCount() async {
+    if (widget.isGuest) return;
+    final api = context.read<AuthProvider>().api;
+    try {
+      final res = await api.get('/api/v1/customer/support-chat/unread-count');
+      if (!mounted) return;
+      int unread = 0;
+      String? convId;
+      if (res is Map<String, dynamic>) {
+        final data = res['data'] is Map<String, dynamic>
+            ? res['data'] as Map<String, dynamic>
+            : res;
+        final rawCount = data['unreadCount'];
+        if (rawCount is num) unread = rawCount.toInt();
+        final rawConvId = data['conversationId']?.toString();
+        if (rawConvId != null && rawConvId.isNotEmpty) {
+          convId = rawConvId;
+        }
+      }
+      setState(() {
+        _supportChatUnreadCount = _isSupportChatPageOpen ? 0 : unread;
+        if (convId != null) _supportChatConversationId = convId;
+      });
+    } catch (_) {
+      // Ignore quietly when offline or unmocked in isolated widget tests
+    }
+  }
+
   Future<void> _fetchPortalNotifications() async {
     final api = context.read<AuthProvider>().api;
     try {
@@ -3993,40 +4103,54 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   }
 
   Future<void> _openWarrantyPage() async {
-    if (!_requireLogin('tra cứu sổ bảo hành điện tử')) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (pageCtx) {
-          final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
-          return Scaffold(
-            key: const ValueKey('customer_warranty_page'),
-            backgroundColor: CustomerProfileView.pageBackground(isDark),
-            appBar: CustomerProfileView.buildPortalAppBar(
-              isDark: isDark,
-              centerTitle: false,
-              title: const Text(
-                'Sổ bảo hành điện tử',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+    if (!_requireLogin('xem danh sách thiết bị còn bảo hành')) return;
+    _warrantySearchQuery = '';
+    _isWarrantyPageOpen = true;
+    _fetchActiveWarranties();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (pageCtx) {
+            final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+            return Scaffold(
+              key: const ValueKey('customer_warranty_page'),
+              backgroundColor: CustomerProfileView.pageBackground(isDark),
+              appBar: CustomerProfileView.buildPortalAppBar(
+                isDark: isDark,
+                centerTitle: false,
+                title: const Text(
+                  'Bảo hành điện tử',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
               ),
-            ),
-            body: _buildWarrantyBody(
-              onReportWarrantyIssue: (orderCode) {
-                Navigator.of(pageCtx).pop();
-                if (!mounted) return;
-                setState(() {
-                  if (orderCode != null) {
-                    _feedbackSelectedOrderCode = orderCode;
-                  }
-                  _feedbackType = 'WARRANTY_ISSUE';
-                  _feedbackViewMode = 'CREATE';
-                });
-                _openFeedbackPage();
-              },
-            ),
-          );
-        },
-      ),
-    );
+              body: ValueListenableBuilder<int>(
+                valueListenable: _warrantyPageTick,
+                builder: (_, _, _) => _buildWarrantyBody(
+                  onOpenOrder: (orderId) {
+                    if (orderId.isEmpty) return;
+                    _openOrderDetail(orderId);
+                  },
+                  onReportWarrantyIssue: (orderCode) {
+                    Navigator.of(pageCtx).pop();
+                    if (!mounted) return;
+                    setState(() {
+                      if (orderCode != null) {
+                        _feedbackSelectedOrderCode = orderCode;
+                      }
+                      _feedbackType = 'WARRANTY_ISSUE';
+                      _feedbackViewMode = 'CREATE';
+                    });
+                    _openFeedbackPage();
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _isWarrantyPageOpen = false;
+    }
   }
 
   Future<void> _openSupportPage() async {
@@ -5846,43 +5970,85 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                       children: [
                         Positioned(
                           top: -20,
-                          child: Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: surface,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF1D4ED8)
-                                      .withValues(alpha: isDark ? 0.35 : 0.24),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            padding: const EdgeInsets.all(4),
-                            child: Container(
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Color(0xFF2563EB),
-                                    Color(0xFF1A56DB),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 56,
+                                height: 56,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: surface,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF1D4ED8)
+                                          .withValues(alpha: isDark ? 0.35 : 0.24),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
                                   ],
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        Color(0xFF2563EB),
+                                        Color(0xFF1A56DB),
+                                      ],
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: AnimatedLucideIcon(
+                                      LucideIcons.headset,
+                                      color: Colors.white,
+                                      size: 25,
+                                      animateTrigger: _contactNavTapCount,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              child: Center(
-                                child: AnimatedLucideIcon(
-                                  LucideIcons.headset,
-                                  color: Colors.white,
-                                  size: 25,
-                                  animateTrigger: _contactNavTapCount,
+                              if (!widget.isGuest && _supportChatUnreadCount > 0)
+                                Positioned(
+                                  top: 0,
+                                  right: -2,
+                                  child: Container(
+                                    key: const ValueKey('customer_nav_contact_badge'),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4.5,
+                                      vertical: 1.5,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 17,
+                                      minHeight: 17,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: surface,
+                                        width: 1.8,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        _supportChatUnreadCount > 9
+                                            ? '9+'
+                                            : '$_supportChatUnreadCount',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.0,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
+                            ],
                           ),
                         ),
                         Padding(
@@ -6267,11 +6433,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
       final codeDisplay = customerCode.isNotEmpty
           ? customerCode
           : (username.isNotEmpty ? username : 'Chưa cập nhật');
-      final warrantyCount = _orders.where((o) {
-        final isWarranty = o['underWarranty'] == true;
-        final st = (o['status'] ?? '').toString().toUpperCase();
-        return isWarranty || st == 'COMPLETED' || st == 'DELIVERED';
-      }).length;
+      final warrantyCount = _resolvedActiveWarranties.length;
 
       return CustomerProfileView(
         isGuest: widget.isGuest,
@@ -6302,6 +6464,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             _fetchAccountProfile(),
             _fetchSupportConfig(),
             _fetchPortalNotifications(),
+            _fetchSupportChatUnreadCount(),
           ]);
         },
         onEditProfile: _showProfileDialog,
@@ -6317,7 +6480,6 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         googleLinked: _isGoogleLinked,
         googleEmail: _googleEmail,
         onLinkGoogle: _handleLinkGoogleFromProfile,
-        onLinkExistingProfile: () => _showLinkExistingProfileDialog(context),
         onDeleteAccount: () => _showDeleteCustomerAccountDialog(context),
         onLogout: () => _confirmLogout(context),
       );
@@ -6471,6 +6633,7 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             _fetchSupportConfig(),
             _fetchAccountProfile(),
             _fetchPortalNotifications(),
+            _fetchSupportChatUnreadCount(),
           ]);
         },
         color: AppColors.brandBlue,
@@ -8413,7 +8576,11 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   icon: LucideIcons.messageCircle,
                   assetPath: null as String?,
                   tintSvg: false,
-                  badge: null as String?,
+                  badge: (!widget.isGuest && _supportChatUnreadCount > 0)
+                      ? (_supportChatUnreadCount > 9
+                            ? '9+'
+                            : '$_supportChatUnreadCount')
+                      : null,
                   onTap: () => runAfterClose(_openSupportChatPage),
                 ),
                 (
@@ -8860,7 +9027,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       onPressed: _openZaloSupport,
-                      icon: const Icon(LucideIcons.externalLink, size: 14),
+                      icon: SvgPicture.asset(
+                        'assets/icons/zalo.svg',
+                        width: 16,
+                        height: 16,
+                        fit: BoxFit.contain,
+                      ),
                       label: const Text('Zalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
                   ),
@@ -8875,7 +9047,12 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       onPressed: _openEmailSupport,
-                      icon: const Icon(LucideIcons.mail, size: 14),
+                      icon: SvgPicture.asset(
+                        'assets/icons/gmail.svg',
+                        width: 16,
+                        height: 16,
+                        fit: BoxFit.contain,
+                      ),
                       label: const Text('Email', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
                   ),
@@ -9219,14 +9396,14 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
             _buildPreferredChannelCard(
               value: 'EMAIL',
               label: 'Qua Email',
-              icon: LucideIcons.mail,
+              svgAsset: 'assets/icons/gmail.svg',
               color: const Color(0xFFD97706),
             ),
             const SizedBox(width: 8),
             _buildPreferredChannelCard(
               value: 'ZALO',
               label: 'Qua Zalo',
-              icon: LucideIcons.externalLink,
+              svgAsset: 'assets/icons/zalo.svg',
               color: const Color(0xFF0068FF),
             ),
           ],
@@ -9294,7 +9471,8 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
   Widget _buildPreferredChannelCard({
     required String value,
     required String label,
-    required IconData icon,
+    IconData? icon,
+    String? svgAsset,
     required Color color,
   }) {
     final selected = _feedbackPreferredChannel == value;
@@ -9313,7 +9491,15 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
           ),
           child: Column(
             children: [
-              Icon(icon, size: 18, color: selected ? color : const Color(0xFF64748B)),
+              if (svgAsset != null)
+                SvgPicture.asset(
+                  svgAsset,
+                  width: 20,
+                  height: 20,
+                  fit: BoxFit.contain,
+                )
+              else if (icon != null)
+                Icon(icon, size: 20, color: selected ? color : const Color(0xFF64748B)),
               const SizedBox(height: 4),
               Text(
                 label,
@@ -9971,8 +10157,9 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     );
   }
 
-  // 3. Warranty Body
+  // 3. Warranty Body — Danh sách các máy của bạn còn bảo hành
   Widget _buildWarrantyBody({
+    void Function(String orderId)? onOpenOrder,
     void Function(String? orderCode)? onReportWarrantyIssue,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -9987,147 +10174,193 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
     final primaryAccent = isDark
         ? const Color(0xFF60A5FA)
         : OrderManagerPalette.primaryDark;
-    final underWarrantyOrders = _orders.where((o) {
-      final isWarranty = o['underWarranty'] == true;
-      final st = (o['status'] ?? '').toString().toUpperCase();
-      return isWarranty || st == 'COMPLETED' || st == 'DELIVERED';
-    }).toList();
+
+    final allActiveMachines = _resolvedActiveWarranties;
+    final query = _warrantySearchQuery.trim().toLowerCase();
+    final filteredMachines = query.isEmpty
+        ? allActiveMachines
+        : allActiveMachines.where((item) {
+            final name = (item['deviceName'] ?? '').toString().toLowerCase();
+            final type = (item['deviceType'] ?? '').toString().toLowerCase();
+            final serial =
+                (item['serialNumber'] ?? '').toString().toLowerCase();
+            final orderCode =
+                (item['orderCode'] ?? '').toString().toLowerCase();
+            final warrantyCode =
+                (item['warrantyCode'] ?? '').toString().toLowerCase();
+            return name.contains(query) ||
+                type.contains(query) ||
+                serial.contains(query) ||
+                orderCode.contains(query) ||
+                warrantyCode.contains(query);
+          }).toList();
+
+    final expiringSoonCount = allActiveMachines.where((item) {
+      final rawDays = item['daysRemaining'];
+      final days = rawDays is num ? rawDays.toInt() : int.tryParse('$rawDays');
+      return days != null && days >= 0 && days <= 30;
+    }).length;
 
     return RefreshIndicator(
       onRefresh: () async {
-        await _fetchOrders();
+        await Future.wait([
+          _fetchActiveWarranties(),
+          _fetchOrders(),
+        ]);
       },
       color: OrderManagerPalette.primary,
       child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
-          // Stitch Warranty Shield Emblem Hero
-          Column(
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? OrderManagerPalette.primary.withValues(alpha: 0.16)
-                      : OrderManagerPalette.primaryLight,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  LucideIcons.shieldCheck,
-                  color: primaryAccent,
-                  size: 36,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Sổ bảo hành điện tử',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: textPrimary,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Tra cứu thời hạn bảo hành linh kiện và thiết bị sửa chữa tại LikeNew.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
+          // Summary Banner
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.surfaceDark
-                  : OrderManagerPalette.primaryLight.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF132668), Color(0xFF1769E0)],
+              ),
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF132668).withValues(alpha: 0.16),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(LucideIcons.info, size: 17, color: primaryAccent),
-                    const SizedBox(width: 8),
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        LucideIcons.shieldCheck,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        'Chính sách bảo hành tiêu chuẩn',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: textPrimary,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Máy của bạn còn bảo hành',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Theo dõi thời hạn bảo hành điện tử theo từng thiết bị.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withValues(alpha: 0.86),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  '• Thời hạn bảo hành: 03 đến 06 tháng đối với linh kiện thay thế và bo mạch sửa chữa.\n'
-                  '• Điều kiện: Tem niêm phong bảo hành của LikeNew còn nguyên vẹn, không bị rách vỡ.\n'
-                  '• Hỗ trợ kỹ thuật: 24/7 qua Hotline kỹ thuật viên trưởng khi gặp sự cố tại nhà máy.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: textSecondary,
-                    height: 1.45,
-                  ),
-                ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: OrderManagerPalette.primaryDark,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(999),
                       ),
-                    ),
-                    onPressed: () {
-                      if (onReportWarrantyIssue != null) {
-                        onReportWarrantyIssue(null);
-                      } else {
-                        setState(() {
-                          _feedbackType = 'WARRANTY_ISSUE';
-                          _feedbackViewMode = 'CREATE';
-                        });
-                        _openFeedbackPage();
-                      }
-                    },
-                    icon: const Icon(LucideIcons.alertTriangle, size: 15),
-                    label: const Text(
-                      'Báo sự cố bảo hành ngay',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
+                      child: Text(
+                        '${allActiveMachines.length} máy còn bảo hành',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
-                  ),
+                    if (expiringSoonCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$expiringSoonCount máy sắp hết hạn (≤30 ngày)',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+
+          if (allActiveMachines.isNotEmpty) ...[
+            TextField(
+              onChanged: (val) => setState(() => _warrantySearchQuery = val),
+              decoration: InputDecoration(
+                hintText: 'Tìm theo tên máy, số Serial, mã đơn...',
+                hintStyle: TextStyle(fontSize: 13, color: textSecondary),
+                prefixIcon:
+                    Icon(LucideIcons.search, size: 17, color: textSecondary),
+                filled: true,
+                fillColor: cardBg,
+                isDense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: primaryAccent, width: 1.4),
+                ),
+              ),
+              style: TextStyle(fontSize: 13.5, color: textPrimary),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Text(
-                  'Thiết bị trong thời hạn bảo hành (${underWarrantyOrders.length})',
+                  'Danh sách thiết bị (${filteredMachines.length})',
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
@@ -10135,61 +10368,180 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
                   ),
                 ),
               ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: primaryAccent,
+                ),
+                onPressed: () {
+                  if (onReportWarrantyIssue != null) {
+                    onReportWarrantyIssue(null);
+                  } else {
+                    setState(() {
+                      _feedbackType = 'WARRANTY_ISSUE';
+                      _feedbackViewMode = 'CREATE';
+                    });
+                    _openFeedbackPage();
+                  }
+                },
+                icon: const Icon(LucideIcons.alertTriangle, size: 14),
+                label: const Text(
+                  'Báo sự cố',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
 
-          if (underWarrantyOrders.isEmpty)
+          if (_isLoadingWarranties && allActiveMachines.isEmpty)
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
+              padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
               decoration: BoxDecoration(
                 color: cardBg,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: borderColor),
               ),
-              child: Center(
-                child: Text(
-                  'Hiện chưa có thiết bị nào trong danh sách bảo hành.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: textSecondary),
-                ),
+              child: const Center(
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+            )
+          else if (filteredMachines.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? OrderManagerPalette.primary.withValues(alpha: 0.16)
+                          : OrderManagerPalette.primaryLight,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      LucideIcons.shieldCheck,
+                      size: 28,
+                      color: primaryAccent,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    allActiveMachines.isEmpty
+                        ? 'Bạn chưa có máy nào còn thời hạn bảo hành'
+                        : 'Không tìm thấy máy phù hợp với từ khóa',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    allActiveMachines.isEmpty
+                        ? 'Các thiết bị sửa chữa hoàn tất còn hạn bảo hành sẽ tự động hiển thị tại đây.'
+                        : 'Vui lòng thử tìm bằng tên máy, số Serial hoặc mã đơn khác.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
               ),
             )
           else
-            ...underWarrantyOrders.map(
-              (o) => _buildWarrantyOrderCard(
-                o,
+            ...filteredMachines.map(
+              (item) => _buildWarrantyOrderCard(
+                item,
+                onOpenOrder: onOpenOrder,
                 onReportWarrantyIssue: onReportWarrantyIssue,
               ),
             ),
-
-          const SizedBox(height: 24),
         ],
       ),
     );
   }
 
   Widget _buildWarrantyOrderCard(
-    Map<String, dynamic> ord, {
+    Map<String, dynamic> item, {
+    void Function(String orderId)? onOpenOrder,
     void Function(String? orderCode)? onReportWarrantyIssue,
   }) {
-    final orderCode = ord['orderCode']?.toString() ?? '';
-    final orderTitle = _resolveOrderTitle(ord);
-    final serialNumber = (ord['serialNumber'] ?? '').toString().trim();
-    final deliveredRaw = (ord['deliveredAt'] ?? ord['completedAt'] ?? ord['receivedAt'] ?? '').toString();
-    final deliveredDate = _formatVietnameseDate(deliveredRaw);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.surfaceDark : Colors.white;
+    final borderColor = isDark ? AppColors.borderDark : const Color(0xFFE2E8F0);
+    final textPrimary = isDark
+        ? AppColors.textPrimaryDark
+        : const Color(0xFF0F172A);
+    final textSecondary = isDark
+        ? AppColors.textSecondaryDark
+        : const Color(0xFF64748B);
+    final metaBg = isDark ? const Color(0xFF162235) : const Color(0xFFF8FAFC);
+
+    final orderId = (item['orderId'] ?? item['id'] ?? '').toString();
+    final orderCode = (item['orderCode'] ?? '').toString();
+    final warrantyCode = (item['warrantyCode'] ?? '').toString().trim();
+    final deviceName = (item['deviceName'] ?? '').toString().trim().isNotEmpty
+        ? (item['deviceName'] ?? '').toString().trim()
+        : _resolveOrderTitle(item);
+    final deviceType = (item['deviceType'] ?? '').toString().trim();
+    final serialNumber = (item['serialNumber'] ?? '').toString().trim();
+    final packageLabel = (item['warrantyPackageLabel'] ?? '').toString().trim();
+
+    final rawDays = item['daysRemaining'];
+    final daysRemaining =
+        rawDays is num ? rawDays.toInt() : int.tryParse('$rawDays');
+    final isExpiringSoon = daysRemaining != null && daysRemaining <= 30;
+
+    final startRaw = (item['warrantyStartDate'] ??
+            item['deliveredAt'] ??
+            item['completedAt'] ??
+            item['receivedAt'] ??
+            '')
+        .toString();
+    final expiryRaw = (item['warrantyExpiry'] ?? '').toString();
+    final startDateText =
+        startRaw.isNotEmpty ? _formatVietnameseDate(startRaw) : '—';
+    final expiryDateText =
+        expiryRaw.isNotEmpty ? _formatVietnameseDate(expiryRaw) : 'Theo phiếu BH';
+
+    final badgeBg = isExpiringSoon
+        ? (isDark ? const Color(0xFF451A03) : const Color(0xFFFEF3C7))
+        : (isDark ? const Color(0xFF052E16) : const Color(0xFFDCFCE7));
+    final badgeFg = isExpiringSoon
+        ? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309))
+        : (isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D));
+    final badgeText = daysRemaining == null
+        ? 'Còn bảo hành'
+        : (daysRemaining == 0
+            ? 'Hết hạn hôm nay'
+            : (isExpiringSoon
+                ? 'Sắp hết hạn • Còn $daysRemaining ngày'
+                : 'Còn $daysRemaining ngày'));
 
     return Container(
+      key: ValueKey(
+        'warranty_device_card_${item['deviceId'] ?? orderCode}',
+      ),
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
+            color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
+            blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
@@ -10198,91 +10550,261 @@ class _CustomerPortalMobilePageState extends State<CustomerPortalMobilePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF1E3A5F)
+                      : const Color(0xFFE8EFF8),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  LucideIcons.shieldCheck,
+                  size: 18,
+                  color: isDark ? const Color(0xFF60A5FA) : AppColors.brandBlue,
+                ),
+              ),
+              const SizedBox(width: 10),
               Expanded(
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8EFF8),
-                        borderRadius: BorderRadius.circular(8),
+                    Text(
+                      deviceName,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                        height: 1.25,
                       ),
-                      child: const Icon(LucideIcons.shieldCheck, size: 16, color: AppColors.brandBlue),
                     ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        orderCode,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                      ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            badgeText,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: badgeFg,
+                            ),
+                          ),
+                        ),
+                        if (deviceType.isNotEmpty)
+                          Text(
+                            deviceType,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: textSecondary,
+                            ),
+                          ),
+                        if (deviceType.isNotEmpty && serialNumber.isNotEmpty)
+                          Text(
+                            '•',
+                            style: TextStyle(fontSize: 12, color: textSecondary),
+                          ),
+                        if (serialNumber.isNotEmpty)
+                          Text(
+                            'S/N: $serialNumber',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: textSecondary,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  'Đang bảo hành',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
-                ),
-              ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: metaBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: borderColor.withValues(alpha: 0.65)),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Mã bảo hành',
+                            style: TextStyle(fontSize: 10.5, color: textSecondary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            warrantyCode.isNotEmpty ? warrantyCode : orderCode,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Gói bảo hành',
+                            style: TextStyle(fontSize: 10.5, color: textSecondary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            packageLabel.isNotEmpty
+                                ? packageLabel
+                                : 'Tiêu chuẩn',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Ngày bắt đầu',
+                            style: TextStyle(fontSize: 10.5, color: textSecondary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            startDateText,
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w600,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Hạn bảo hành',
+                            style: TextStyle(fontSize: 10.5, color: textSecondary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            expiryDateText,
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: isExpiringSoon ? badgeFg : textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
-          Text(
-            orderTitle,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
-          ),
-          if (serialNumber.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Số Serial: $serialNumber',
-              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontFamily: 'monospace'),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (orderId.isNotEmpty)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      foregroundColor: isDark
+                          ? const Color(0xFF60A5FA)
+                          : AppColors.brandBlue,
+                    ),
+                    onPressed: () {
+                      if (onOpenOrder != null) {
+                        onOpenOrder(orderId);
+                      } else {
+                        _openOrderDetail(orderId);
+                      }
+                    },
+                    icon: const Icon(LucideIcons.fileText, size: 13.5),
+                    label: const Text(
+                      'Xem đơn hàng',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    foregroundColor: const Color(0xFFEF4444),
+                  ),
+                  onPressed: () {
+                    if (onReportWarrantyIssue != null) {
+                      onReportWarrantyIssue(
+                          orderCode.isNotEmpty ? orderCode : null);
+                    } else {
+                      setState(() {
+                        if (orderCode.isNotEmpty) {
+                          _feedbackSelectedOrderCode = orderCode;
+                        }
+                        _feedbackType = 'WARRANTY_ISSUE';
+                        _feedbackViewMode = 'CREATE';
+                      });
+                      _openFeedbackPage();
+                    }
+                  },
+                  icon: const Icon(LucideIcons.alertTriangle, size: 13.5),
+                  label: const Text(
+                    'Báo sự cố bảo hành',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
             ),
-          ],
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Bàn giao: $deliveredDate',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  foregroundColor: const Color(0xFFEF4444),
-                ),
-                onPressed: () {
-                  if (onReportWarrantyIssue != null) {
-                    onReportWarrantyIssue(orderCode);
-                  } else {
-                    setState(() {
-                      _feedbackSelectedOrderCode = orderCode;
-                      _feedbackType = 'WARRANTY_ISSUE';
-                      _feedbackViewMode = 'CREATE';
-                    });
-                    _openFeedbackPage();
-                  }
-                },
-                child: const Text('Báo sự cố thiết bị', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-              ),
-            ],
           ),
         ],
       ),

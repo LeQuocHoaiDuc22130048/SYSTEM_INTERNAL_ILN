@@ -27,10 +27,18 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/customers/support-chats")
 @RequiredArgsConstructor
-@PreAuthorize("hasAuthority('CUSTOMER_REQUEST_REVIEW') or hasAnyRole('SUPER_ADMIN','ADMIN','MANAGER')")
+@PreAuthorize("hasAuthority('CUSTOMER_REQUEST_REVIEW') or hasRole('SUPER_ADMIN')")
 public class CustomerSupportChatAdminController {
 
     private final CustomerSupportChatService supportChatService;
+
+    @Operation(summary = "Tổng số tin nhắn hỗ trợ khách hàng chưa đọc của nhân viên/CSKH")
+    @GetMapping("/unread-count")
+    public ResponseEntity<ApiResponse<CustomerSupportChatService.SupportChatUnreadSummary>> getUnreadCount(
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                supportChatService.getUnreadSummaryForStaff(userDetails.getUserId())));
+    }
 
     @Operation(summary = "Danh sách các phòng chat hỗ trợ khách hàng")
     @GetMapping

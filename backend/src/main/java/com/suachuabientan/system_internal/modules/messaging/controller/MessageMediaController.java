@@ -35,7 +35,7 @@ public class MessageMediaController {
     public ResponseEntity<Resource> getMedia(
             @PathVariable String storedName,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        if (userDetails != null && !hasStaffMessagingAccess(userDetails)) {
+        if (userDetails != null && !isSuperAdmin(userDetails)) {
             String mediaUrl = "/api/v1/message-media/" + storedName;
             if (messageRepository == null
                     || !messageRepository.existsVisibleMediaForUser(mediaUrl, userDetails.getUserId())) {
@@ -52,8 +52,8 @@ public class MessageMediaController {
                 .body(new InputStreamResource(media.stream()));
     }
 
-    private boolean hasStaffMessagingAccess(CustomUserDetails userDetails) {
-        return userDetails.getAuthorities().stream().anyMatch(auth ->
-                "MESSAGING_USE".equals(auth.getAuthority()) || "ROLE_SUPER_ADMIN".equals(auth.getAuthority()));
+    private boolean isSuperAdmin(CustomUserDetails userDetails) {
+        return userDetails.getAuthorities().stream()
+                .anyMatch(auth -> "ROLE_SUPER_ADMIN".equals(auth.getAuthority()));
     }
 }

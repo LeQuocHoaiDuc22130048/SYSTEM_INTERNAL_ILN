@@ -68,6 +68,13 @@ public class CustomerOrderConfirmationService {
     private RepairQuotationItemRepository quotationItemRepository;
     private RepairQuotationService repairQuotationService;
     private PortalSupportConfigService portalSupportConfigService;
+    private com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMediaLifecycleService(
+            com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService) {
+        this.mediaLifecycleService = mediaLifecycleService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setQuotationItemRepository(RepairQuotationItemRepository quotationItemRepository) {
@@ -127,31 +134,34 @@ public class CustomerOrderConfirmationService {
         RepairOrderConfirmation entity = getOrCreateEntity(orderId);
         RepairQuotationItem activeItem = findActiveQuotationItem(orderId);
         if (activeItem != null
-                && repairQuotationService != null
-                && activeItem.getQuotation().getStatus() == QuotationStatus.SENT
-                && activeItem.getQuotation().getItems() != null
-                && activeItem.getQuotation().getItems().size() == 1) {
-            int warrantyMonths = "APPROVE".equals(action)
-                    ? resolveWarrantyMonths(request.warrantyMonths(), entity.getWarrantyMonths())
-                    : 6;
-            String warrantyCode = warrantyMonths == 12 ? "EXTENDED_12M" : "STANDARD_6M";
-            QuotationItemDecision decision = "APPROVE".equals(action)
-                    ? QuotationItemDecision.APPROVED
-                    : QuotationItemDecision.REJECTED;
-            repairQuotationService.respondToQuotation(
-                    activeItem.getQuotation().getId(),
-                    userId,
-                    new RespondQuotationRequest(
-                            List.of(new QuotationItemDecisionRequest(
-                                    activeItem.getId(),
-                                    decision,
-                                    "APPROVE".equals(action) ? warrantyCode : null,
-                                    "REJECT".equals(action) ? request.rejectionReason() : null
-                            ))
-                    )
-            );
-            RepairOrderConfirmation synced = getOrCreateEntity(orderId);
-            return toResponse(order, synced, findActiveQuotationItem(orderId));
+                && activeItem.getQuotation() != null
+                && activeItem.getQuotation().getStatus() == QuotationStatus.SENT) {
+            if (activeItem.getQuotation().getItems() != null && activeItem.getQuotation().getItems().size() > 1) {
+                throw new BusinessException("Đơn này thuộc báo giá gộp nhiều thiết bị, vui lòng xác nhận trong màn hình Báo giá", 400);
+            }
+            if (repairQuotationService != null) {
+                int warrantyMonths = "APPROVE".equals(action)
+                        ? resolveWarrantyMonths(request.warrantyMonths(), entity.getWarrantyMonths())
+                        : 6;
+                String warrantyCode = resolveWarrantyCodeForQuotationItem(activeItem, warrantyMonths);
+                QuotationItemDecision decision = "APPROVE".equals(action)
+                        ? QuotationItemDecision.APPROVED
+                        : QuotationItemDecision.REJECTED;
+                repairQuotationService.respondToQuotation(
+                        activeItem.getQuotation().getId(),
+                        userId,
+                        new RespondQuotationRequest(
+                                List.of(new QuotationItemDecisionRequest(
+                                        activeItem.getId(),
+                                        decision,
+                                        "APPROVE".equals(action) ? warrantyCode : null,
+                                        "REJECT".equals(action) ? request.rejectionReason() : null
+                                ))
+                        )
+                );
+                RepairOrderConfirmation synced = getOrCreateEntity(orderId);
+                return toResponse(order, synced, findActiveQuotationItem(orderId));
+            }
         }
 
         if ("APPROVE".equals(action)) {
@@ -212,19 +222,23 @@ public class CustomerOrderConfirmationService {
 
         RepairOrder order = requireCustomerOrder(userId, orderId);
         RepairQuotationItem activeItem = findActiveQuotationItem(orderId);
-        if (activeItem != null
-                && repairQuotationService != null
-                && (activeItem.getQuotation().getStatus() == QuotationStatus.APPROVED
-                || activeItem.getQuotation().getStatus() == QuotationStatus.PARTIAL_APPROVED)) {
-            repairQuotationService.submitPaymentProof(
-                    activeItem.getQuotation().getId(),
-                    userId,
-                    file,
-                    null,
-                    transferReference
-            );
-            RepairOrderConfirmation synced = getOrCreateEntity(orderId);
-            return toResponse(order, synced, findActiveQuotationItem(orderId));
+        if (activeItem != null && activeItem.getQuotation() != null) {
+            if (activeItem.getQuotation().getStatus() == QuotationStatus.SENT) {
+                throw new BusinessException("Vui lòng duyệt báo giá trước khi tải lên chứng từ thanh toán", 400);
+            }
+            if (repairQuotationService != null
+                    && (activeItem.getQuotation().getStatus() == QuotationStatus.APPROVED
+                    || activeItem.getQuotation().getStatus() == QuotationStatus.PARTIAL_APPROVED)) {
+                repairQuotationService.submitPaymentProof(
+                        activeItem.getQuotation().getId(),
+                        userId,
+                        file,
+                        null,
+                        transferReference
+                );
+                RepairOrderConfirmation synced = getOrCreateEntity(orderId);
+                return toResponse(order, synced, findActiveQuotationItem(orderId));
+            }
         }
         RepairOrderConfirmation entity = getOrCreateEntity(orderId);
 
@@ -232,6 +246,7 @@ public class CustomerOrderConfirmationService {
         long extraFee = resolvedWarranty == 12 ? EXTENDED_WARRANTY_FEE : 0L;
         long baseAmount = entity.getBaseAmount() != null ? entity.getBaseAmount() : 0L;
 
+        String previousProofUrl = entity.getPaymentProofUrl();
         RepairMediaStorageService.StoredMedia stored = repairMediaStorageService.store(file, RepairMediaType.IMAGE);
 
         Instant now = Instant.now();
@@ -255,6 +270,21 @@ public class CustomerOrderConfirmationService {
         entity.setConfirmedByUserId(userId);
 
         RepairOrderConfirmation saved = confirmationRepository.save(entity);
+        if (mediaLifecycleService != null) {
+            if (previousProofUrl != null && !previousProofUrl.isBlank() && !previousProofUrl.equals(stored.publicUrl())) {
+                mediaLifecycleService.releaseReferenceByUrl(
+                        previousProofUrl,
+                        com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.PAYMENT_PROOF,
+                        saved.getId().toString()
+                );
+            }
+            mediaLifecycleService.attachReferenceByUrl(
+                    stored.publicUrl(),
+                    com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.PAYMENT_PROOF,
+                    saved.getId().toString(),
+                    null
+            );
+        }
         publishCustomerUpdate(
                 order,
                 userId,
@@ -410,12 +440,43 @@ public class CustomerOrderConfirmationService {
         return serial.isEmpty() ? code : code + " - " + serial;
     }
 
+    private String resolveWarrantyCodeForQuotationItem(RepairQuotationItem item, int targetMonths) {
+        if (item != null && item.getWarrantyOptionsJson() != null && !item.getWarrantyOptionsJson().isBlank() && objectMapper != null) {
+            try {
+                List<com.suachuabientan.system_internal.modules.quotation.dto.WarrantyOptionDto> options =
+                        objectMapper.readValue(item.getWarrantyOptionsJson(), new TypeReference<>() {});
+                if (options != null && !options.isEmpty()) {
+                    for (var opt : options) {
+                        if (opt.months() == targetMonths) {
+                            return opt.code();
+                        }
+                    }
+                    return options.get(0).code();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return targetMonths == 12 ? "EXTENDED_12M" : "STANDARD_6M";
+    }
+
     private List<String> parseDiagnosisTags(String json, RepairOrder order) {
         if (json != null && !json.isBlank() && objectMapper != null) {
             try {
-                List<String> parsed = objectMapper.readValue(json, new TypeReference<>() {});
-                if (parsed != null && !parsed.isEmpty()) {
-                    return parsed;
+                com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(json);
+                if (root != null && root.isArray()) {
+                    List<String> tags = new ArrayList<>();
+                    for (com.fasterxml.jackson.databind.JsonNode node : root) {
+                        if (node.isTextual()) {
+                            String text = node.asText("").trim();
+                            if (!text.isEmpty()) tags.add(text);
+                        } else if (node.isObject() && node.hasNonNull("label")) {
+                            String label = node.get("label").asText("").trim();
+                            if (!label.isEmpty()) tags.add(label);
+                        }
+                    }
+                    if (!tags.isEmpty()) {
+                        return tags;
+                    }
                 }
             } catch (Exception e) {
                 log.warn("Không thể đọc diagnosis_tags_json cho đơn {}: {}", order.getId(), e.getMessage());

@@ -98,6 +98,13 @@ public class RepairQuotationService {
     private final ObjectMapper objectMapper;
 
     private RepairOrderConfirmationRepository confirmationRepository;
+    private com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMediaLifecycleService(
+            com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService) {
+        this.mediaLifecycleService = mediaLifecycleService;
+    }
     private RepairPricingCatalogService pricingCatalogService;
     private RepairCustomerUpdateRepository repairCustomerUpdateRepository;
     private RepairWorkflowService repairWorkflowService;
@@ -278,7 +285,9 @@ public class RepairQuotationService {
             CreateQuotationItemRequest itemReq = request.items().get(idx);
             RepairOrder order = orderMap.get(itemReq.repairOrderId());
             RepairQuotationItem item = buildItemFromRequest(quotation, order, itemReq, idx, null);
-            totalEstimated = totalEstimated.add(item.getBaseCost());
+            BigDecimal itemEstimated = item.getBaseCost()
+                    .add(item.getWarrantyFee() != null ? item.getWarrantyFee() : BigDecimal.ZERO);
+            totalEstimated = totalEstimated.add(itemEstimated);
             itemEntities.add(item);
         }
 
@@ -344,6 +353,11 @@ public class RepairQuotationService {
             if (order.getCustomerId() == null || !quotation.getCustomerId().equals(order.getCustomerId())) {
                 throw new BusinessException("Thiết bị " + order.getOrderCode() + " không thuộc cùng khách hàng của phiếu báo giá");
             }
+            if (order.getStatus() == RepairStatus.DELIVERED
+                    || order.getStatus() == RepairStatus.CANCELLED
+                    || order.getStatus() == RepairStatus.RETURNED) {
+                throw new BusinessException("Đơn " + order.getOrderCode() + " đã đóng, không thể chỉnh sửa báo giá");
+            }
             orders.add(order);
         }
 
@@ -376,6 +390,19 @@ public class RepairQuotationService {
         boolean wasPendingApproval = previousStatus == QuotationStatus.PENDING_APPROVAL;
         boolean wasSent = previousStatus == QuotationStatus.SENT;
 
+        if (wasAlreadyDecided) {
+            if (!isManagerOrAbove && !resendToCustomer) {
+                throw new BusinessException("Chỉ Quản lý/Admin mới có quyền điều chỉnh báo giá đã được khách xác nhận", 403);
+            }
+            List<RepairPaymentProof> existingProofs = paymentProofRepository
+                    .findByQuotationIdAndIsDeletedFalseOrderByCreatedAtDesc(quotationId);
+            boolean hasVerifiedProof = existingProofs != null && existingProofs.stream()
+                    .anyMatch(p -> p.getStatus() == PaymentProofStatus.VERIFIED);
+            if (hasVerifiedProof) {
+                throw new BusinessException("Báo giá đã được đối soát thanh toán thành công, không thể chỉnh sửa hoặc gửi lại", 400);
+            }
+        }
+
         if (request.title() != null) {
             quotation.setTitle(!request.title().isBlank()
                     ? request.title().trim()
@@ -400,7 +427,9 @@ public class RepairQuotationService {
                     : previousByOrderId.get(order.getId());
 
             RepairQuotationItem built = buildItemFromRequest(quotation, order, itemReq, idx, prevItem);
-            totalEstimated = totalEstimated.add(built.getBaseCost());
+            BigDecimal itemEstimated = built.getBaseCost()
+                    .add(built.getWarrantyFee() != null ? built.getWarrantyFee() : BigDecimal.ZERO);
+            totalEstimated = totalEstimated.add(itemEstimated);
             if (built.getDecision() == QuotationItemDecision.APPROVED) {
                 totalApproved = totalApproved.add(built.getFinalAmount());
             }
@@ -714,6 +743,16 @@ public class RepairQuotationService {
         quotation.setStatus(QuotationStatus.CANCELLED);
         RepairQuotation saved = quotationRepository.save(quotation);
 
+        if (confirmationRepository != null && saved.getItems() != null) {
+            for (RepairQuotationItem item : saved.getItems()) {
+                confirmationRepository.findByOrderIdAndIsDeletedFalse(item.getRepairOrderId())
+                        .ifPresent(conf -> {
+                            conf.setConfirmationStatus("CANCELLED");
+                            confirmationRepository.save(conf);
+                        });
+            }
+        }
+
         recordOrderTimelineForQuotation(saved, "Hủy báo giá",
                 "Nhân viên đã hủy báo giá " + saved.getQuoteCode(), staffUserId);
         return toResponse(saved);
@@ -762,6 +801,26 @@ public class RepairQuotationService {
         proof.setVerifiedBy(staffUserId);
         proof.setVerifiedAt(Instant.now());
         RepairPaymentProof saved = paymentProofRepository.save(proof);
+
+        if (!request.approved() && confirmationRepository != null && quotation.getItems() != null) {
+            List<RepairPaymentProof> allProofs = paymentProofRepository
+                    .findByQuotationIdAndIsDeletedFalseOrderByCreatedAtDesc(quotation.getId());
+            boolean hasOtherActiveProof = allProofs != null && allProofs.stream()
+                    .anyMatch(p -> !p.getId().equals(saved.getId())
+                            && (p.getStatus() == PaymentProofStatus.PENDING_VERIFY || p.getStatus() == PaymentProofStatus.VERIFIED));
+            if (!hasOtherActiveProof) {
+                for (RepairQuotationItem item : quotation.getItems()) {
+                    if (item.getDecision() == QuotationItemDecision.APPROVED) {
+                        confirmationRepository.findByOrderIdAndIsDeletedFalse(item.getRepairOrderId())
+                                .ifPresent(conf -> {
+                                    conf.setConfirmationStatus("APPROVED");
+                                    conf.setRejectionReason(saved.getRejectionReason());
+                                    confirmationRepository.save(conf);
+                                });
+                    }
+                }
+            }
+        }
 
         notifyCustomerAccounts(quotation,
                 NotificationType.PAYMENT_PROOF_VERIFIED,
@@ -865,7 +924,9 @@ public class RepairQuotationService {
                     if (order.getStartedAt() == null) {
                         order.setStartedAt(now);
                     }
-                    order.setUnderWarranty(true);
+                    if (selectedOption.months() > 0) {
+                        order.setUnderWarranty(true);
+                    }
                     repairOrderRepository.save(order);
                     syncDevicesStatus(order.getId(), RepairStatus.IN_PROGRESS);
                     addTimeline(order.getId(),
@@ -988,6 +1049,14 @@ public class RepairQuotationService {
                     .build();
 
             RepairPaymentProof saved = paymentProofRepository.save(proof);
+            if (mediaLifecycleService != null) {
+                mediaLifecycleService.attachReferenceByUrl(
+                        stored.publicUrl(),
+                        com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.PAYMENT_PROOF,
+                        saved.getId().toString(),
+                        null
+                );
+            }
             syncOrderConfirmationsFromQuotation(quotation, customerUserId, saved);
 
             notifyStaffForQuotationEvent(quotation,
@@ -1110,6 +1179,27 @@ public class RepairQuotationService {
         }
     }
 
+    private int resolveSelectedWarrantyMonths(RepairQuotationItem item, long fee) {
+        List<WarrantyOptionDto> options = readWarrantyOptions(item.getWarrantyOptionsJson());
+        String code = item.getSelectedWarrantyCode();
+        if (code != null && !code.isBlank()) {
+            for (WarrantyOptionDto opt : options) {
+                if (code.equalsIgnoreCase(opt.code())) {
+                    return opt.months();
+                }
+            }
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*M\\b", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(code);
+            if (m.find()) {
+                return Integer.parseInt(m.group(1));
+            }
+            java.util.regex.Matcher y = java.util.regex.Pattern.compile("(\\d+)\\s*Y\\b", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(code);
+            if (y.find()) {
+                return Integer.parseInt(y.group(1)) * 12;
+            }
+        }
+        return fee > 0 ? 12 : 6;
+    }
+
     private void syncOrderConfirmationsFromQuotation(
             RepairQuotation quotation,
             UUID confirmedByUserId,
@@ -1133,7 +1223,7 @@ public class RepairQuotationService {
             long base = item.getBaseCost() != null ? item.getBaseCost().longValue() : 0L;
             long fee = item.getWarrantyFee() != null ? item.getWarrantyFee().longValue() : 0L;
             long total = item.getFinalAmount() != null ? item.getFinalAmount().longValue() : (base + fee);
-            int months = "EXTENDED_12M".equalsIgnoreCase(item.getSelectedWarrantyCode()) || fee > 0 ? 12 : 6;
+            int months = resolveSelectedWarrantyMonths(item, fee);
 
             entity.setBaseAmount(base);
             entity.setWarrantyMonths(months);

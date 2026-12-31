@@ -130,6 +130,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'borderColor': Color(0xFFBFDBFE),
     },
     {
+      'id': 'quotations',
+      'label': 'Báo giá',
+      'tooltip': 'Quản lý báo giá & duyệt giá',
+      'tabIndex': MainTabs.quotations,
+      'icon': LucideIcons.fileSpreadsheet,
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
+      'borderColor': Color(0xFFBFDBFE),
+    },
+    {
       'id': 'warehouse',
       'label': 'Kho',
       'tooltip': 'Kho linh kiện',
@@ -155,6 +165,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'tooltip': 'Quản lý nhân viên & tài khoản',
       'tabIndex': MainTabs.employeeManagement,
       'icon': LucideIcons.hardHat,
+      'bgColor': OrderManagerPalette.primaryLight,
+      'textColor': OrderManagerPalette.primaryDark,
+      'borderColor': Color(0xFFBFDBFE),
+    },
+    {
+      'id': 'monthly_attendance',
+      'label': 'Bảng công',
+      'tooltip': 'Xem chấm công nhân viên theo tháng',
+      'tabIndex': MainTabs.monthlyAttendance,
+      'icon': LucideIcons.calendarCheck,
       'bgColor': OrderManagerPalette.primaryLight,
       'textColor': OrderManagerPalette.primaryDark,
       'borderColor': Color(0xFFBFDBFE),
@@ -288,7 +308,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 const SizedBox(height: 12),
 
                 // Today's Attendance
-                const HomeAttendance(),
+                HomeAttendance(
+                  onOpenMonthlyAttendance:
+                      auth.can(AppPermission.viewAttendanceReports)
+                      ? () => _navigateToTab(MainTabs.monthlyAttendance)
+                      : null,
+                ),
                 const SizedBox(height: 16),
               ],
             ),
@@ -505,6 +530,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         'repair_orders': MainTabs.repairOrders,
         'warehouse': MainTabs.warehouse,
         'attendance': MainTabs.attendance,
+        'monthly_attendance': MainTabs.monthlyAttendance,
         'notifications': MainTabs.notifications,
         'messages': MainTabs.messages,
         'employee_management': MainTabs.employeeManagement,

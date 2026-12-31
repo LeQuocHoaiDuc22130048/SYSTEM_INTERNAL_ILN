@@ -120,7 +120,7 @@ public class AuthService {
     @Transactional
     public UserResponse register(RegisterRequest request) {
         String username = request.username().trim();
-        if (userRepository.existsByUsernameAndIsDeletedFalse(username)) {
+        if (userRepository.existsByUsername(username)) {
             throw new BusinessException("Tên đăng nhập '" + username + "' đã tồn tại", 409);
         }
 
@@ -692,6 +692,10 @@ public class AuthService {
         UserEntity user = userRepository.findByUsernameAndIsDeletedFalse(username)
                 .orElseThrow(() -> new ResourceNotFoundException("Khong tim thay nguoi dung"));
 
+        if (user.getStatus() != null && !user.isActive()) {
+            throw new BusinessException("Tài khoản chưa được kích hoạt hoặc đang bị tạm khóa", 403);
+        }
+
         if (user.isGoogleLinked() && !user.hasPassword()) {
             throw new BusinessException("Tài khoản này đang đăng nhập bằng Google và chưa có mật khẩu. Vui lòng đăng nhập bằng Google.", 400);
         }
@@ -1014,6 +1018,10 @@ public class AuthService {
         switch (action.toUpperCase()) {
             case "SUSPEND" -> {
                 user.suspend();
+                refreshTokenRepository.revokeAllByUserId(user.getId());
+                if (notificationService != null) {
+                    notificationService.clearDeviceToken(user.getId());
+                }
                 log.info("Tạm khóa tài khoản: userId={}, by={}", targetUserId, performedByUserId);
             }
             case "ACTIVATE" -> {

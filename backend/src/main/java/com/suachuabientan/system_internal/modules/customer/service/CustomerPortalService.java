@@ -84,17 +84,6 @@ public class CustomerPortalService {
     private RepairOrderConfirmationRepository confirmationRepository;
     private RepairQuotationItemRepository quotationItemRepository;
     private RepairWorkflowService repairWorkflowService;
-    private CustomerMergeService customerMergeService;
-
-    private static final int MAX_LINK_ATTEMPTS = 5;
-    private static final long LINK_ATTEMPT_WINDOW_MS = 15 * 60 * 1000L;
-    private final java.util.concurrent.ConcurrentHashMap<UUID, java.util.Deque<Long>> linkFailedAttempts =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setCustomerMergeService(CustomerMergeService customerMergeService) {
-        this.customerMergeService = customerMergeService;
-    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setNotificationService(NotificationService notificationService) {
@@ -153,175 +142,6 @@ public class CustomerPortalService {
                 user.isGoogleLinked(),
                 user.isGoogleLinked() ? user.getEmail() : null
         );
-    }
-
-    /**
-     * Lớp 2: Khách hàng tự liên kết tài khoản hiện tại vào hồ sơ khách hàng cũ đã có tại xưởng
-     * thông qua xác minh Số điện thoại + Mã đơn sửa chữa bất kỳ thuộc hồ sơ đó.
-     * Có rate-limit chống dò brute-force, tự động gộp dữ liệu hồ sơ tạm (nếu rỗng tài khoản khác),
-     * và gửi thông báo cho tài khoản chính hiện có + quản lý.
-     */
-    @Transactional
-    public CustomerAccountProfileResponse linkExistingProfile(UUID userId, LinkExistingCustomerProfileRequest request) {
-        enforceLinkRateLimit(userId);
-
-        CustomerAccount currentAccount = customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId)
-                .orElseThrow(() -> new BusinessException("Tài khoản chưa được liên kết hồ sơ khách hàng hoặc đã bị khóa", 403));
-        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản: " + userId));
-
-        String normalizedOrderCode = request.orderCode() != null ? request.orderCode().trim() : "";
-        String normalizedInputPhone = normalizeVietnamPhone(request.phone());
-        if (normalizedOrderCode.isEmpty() || normalizedInputPhone.length() < 9) {
-            recordFailedLinkAttempt(userId);
-            throw new BusinessException("Vui lòng nhập đầy đủ số điện thoại hợp lệ và mã đơn sửa chữa", 400);
-        }
-
-        RepairOrder order = repairOrderRepository.findByOrderCodeIgnoreCaseAndIsDeletedFalse(normalizedOrderCode)
-                .orElse(null);
-        if (order == null || order.getCustomerId() == null) {
-            recordFailedLinkAttempt(userId);
-            throw new BusinessException("Không tìm thấy đơn sửa chữa phù hợp với số điện thoại này", 400);
-        }
-
-        Customer targetCustomer = customerRepository.findByIdAndIsDeletedFalse(order.getCustomerId())
-                .orElse(null);
-        if (targetCustomer == null || !targetCustomer.isActive()) {
-            recordFailedLinkAttempt(userId);
-            throw new BusinessException("Hồ sơ khách hàng của đơn sửa chữa này không còn hoạt động", 400);
-        }
-
-        String orderPhone = normalizeVietnamPhone(order.getCustomerPhone());
-        String customerPhone = normalizeVietnamPhone(targetCustomer.getPhone());
-        boolean phoneMatched = (!orderPhone.isEmpty() && orderPhone.equals(normalizedInputPhone))
-                || (!customerPhone.isEmpty() && customerPhone.equals(normalizedInputPhone));
-        if (!phoneMatched) {
-            recordFailedLinkAttempt(userId);
-            throw new BusinessException("Số điện thoại không khớp với mã đơn sửa chữa đã nhập", 400);
-        }
-
-        if (targetCustomer.getId().equals(currentAccount.getCustomerId())) {
-            throw new BusinessException("Tài khoản của bạn đã được liên kết với hồ sơ khách hàng này", 400);
-        }
-
-        linkFailedAttempts.remove(userId);
-
-        UUID previousCustomerId = currentAccount.getCustomerId();
-        List<CustomerAccount> existingTargetAccounts = customerAccountRepository
-                .findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(targetCustomer.getId())
-                .stream()
-                .filter(CustomerAccount::isActive)
-                .toList();
-
-        currentAccount.setCustomerId(targetCustomer.getId());
-        currentAccount.setPrimary(existingTargetAccounts.isEmpty());
-        if (currentAccount.getPhone() == null || currentAccount.getPhone().isBlank()) {
-            currentAccount.setPhone(targetCustomer.getPhone() != null ? targetCustomer.getPhone() : request.phone().trim());
-        }
-        customerAccountRepository.save(currentAccount);
-
-        if (user.getPhone() == null || user.getPhone().isBlank()) {
-            user.setPhone(currentAccount.getPhone());
-            userRepository.save(user);
-        }
-
-        if ((targetCustomer.getEmail() == null || targetCustomer.getEmail().isBlank())
-                && currentAccount.getEmail() != null && !currentAccount.getEmail().isBlank()) {
-            targetCustomer.setEmail(currentAccount.getEmail().trim());
-            customerRepository.save(targetCustomer);
-        }
-
-        if (customerMergeService != null) {
-            customerMergeService.mergeAndArchiveTemporaryCustomer(
-                    previousCustomerId, targetCustomer.getId(), currentAccount.getId(), userId);
-        }
-
-        notifyProfileLinked(user, targetCustomer, existingTargetAccounts, order.getOrderCode());
-        log.info("Khách hàng tự liên kết hồ sơ cũ thành công: userId={}, fromCustomer={} -> toCustomer={}, orderCode={}",
-                userId, previousCustomerId, targetCustomer.getId(), order.getOrderCode());
-
-        return getAccountProfile(userId);
-    }
-
-    private void enforceLinkRateLimit(UUID userId) {
-        long now = System.currentTimeMillis();
-        java.util.Deque<Long> attempts = linkFailedAttempts.get(userId);
-        if (attempts == null) return;
-        synchronized (attempts) {
-            while (!attempts.isEmpty() && now - attempts.peekFirst() > LINK_ATTEMPT_WINDOW_MS) {
-                attempts.pollFirst();
-            }
-            if (attempts.size() >= MAX_LINK_ATTEMPTS) {
-                throw new BusinessException("Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.", 429);
-            }
-        }
-    }
-
-    private void recordFailedLinkAttempt(UUID userId) {
-        long now = System.currentTimeMillis();
-        java.util.Deque<Long> attempts = linkFailedAttempts.computeIfAbsent(userId, k -> new java.util.ArrayDeque<>());
-        synchronized (attempts) {
-            while (!attempts.isEmpty() && now - attempts.peekFirst() > LINK_ATTEMPT_WINDOW_MS) {
-                attempts.pollFirst();
-            }
-            attempts.addLast(now);
-        }
-    }
-
-    private String normalizeVietnamPhone(String raw) {
-        String digits = extractDigits(raw);
-        if (digits.startsWith("84") && digits.length() >= 11) {
-            return "0" + digits.substring(2);
-        }
-        return digits;
-    }
-
-    private void notifyProfileLinked(
-            UserEntity actorUser,
-            Customer targetCustomer,
-            List<CustomerAccount> existingTargetAccounts,
-            String orderCode) {
-        if (notificationService == null) {
-            return;
-        }
-        String accountLabel = actorUser.getEmail() != null && !actorUser.getEmail().isBlank()
-                ? actorUser.getEmail()
-                : actorUser.getUsername();
-        String title = "Có tài khoản mới liên kết vào hồ sơ khách hàng";
-        String body = String.format(
-                "Tài khoản %s (%s) vừa liên kết vào hồ sơ %s (%s) bằng mã đơn %s.",
-                actorUser.getFullName(), accountLabel, targetCustomer.getCustomerName(), targetCustomer.getCustomerCode(), orderCode
-        );
-        try {
-            for (CustomerAccount acc : existingTargetAccounts) {
-                if (!acc.getUserId().equals(actorUser.getId())) {
-                    notificationService.sendToUser(
-                            acc.getUserId(),
-                            NotificationType.SYSTEM_ANNOUNCEMENT,
-                            title,
-                            body,
-                            "CUSTOMER",
-                            targetCustomer.getId().toString(),
-                            true
-                    );
-                }
-            }
-            notificationService.sendToRoles(
-                    List.of(
-                            com.suachuabientan.system_internal.modules.auth.enums.UserRole.SUPER_ADMIN,
-                            com.suachuabientan.system_internal.modules.auth.enums.UserRole.ADMIN,
-                            com.suachuabientan.system_internal.modules.auth.enums.UserRole.MANAGER
-                    ),
-                    NotificationType.SYSTEM_ANNOUNCEMENT,
-                    title,
-                    body,
-                    "CUSTOMER",
-                    targetCustomer.getId().toString(),
-                    false
-            );
-        } catch (Exception ex) {
-            log.warn("Không thể gửi thông báo liên kết hồ sơ khách hàng {}: {}", targetCustomer.getId(), ex.getMessage());
-        }
     }
 
     @Transactional
@@ -390,9 +210,25 @@ public class CustomerPortalService {
         UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin tài khoản: " + userId));
 
+        String previousAvatarUrl = user.getAvatarUrl();
         RepairMediaStorageService.StoredMedia stored = repairMediaStorageService.store(file, RepairMediaType.IMAGE);
         user.setAvatarUrl(stored.publicUrl());
         userRepository.save(user);
+        if (mediaLifecycleService != null) {
+            if (previousAvatarUrl != null && !previousAvatarUrl.isBlank() && !previousAvatarUrl.equals(stored.publicUrl())) {
+                mediaLifecycleService.releaseReferenceByUrl(
+                        previousAvatarUrl,
+                        com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.USER_AVATAR,
+                        user.getId().toString()
+                );
+            }
+            mediaLifecycleService.attachReferenceByUrl(
+                    stored.publicUrl(),
+                    com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.USER_AVATAR,
+                    user.getId().toString(),
+                    null
+            );
+        }
 
         return getAccountProfile(userId);
     }
@@ -401,6 +237,11 @@ public class CustomerPortalService {
     public UUID getCurrentCustomerId(UUID userId) {
         CustomerAccount account = customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new BusinessException("Tài khoản chưa được liên kết với hồ sơ khách hàng nào hoặc đã bị khóa", 403));
+        customerRepository.findByIdAndIsDeletedFalse(account.getCustomerId()).ifPresent(customer -> {
+            if (!customer.isActive()) {
+                throw new BusinessException("Hồ sơ khách hàng đang tạm khóa", 403);
+            }
+        });
         return account.getCustomerId();
     }
 
@@ -423,6 +264,269 @@ public class CustomerPortalService {
                 customer.getCreatedAt(),
                 customer.getUpdatedAt()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<CustomerWarrantyDeviceResponse> getMyActiveWarranties(UUID userId) {
+        UUID customerId = getCurrentCustomerId(userId);
+        List<RepairOrder> orders = repairOrderRepository.findByCustomerIdAndIsDeletedFalseOrderByReceivedAtDesc(customerId);
+        if (orders == null || orders.isEmpty()) {
+            return List.of();
+        }
+
+        List<RepairOrder> eligibleOrders = orders.stream()
+                .filter(o -> o.getStatus() != RepairStatus.CANCELLED && o.getStatus() != RepairStatus.RETURNED)
+                .toList();
+        if (eligibleOrders.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> orderIds = eligibleOrders.stream().map(RepairOrder::getId).toList();
+        Map<UUID, List<RepairDevice>> devicesByOrder = new java.util.HashMap<>();
+        List<RepairDevice> allDevices = repairDeviceRepository.findByOrderIdIn(orderIds);
+        if (allDevices != null) {
+            for (RepairDevice d : allDevices) {
+                if (d.getOrder() != null && d.getOrder().getId() != null) {
+                    devicesByOrder.computeIfAbsent(d.getOrder().getId(), k -> new java.util.ArrayList<>()).add(d);
+                }
+            }
+        }
+
+        Map<UUID, RepairOrderConfirmation> confirmationByOrder = new java.util.HashMap<>();
+        if (confirmationRepository != null) {
+            for (RepairOrderConfirmation c : confirmationRepository.findByOrderIdInAndIsDeletedFalse(orderIds)) {
+                confirmationByOrder.putIfAbsent(c.getOrderId(), c);
+            }
+        }
+
+        Map<UUID, RepairQuotationItem> approvedQuotationByOrder = new java.util.HashMap<>();
+        if (quotationItemRepository != null) {
+            for (RepairQuotationItem item : quotationItemRepository.findByRepairOrderIdInWithQuotation(orderIds)) {
+                if (item.getDecision() == QuotationItemDecision.APPROVED) {
+                    approvedQuotationByOrder.putIfAbsent(item.getRepairOrderId(), item);
+                }
+            }
+        }
+
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.LocalDate today = java.time.LocalDate.now(vnZone);
+        List<CustomerWarrantyDeviceResponse> activeItems = new java.util.ArrayList<>();
+
+        for (RepairOrder order : eligibleOrders) {
+            List<RepairDevice> orderDevices = devicesByOrder.getOrDefault(order.getId(), List.of());
+            RepairOrderConfirmation confirmation = confirmationByOrder.get(order.getId());
+            RepairQuotationItem quotationItem = approvedQuotationByOrder.get(order.getId());
+
+            Instant startInstant = order.getDeliveredAt() != null
+                    ? order.getDeliveredAt()
+                    : (order.getCompletedAt() != null ? order.getCompletedAt() : order.getReceivedAt());
+            java.time.LocalDate startDate = startInstant != null
+                    ? startInstant.atZone(vnZone).toLocalDate()
+                    : today;
+
+            Integer packageMonths = resolveWarrantyMonths(quotationItem, confirmation);
+            String packageLabel = resolveWarrantyPackageLabel(quotationItem, packageMonths);
+            boolean orderFinished = order.getStatus() == RepairStatus.COMPLETED || order.getStatus() == RepairStatus.DELIVERED;
+
+            if (!orderDevices.isEmpty()) {
+                for (RepairDevice dev : orderDevices) {
+                    RepairStatus devStatus = dev.getStatus() != null ? dev.getStatus() : order.getStatus();
+                    if (devStatus == RepairStatus.CANCELLED || devStatus == RepairStatus.RETURNED) {
+                        continue;
+                    }
+                    CustomerWarrantyDeviceResponse item = buildActiveWarrantyItem(
+                            dev.getId(),
+                            order,
+                            dev.getDeviceName(),
+                            dev.getDeviceType(),
+                            dev.getSerialNumber(),
+                            dev.getDescription(),
+                            devStatus,
+                            Boolean.TRUE.equals(dev.getUnderWarranty()) || Boolean.TRUE.equals(order.getUnderWarranty()),
+                            dev.getWarrantyExpiry(),
+                            orderFinished || devStatus == RepairStatus.COMPLETED || devStatus == RepairStatus.DELIVERED,
+                            startDate,
+                            packageMonths,
+                            packageLabel,
+                            today
+                    );
+                    if (item != null) {
+                        activeItems.add(item);
+                    }
+                }
+            } else if (order.getDeviceName() != null && !order.getDeviceName().isBlank()) {
+                CustomerWarrantyDeviceResponse item = buildActiveWarrantyItem(
+                        order.getId(),
+                        order,
+                        order.getDeviceName(),
+                        order.getDeviceType(),
+                        order.getSerialNumber(),
+                        order.getDescription(),
+                        order.getStatus(),
+                        Boolean.TRUE.equals(order.getUnderWarranty()),
+                        null,
+                        orderFinished,
+                        startDate,
+                        packageMonths,
+                        packageLabel,
+                        today
+                );
+                if (item != null) {
+                    activeItems.add(item);
+                }
+            }
+        }
+
+        activeItems.sort(java.util.Comparator
+                .comparing(CustomerWarrantyDeviceResponse::warrantyExpiry,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(CustomerWarrantyDeviceResponse::receivedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
+
+        return activeItems;
+    }
+
+    private CustomerWarrantyDeviceResponse buildActiveWarrantyItem(
+            UUID deviceId,
+            RepairOrder order,
+            String deviceName,
+            String deviceType,
+            String serialNumber,
+            String description,
+            RepairStatus status,
+            boolean flaggedUnderWarranty,
+            java.time.LocalDate explicitExpiry,
+            boolean isFinished,
+            java.time.LocalDate startDate,
+            Integer packageMonths,
+            String packageLabel,
+            java.time.LocalDate today
+    ) {
+        java.time.LocalDate effectiveExpiry = explicitExpiry;
+        Integer effectiveMonths = packageMonths;
+
+        if (effectiveExpiry != null) {
+            if (today.isAfter(effectiveExpiry)) {
+                return null;
+            }
+        } else if (isFinished) {
+            int months = (effectiveMonths != null && effectiveMonths > 0)
+                    ? effectiveMonths
+                    : (flaggedUnderWarranty ? 6 : 0);
+            if (months <= 0) {
+                return null;
+            }
+            effectiveMonths = months;
+            effectiveExpiry = startDate.plusMonths(months);
+            if (today.isAfter(effectiveExpiry)) {
+                return null;
+            }
+        } else {
+            return null;
+        }
+
+        Long daysRemaining = effectiveExpiry != null
+                ? java.time.temporal.ChronoUnit.DAYS.between(today, effectiveExpiry)
+                : null;
+
+        String resolvedName = (deviceName != null && !deviceName.isBlank())
+                ? deviceName.trim()
+                : CustomerOrderResponse.buildOrderTitle(order.getDeviceName(), order.getDeviceType(), order.getDescription());
+        String resolvedPackageLabel = packageLabel;
+        if ((resolvedPackageLabel == null || resolvedPackageLabel.isBlank()) && effectiveMonths != null && effectiveMonths > 0) {
+            resolvedPackageLabel = effectiveMonths == 12 ? "Bảo hành 12 tháng" : ("Bảo hành " + effectiveMonths + " tháng");
+        }
+        String statusLabel = CustomerOrderResponse.getFriendlyStatusLabel(status);
+        String warrantyCode = order.getOrderCode() != null && !order.getOrderCode().isBlank()
+                ? "BH-" + order.getOrderCode()
+                : "BH-" + order.getId().toString().substring(0, 8).toUpperCase();
+
+        return new CustomerWarrantyDeviceResponse(
+                deviceId,
+                order.getId(),
+                order.getOrderCode(),
+                warrantyCode,
+                resolvedName,
+                deviceType,
+                serialNumber,
+                description,
+                status,
+                statusLabel,
+                startDate,
+                effectiveExpiry,
+                daysRemaining,
+                effectiveMonths,
+                resolvedPackageLabel,
+                order.getDeliveredAt(),
+                order.getCompletedAt(),
+                order.getReceivedAt()
+        );
+    }
+
+    private Integer resolveWarrantyMonths(RepairQuotationItem quotationItem, RepairOrderConfirmation confirmation) {
+        if (quotationItem != null) {
+            String code = quotationItem.getSelectedWarrantyCode();
+            String optionsJson = quotationItem.getWarrantyOptionsJson();
+            if (code != null && !code.isBlank() && optionsJson != null && !optionsJson.isBlank()) {
+                try {
+                    com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(optionsJson);
+                    if (root != null && root.isArray()) {
+                        for (com.fasterxml.jackson.databind.JsonNode node : root) {
+                            if (code.equalsIgnoreCase(node.path("code").asText(""))) {
+                                int m = node.path("months").asInt(-1);
+                                if (m >= 0) {
+                                    return m;
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            Integer parsedFromCode = extractMonthsFromText(code);
+            if (parsedFromCode != null) {
+                return parsedFromCode;
+            }
+            Integer parsedFromLabel = extractMonthsFromText(quotationItem.getSelectedWarrantyLabel());
+            if (parsedFromLabel != null) {
+                return parsedFromLabel;
+            }
+        }
+        if (confirmation != null && confirmation.getWarrantyMonths() != null && confirmation.getWarrantyMonths() > 0) {
+            return confirmation.getWarrantyMonths();
+        }
+        return null;
+    }
+
+    private Integer extractMonthsFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String normalized = text.trim();
+        java.util.regex.Matcher monthMatcher = java.util.regex.Pattern
+                .compile("(?:^|[^0-9])(\\d{1,3})\\s*(?:m\\b|tháng|thang)", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE)
+                .matcher(normalized);
+        if (monthMatcher.find()) {
+            return Integer.parseInt(monthMatcher.group(1));
+        }
+        java.util.regex.Matcher yearMatcher = java.util.regex.Pattern
+                .compile("(?:^|[^0-9])(\\d{1,2})\\s*(?:y\\b|year|năm|nam)", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE)
+                .matcher(normalized);
+        if (yearMatcher.find()) {
+            return Integer.parseInt(yearMatcher.group(1)) * 12;
+        }
+        return null;
+    }
+
+    private String resolveWarrantyPackageLabel(RepairQuotationItem quotationItem, Integer months) {
+        if (quotationItem != null && quotationItem.getSelectedWarrantyLabel() != null
+                && !quotationItem.getSelectedWarrantyLabel().isBlank()) {
+            return quotationItem.getSelectedWarrantyLabel().trim();
+        }
+        if (months != null && months > 0) {
+            return months == 12 ? "Bảo hành 12 tháng" : ("Bảo hành " + months + " tháng");
+        }
+        return null;
     }
 
     @Transactional(readOnly = true)

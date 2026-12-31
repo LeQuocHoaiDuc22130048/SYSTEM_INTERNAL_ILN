@@ -66,10 +66,15 @@ public class MessagingService {
         this.mediaLifecycleService = mediaLifecycleService;
     }
 
+    private static final String CUSTOMER_SUPPORT_GROUP_PREFIX = "Hỗ trợ • ";
+
     @Transactional(readOnly = true)
     public List<ConversationResponse> getMyConversations(UUID userId) {
         return conversationRepository.findByMember(userId)
                 .stream()
+                .filter(c -> !(c.getType() == ConversationType.GROUP
+                        && c.getName() != null
+                        && c.getName().startsWith(CUSTOMER_SUPPORT_GROUP_PREFIX)))
                 .map(conversation -> responseMapper.toConversationResponse(conversation, userId))
                 .toList();
     }
@@ -216,7 +221,8 @@ public class MessagingService {
             String type,
             UUID parentMessageId,
             UUID senderId) {
-        ensureMember(conversationId, senderId);
+        ConversationMember sender = ensureMember(conversationId, senderId);
+        permissionPolicy.ensureCanChat(sender);
         MessageType messageType = requestValidator.parseMessageType(type);
         requestValidator.validateUploadableMediaType(messageType, type);
 

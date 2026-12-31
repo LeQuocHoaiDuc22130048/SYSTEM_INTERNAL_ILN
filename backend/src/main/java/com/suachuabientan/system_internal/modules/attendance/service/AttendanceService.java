@@ -420,7 +420,7 @@ public class AttendanceService {
         AttendanceRecord record = AttendanceRecord.builder()
                 .employeeId(item.employeeId())
                 .type(item.type())
-                .checkTime(Instant.now())
+                .checkTime(mobileCheckTime)
                 .mobileCheckTime(mobileCheckTime)
                 .confidenceScore(serverConfidence)
                 .deviceId(item.deviceId())

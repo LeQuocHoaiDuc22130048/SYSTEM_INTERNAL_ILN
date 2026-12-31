@@ -79,7 +79,7 @@ public class MessagingResponseMapper {
     }
 
     public MessageResponse toMessageResponse(Message message) {
-        UserEntity sender = findUser(message.getSenderId());
+        UserEntity sender = findUserOrNull(message.getSenderId());
         List<UUID> readByUserIds = messageReadRepository.findByMessageId(message.getId())
                 .stream()
                 .map(MessageRead::getUserId)
@@ -95,11 +95,11 @@ public class MessagingResponseMapper {
         if (message.getParentMessageId() != null) {
             Message parent = messageRepository.findById(message.getParentMessageId()).orElse(null);
             if (parent != null && !Boolean.TRUE.equals(parent.getIsDeleted())) {
-                UserEntity parentSender = findUser(parent.getSenderId());
+                UserEntity parentSender = findUserOrNull(parent.getSenderId());
                 boolean parentRecalled = parent.getDeletedForEveryoneAt() != null;
                 parentMessageInfo = new MessageResponse.ParentMessageInfo(
                         parent.getId(),
-                        parentSender.getFullName(),
+                        resolveDisplayName(parentSender),
                         parentRecalled ? "Tin nhan da duoc thu hoi" : parent.getContent(),
                         parentRecalled ? MessageType.SYSTEM.name() : parent.getMessageType().name(),
                         parent.getDeletedForEveryoneAt()
@@ -107,10 +107,14 @@ public class MessagingResponseMapper {
             }
         }
 
+        UUID senderId = sender != null ? sender.getId() : message.getSenderId();
+        String senderName = resolveDisplayName(sender);
+        String senderAvatar = (sender != null && !Boolean.TRUE.equals(sender.getIsDeleted())) ? sender.getAvatarUrl() : null;
+
         return new MessageResponse(
                 message.getId(),
                 message.getConversationId(),
-                new MessageResponse.SenderInfo(sender.getId(), sender.getFullName(), sender.getAvatarUrl()),
+                new MessageResponse.SenderInfo(senderId, senderName, senderAvatar),
                 deletedForEveryone ? "Tin nhan da duoc thu hoi" : message.getContent(),
                 deletedForEveryone ? null : message.getMediaUrl(),
                 deletedForEveryone ? MessageType.SYSTEM.name() : message.getMessageType().name(),
@@ -123,6 +127,33 @@ public class MessagingResponseMapper {
                 message.getParentMessageId(),
                 parentMessageInfo
         );
+    }
+
+    public long countUnreadForMember(UUID conversationId, UUID viewerId) {
+        if (conversationId == null || viewerId == null) {
+            return 0;
+        }
+        ConversationMember viewerMember = conversationMemberRepository.findByConversationId(conversationId)
+                .stream()
+                .filter(member -> viewerId.equals(member.getUserId()))
+                .findFirst()
+                .orElse(null);
+        return viewerMember == null ? 0 : unreadCount(conversationId, viewerId, viewerMember);
+    }
+
+    public long countUnreadForSupportStaff(UUID conversationId, UUID viewerId) {
+        if (conversationId == null || viewerId == null) {
+            return 0;
+        }
+        ConversationMember viewerMember = conversationMemberRepository.findByConversationId(conversationId)
+                .stream()
+                .filter(member -> viewerId.equals(member.getUserId()))
+                .findFirst()
+                .orElse(null);
+        if (viewerMember == null) {
+            return messageRepository.countUnread(conversationId, viewerId);
+        }
+        return unreadCount(conversationId, viewerId, viewerMember);
     }
 
     private long unreadCount(UUID conversationId, UUID viewerId, ConversationMember viewerMember) {
@@ -186,8 +217,20 @@ public class MessagingResponseMapper {
                 .orElse("Direct chat");
     }
 
-    private UserEntity findUser(UUID userId) {
+    private UserEntity findUserOrNull(UUID userId) {
+        if (userId == null) {
+            return null;
+        }
         return userRepository.findByIdAndIsDeletedFalse(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Khong tim thay nguoi dung: " + userId));
+                .orElseGet(() -> userRepository.findById(userId).orElse(null));
+    }
+
+    private String resolveDisplayName(UserEntity user) {
+        if (user == null || Boolean.TRUE.equals(user.getIsDeleted())) {
+            return "Người dùng đã xóa";
+        }
+        return user.getFullName() != null && !user.getFullName().isBlank()
+                ? user.getFullName()
+                : "Người dùng";
     }
 }

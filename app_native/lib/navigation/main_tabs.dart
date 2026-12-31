@@ -11,5 +11,8 @@ class MainTabs {
   static const profile = 7;
   static const home = 8;
   static const customers = 9;
-  static const count = 10;
+  static const quotations = 10;
+  static const monthlyAttendance = 11;
+  static const serviceRequests = 12;
+  static const count = 13;
 }

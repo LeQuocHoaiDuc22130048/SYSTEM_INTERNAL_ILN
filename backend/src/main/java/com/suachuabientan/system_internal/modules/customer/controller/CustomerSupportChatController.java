@@ -1,6 +1,8 @@
 package com.suachuabientan.system_internal.modules.customer.controller;
 
 import com.suachuabientan.system_internal.common.dto.ApiResponse;
+import com.suachuabientan.system_internal.modules.customer.dto.AskSupportFaqRequest;
+import com.suachuabientan.system_internal.modules.customer.dto.AskSupportFaqResponse;
 import com.suachuabientan.system_internal.modules.customer.service.CustomerSupportChatService;
 import com.suachuabientan.system_internal.modules.messaging.dto.request.SendMessageRequest;
 import com.suachuabientan.system_internal.modules.messaging.dto.response.ConversationResponse;
@@ -18,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -78,6 +81,25 @@ public class CustomerSupportChatController {
                         content,
                         messageType,
                         parentMessageId)));
+    }
+
+    @Operation(summary = "Lấy số tin nhắn chưa đọc trong cuộc trò chuyện hỗ trợ (không tự tạo phòng mới)")
+    @GetMapping("/unread-count")
+    public ResponseEntity<ApiResponse<CustomerSupportChatService.SupportChatUnreadSummary>> getUnreadCount(
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(
+                supportChatService.getUnreadSummaryForCustomer(userDetails.getUserId())));
+    }
+
+    @Operation(summary = "Gửi câu hỏi có sẵn và nhận ngay câu trả lời tự động do quản trị viên cấu hình")
+    @PostMapping("/faqs/{faqId}/ask")
+    public ResponseEntity<ApiResponse<AskSupportFaqResponse>> askPresetFaq(
+            @PathVariable UUID faqId,
+            @Valid @RequestBody(required = false) AskSupportFaqRequest request,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        String orderCode = request != null ? request.getOrderCode() : null;
+        return ResponseEntity.status(201).body(ApiResponse.created(
+                supportChatService.askPresetFaq(userDetails.getUserId(), faqId, orderCode)));
     }
 
     @Operation(summary = "Đánh dấu đã đọc tin nhắn trong cuộc trò chuyện hỗ trợ")

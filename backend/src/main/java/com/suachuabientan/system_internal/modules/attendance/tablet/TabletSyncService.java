@@ -197,6 +197,7 @@ public class TabletSyncService {
         return reviews(page).map(s->reviewView(s,false));
     }
     @org.springframework.scheduling.annotation.Scheduled(cron="0 0 3 * * *",zone="Asia/Ho_Chi_Minh")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name="tabletPurgeExpiredEvidence",lockAtLeastFor="PT1M",lockAtMostFor="PT30M")
     public void purgeExpiredEvidence() {
         for(;;) {
             var old=submissions.findByCreatedAtBeforeAndStatusIn(clock.now().minus(Duration.ofDays(30)),List.of("PENDING_REVIEW","LEGACY_REVIEW"),PageRequest.of(0,50));

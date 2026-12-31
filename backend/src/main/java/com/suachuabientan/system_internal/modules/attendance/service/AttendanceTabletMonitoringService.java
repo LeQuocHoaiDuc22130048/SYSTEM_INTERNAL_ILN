@@ -46,6 +46,7 @@ public class AttendanceTabletMonitoringService {
      * Chạy định kỳ để quét trạng thái nhịp tim của toàn bộ máy chấm công đã được phê duyệt.
      */
     @Scheduled(fixedDelayString = "${app.attendance.tablets.monitor-interval-ms:30000}", initialDelay = 15000)
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "attendanceTabletMonitor", lockAtLeastFor = "PT15S", lockAtMostFor = "PT2M")
     public void monitorAttendanceTablets() {
         List<TabletDevice> approvedTablets = tabletDeviceRepository.findAll().stream()
                 .filter(t -> "APPROVED".equalsIgnoreCase(t.getStatus()))

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import type { EmployeeMonthlyStats, UserInfo } from './mockData';
 import { canAccessTab } from './utils/tabPermissions';
+import { hasPermission } from './utils/permissions';
 import { PermissionUserContext } from './utils/permissionContext';
 import { applyThemeMode, getStoredThemeMode, resolveTheme, type ResolvedTheme } from './utils/theme';
 import './App.css';
@@ -24,6 +25,7 @@ const DeviceTab = lazy(() => import('./components/DeviceTab').then(m => ({ defau
 const UpdateTab = lazy(() => import('./components/UpdateTab').then(m => ({ default: m.UpdateTab })));
 const BannerTab = lazy(() => import('./components/BannerTab').then(m => ({ default: m.BannerTab })));
 const ServiceCatalogTab = lazy(() => import('./components/ServiceCatalogTab').then(m => ({ default: m.ServiceCatalogTab })));
+const ServiceRequestsTab = lazy(() => import('./components/ServiceRequestsTab').then(m => ({ default: m.ServiceRequestsTab })));
 const AboutUsTab = lazy(() => import('./components/AboutUsTab').then(m => ({ default: m.AboutUsTab })));
 const OrdersTab = lazy(() => import('./components/OrdersTab').then(m => ({ default: m.OrdersTab })));
 const QuotationsTab = lazy(() => import('./components/QuotationsTab').then(m => ({ default: m.QuotationsTab })));
@@ -53,6 +55,8 @@ function TabLoadingFallback() {
 
 import { getAuthHeaders, getJsonAuthHeaders, createTimeoutController } from './utils/auth';
 import { getDailyStatusFromPattern } from './utils/employee';
+import { getAdminSupportUnreadCount } from './utils/supportChatApi';
+import { getServiceRequestSummary } from './utils/serviceRequestApi';
 import { exportAttendanceExcel } from './utils/excel';
 import {
   DEFAULT_WORK_SCHEDULE_CONFIG,
@@ -66,12 +70,13 @@ import { fetchWorkScheduleConfig, normalizeConfig } from './utils/workScheduleAp
 type DataSource = 'api' | 'error' | 'loading';
 
 /** Tab đang hiển thị */
-type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'services' | 'about-us' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
+type ActiveTab = 'dashboard' | 'monthly' | 'daily' | 'schedule' | 'devices' | 'updates' | 'banners' | 'services' | 'service-requests' | 'about-us' | 'orders' | 'quotations' | 'customers' | 'customer-requests' | 'warehouse' | 'locations' | 'accounts' | 'notifications' | 'terminal' | 'media-cleanup';
 
 const ALL_VALID_TABS: ActiveTab[] = [
-  'dashboard', 'orders', 'quotations', 'customers', 'customer-requests',
+  'dashboard', 'orders', 'quotations', 'service-requests', 'services',
+  'customers', 'customer-requests',
   'warehouse', 'locations', 'monthly', 'daily', 'schedule',
-  'devices', 'updates', 'banners', 'services', 'about-us',
+  'devices', 'updates', 'banners', 'about-us',
   'accounts', 'notifications', 'terminal', 'media-cleanup',
 ];
 
@@ -294,6 +299,68 @@ function App() {
 
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+  const [unreadSupportChatCount, setUnreadSupportChatCount] = useState<number>(0);
+  const [pendingServiceRequestsCount, setPendingServiceRequestsCount] = useState<number>(0);
+
+  const canViewServiceRequests = useMemo(
+    () => !!currentUser && currentUser.role !== 'CUSTOMER' && canAccessTab(currentUser, 'service-requests'),
+    [currentUser]
+  );
+
+  const fetchPendingServiceRequestsCount = useCallback(async () => {
+    if (!canViewServiceRequests) {
+      setPendingServiceRequestsCount(0);
+      return;
+    }
+    const res = await getServiceRequestSummary();
+    if (res.success && res.data) {
+      setPendingServiceRequestsCount(Number(res.data.pending || 0));
+    }
+  }, [canViewServiceRequests]);
+
+  useEffect(() => {
+    if (!canViewServiceRequests) {
+      setPendingServiceRequestsCount(0);
+      return;
+    }
+    void fetchPendingServiceRequestsCount();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchPendingServiceRequestsCount();
+      }
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [canViewServiceRequests, fetchPendingServiceRequestsCount, refreshTrigger]);
+
+  const canViewSupportChat = useMemo(
+    () => !!currentUser && currentUser.role !== 'CUSTOMER' && hasPermission(currentUser, 'CUSTOMER_REQUEST_REVIEW'),
+    [currentUser]
+  );
+
+  const fetchAdminSupportUnreadCount = useCallback(async () => {
+    if (!canViewSupportChat) {
+      setUnreadSupportChatCount(0);
+      return;
+    }
+    const res = await getAdminSupportUnreadCount();
+    if (res.success && res.data) {
+      setUnreadSupportChatCount(res.data.unreadCount);
+    }
+  }, [canViewSupportChat]);
+
+  useEffect(() => {
+    if (!canViewSupportChat) {
+      setUnreadSupportChatCount(0);
+      return;
+    }
+    void fetchAdminSupportUnreadCount();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchAdminSupportUnreadCount();
+      }
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [canViewSupportChat, fetchAdminSupportUnreadCount, refreshTrigger]);
 
   const handleGlobalRefresh = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -763,6 +830,8 @@ function App() {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={handleToggleCollapse}
         dataSource={dataSource}
+        unreadSupportChatCount={unreadSupportChatCount}
+        pendingServiceRequestsCount={pendingServiceRequestsCount}
       />
 
       <div className={`main-container ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
@@ -896,6 +965,20 @@ function App() {
                     <ServiceCatalogTab
                       showToast={showToast}
                       currentUser={currentUser}
+                      onOpenServiceRequests={
+                        canAccessTab(currentUser, 'service-requests')
+                          ? () => setActiveTab('service-requests')
+                          : undefined
+                      }
+                      pendingServiceRequestsCount={pendingServiceRequestsCount}
+                    />
+                  ) : tab === 'service-requests' ? (
+                    <ServiceRequestsTab
+                      showToast={showToast}
+                      currentUser={currentUser}
+                      refreshTrigger={refreshTrigger}
+                      onOpenServiceCatalog={() => setActiveTab('services')}
+                      onPendingCountChange={setPendingServiceRequestsCount}
                     />
                   ) : tab === 'about-us' ? (
                     <AboutUsTab
@@ -925,6 +1008,8 @@ function App() {
                       currentUser={currentUser}
                       refreshTrigger={refreshTrigger}
                       onNavigateToTab={(t) => setActiveTab(t as ActiveTab)}
+                      unreadSupportChatCount={unreadSupportChatCount}
+                      onSupportChatUnreadChange={setUnreadSupportChatCount}
                     />
                   ) : tab === 'accounts' ? (
                     <AccountsTab

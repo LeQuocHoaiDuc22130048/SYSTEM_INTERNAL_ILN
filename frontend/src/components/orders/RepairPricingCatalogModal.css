@@ -187,17 +187,16 @@
   gap: 8px;
 }
 
-.pricing-form-grid-3 {
+.pricing-form-grid-2 {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   gap: 12px;
 }
 
-.pricing-form-grid-price {
+.pricing-form-grid-1 {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  margin-top: 10px;
 }
 
 .pricing-form-grid-warranty {
@@ -404,46 +403,46 @@
   white-space: nowrap;
 }
 
-/* Keyword chips inside table rows */
-.pricing-row-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 5px;
-}
-
-.pricing-kw-pill {
-  display: inline-block;
-  font-size: 0.7rem;
-  font-weight: 500;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #f1f5f9;
+.pricing-diag-desc {
+  margin-top: 4px;
+  font-size: 0.76rem;
   color: #475569;
-  border: 1px solid #e2e8f0;
+  line-height: 1.45;
+  white-space: pre-line;
 }
 
-.pricing-kw-pill.excluded {
-  background: #fff1f2;
-  color: #be123c;
-  border-color: #fecdd3;
-}
-
-.pricing-tier-badge {
+.pricing-severity-badge {
   display: inline-block;
-  margin-top: 3px;
-  padding: 1px 7px;
+  margin-top: 4px;
+  padding: 2px 8px;
   border-radius: 6px;
   font-size: 0.71rem;
   font-weight: 700;
-  background: #eff6ff;
-  color: #1d4ed8;
   white-space: nowrap;
 }
 
-.pricing-tier-badge.all {
-  background: #f1f5f9;
-  color: #475569;
+.pricing-severity-badge.sev-low {
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.pricing-severity-badge.sev-medium {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.pricing-severity-badge.sev-high {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.pricing-severity-badge.sev-critical {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
 }
 
 .pricing-default-badge {
@@ -673,8 +672,8 @@
 }
 
 @media (max-width: 900px) {
-  .pricing-form-grid-3,
-  .pricing-form-grid-price,
+  .pricing-form-grid-2,
+  .pricing-form-grid-1,
   .pricing-form-grid-warranty {
     grid-template-columns: 1fr;
   }

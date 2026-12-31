@@ -20,7 +20,7 @@ export interface CropRatio {
   outputHeight: number;
 }
 
-export const CROP_RATIOS: CropRatio[] = [
+const CROP_RATIOS: CropRatio[] = [
   { label: '2.4 : 1', subLabel: 'Chuẩn App (1200×500)', ratio: 12 / 5, outputWidth: 1200, outputHeight: 500 },
   { label: '2.4 : 1 HD', subLabel: 'Sắc nét @3x (1440×600)', ratio: 12 / 5, outputWidth: 1440, outputHeight: 600 },
   { label: '16 : 9', subLabel: 'Màn ảnh rộng', ratio: 16 / 9, outputWidth: 1280, outputHeight: 720 },

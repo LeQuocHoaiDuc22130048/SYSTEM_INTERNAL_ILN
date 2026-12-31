@@ -42,6 +42,7 @@ export type SidebarTab =
   | 'updates'
   | 'banners'
   | 'services'
+  | 'service-requests'
   | 'about-us'
   | 'orders'
   | 'quotations'
@@ -54,7 +55,7 @@ export type SidebarTab =
   | 'terminal'
   | 'media-cleanup';
 
-type GroupKey = 'attendance' | 'device' | 'orders' | 'customers' | 'warehouse' | 'accounts';
+type GroupKey = 'attendance' | 'device' | 'orders' | 'services' | 'customers' | 'warehouse' | 'accounts';
 
 interface SidebarProps {
   activeTab: SidebarTab;
@@ -66,6 +67,8 @@ interface SidebarProps {
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   dataSource?: 'api' | 'error' | 'loading';
+  unreadSupportChatCount?: number;
+  pendingServiceRequestsCount?: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -78,11 +81,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed = false,
   onToggleCollapse,
   dataSource = 'api',
+  unreadSupportChatCount = 0,
+  pendingServiceRequestsCount = 0,
 }) => {
   const showAccountsTab = useMemo(() => canAccessTab(currentUser, 'accounts') || canAccessTab(currentUser, 'notifications') || canAccessTab(currentUser, 'terminal') || canAccessTab(currentUser, 'media-cleanup'), [currentUser]);
   const canViewCustomers = useMemo(() => hasPermission(currentUser, 'CUSTOMER_VIEW'), [currentUser]);
   const showOrdersGroup = useMemo(
     () => canAccessTab(currentUser, 'orders') || canAccessTab(currentUser, 'quotations'),
+    [currentUser]
+  );
+  const showServicesGroup = useMemo(
+    () => canAccessTab(currentUser, 'service-requests') || canAccessTab(currentUser, 'services'),
     [currentUser]
   );
   const showCustomersGroup = useMemo(
@@ -97,8 +106,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Xác định nhóm cha tương ứng với tab
   const getGroupByTab = (tab: SidebarTab): GroupKey | null => {
     if (tab === 'monthly' || tab === 'daily' || tab === 'schedule') return 'attendance';
-    if (tab === 'devices' || tab === 'updates' || tab === 'banners' || tab === 'services' || tab === 'about-us') return 'device';
+    if (tab === 'devices' || tab === 'updates' || tab === 'banners' || tab === 'about-us') return 'device';
     if (tab === 'orders' || tab === 'quotations') return 'orders';
+    if (tab === 'services' || tab === 'service-requests') return 'services';
     if (tab === 'customers' || tab === 'customer-requests') return 'customers';
     if (tab === 'warehouse' || tab === 'locations') return 'warehouse';
     if (tab === 'accounts' || tab === 'notifications' || tab === 'terminal' || tab === 'media-cleanup') return 'accounts';
@@ -139,8 +149,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // Kiểm tra nhóm nào có chứa tab đang active
   const isAttendanceActive = activeTab === 'monthly' || activeTab === 'daily' || activeTab === 'schedule';
-  const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners' || activeTab === 'services' || activeTab === 'about-us';
+  const isDeviceActive = activeTab === 'devices' || activeTab === 'updates' || activeTab === 'banners' || activeTab === 'about-us';
   const isOrdersGroupActive = activeTab === 'orders' || activeTab === 'quotations';
+  const isServicesGroupActive = activeTab === 'services' || activeTab === 'service-requests';
   const isCustomersGroupActive = activeTab === 'customers' || activeTab === 'customer-requests';
   const isWarehouseGroupActive = activeTab === 'warehouse' || activeTab === 'locations';
   const isAccountsActive = activeTab === 'accounts' || activeTab === 'notifications' || activeTab === 'terminal' || activeTab === 'media-cleanup';
@@ -359,16 +370,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span>Banner ứng dụng</span>
                 </button>
               )}
-              {canAccessTab(currentUser, 'services') && (
-                <button
-                  className={`menu-item ${activeTab === 'services' ? 'active' : ''}`}
-                  onClick={() => handleTabClick('services')}
-                  style={{ display: canAccessTab(currentUser, 'services') ? undefined : 'none' }}
-                >
-                  <Layers size={16} className="item-icon" />
-                  <span>Chi tiết dịch vụ</span>
-                </button>
-              )}
               {canAccessTab(currentUser, 'about-us') && (
                 <button
                   className={`menu-item ${activeTab === 'about-us' ? 'active' : ''}`}
@@ -416,16 +417,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <ImageIcon size={15} />
                     <span>Banner ứng dụng</span>
-                  </button>
-                )}
-                {canAccessTab(currentUser, 'services') && (
-                  <button
-                    className={`flyout-item ${activeTab === 'services' ? 'active' : ''}`}
-                    onClick={() => handleTabClick('services')}
-                    style={{ display: canAccessTab(currentUser, 'services') ? undefined : 'none' }}
-                  >
-                    <Layers size={15} />
-                    <span>Chi tiết dịch vụ</span>
                   </button>
                 )}
                 {canAccessTab(currentUser, 'about-us') && (
@@ -520,6 +511,114 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
+        {/* NHÓM 3A-2: DỊCH VỤ (TÁCH RIÊNG KHỎI ĐƠN HÀNG) */}
+        {showServicesGroup && (
+          <div className={`sidebar-nav-item-wrap menu-group ${openGroup === 'services' ? 'open' : ''}`}>
+            <button
+              type="button"
+              className={`menu-group-header ${openGroup === 'services' ? 'open' : ''} ${isServicesGroupActive ? 'has-active' : ''}`}
+              onClick={() => handleToggleGroup('services')}
+              title={isCollapsed ? 'Dịch vụ' : undefined}
+            >
+              <span
+                className={`group-status-bar ${openGroup === 'services' ? 'open' : ''} ${isServicesGroupActive ? 'active' : ''}`}
+              />
+              <div className="menu-group-title">
+                <span className="sidebar-icon-badge-wrap">
+                  <Layers size={19} className="group-icon" />
+                  {pendingServiceRequestsCount > 0 && (openGroup !== 'services' || isCollapsed) && (
+                    <span
+                      className="sidebar-icon-badge"
+                      title={`${pendingServiceRequestsCount} yêu cầu dịch vụ chờ tiếp nhận`}
+                    >
+                      {pendingServiceRequestsCount > 9 ? '9+' : pendingServiceRequestsCount}
+                    </span>
+                  )}
+                </span>
+                <span className="menu-label">Dịch vụ</span>
+              </div>
+              <div className="group-header-right">
+                {isServicesGroupActive && openGroup !== 'services' && (
+                  <span className="group-active-dot" title="Có mục đang chọn" />
+                )}
+                <ChevronDown
+                  size={16}
+                  className={`group-chevron ${openGroup === 'services' ? 'rotated' : ''}`}
+                />
+              </div>
+            </button>
+
+            <div className={`menu-sub-items-wrapper ${openGroup === 'services' ? 'open' : ''}`}>
+              <div className="menu-sub-items">
+                {canAccessTab(currentUser, 'service-requests') && (
+                  <button
+                    className={`menu-item ${activeTab === 'service-requests' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('service-requests')}
+                  >
+                    <span className="sidebar-icon-badge-wrap">
+                      <ClipboardCheck size={16} className="item-icon" />
+                      {pendingServiceRequestsCount > 0 && (
+                        <span
+                          className="sidebar-icon-badge"
+                          title={`${pendingServiceRequestsCount} yêu cầu dịch vụ chờ tiếp nhận`}
+                        >
+                          {pendingServiceRequestsCount > 9 ? '9+' : pendingServiceRequestsCount}
+                        </span>
+                      )}
+                    </span>
+                    <span>Yêu cầu dịch vụ</span>
+                  </button>
+                )}
+                {canAccessTab(currentUser, 'services') && (
+                  <button
+                    className={`menu-item ${activeTab === 'services' ? 'active' : ''}`}
+                    onClick={() => handleTabClick('services')}
+                  >
+                    <Layers size={16} className="item-icon" />
+                    <span>Danh mục dịch vụ</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isCollapsed && (
+              <div className="sidebar-flyout-menu">
+                <div className="flyout-header">
+                  <Layers size={16} />
+                  <span>Dịch vụ</span>
+                </div>
+                <div className="flyout-items">
+                  {canAccessTab(currentUser, 'service-requests') && (
+                    <button
+                      className={`flyout-item ${activeTab === 'service-requests' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('service-requests')}
+                    >
+                      <span className="sidebar-icon-badge-wrap">
+                        <ClipboardCheck size={15} />
+                        {pendingServiceRequestsCount > 0 && (
+                          <span className="sidebar-icon-badge">
+                            {pendingServiceRequestsCount > 9 ? '9+' : pendingServiceRequestsCount}
+                          </span>
+                        )}
+                      </span>
+                      <span>Yêu cầu dịch vụ</span>
+                    </button>
+                  )}
+                  {canAccessTab(currentUser, 'services') && (
+                    <button
+                      className={`flyout-item ${activeTab === 'services' ? 'active' : ''}`}
+                      onClick={() => handleTabClick('services')}
+                    >
+                      <Layers size={15} />
+                      <span>Danh mục dịch vụ</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* NHÓM 3B: KHÁCH HÀNG */}
         {showCustomersGroup && (
           <div className={`sidebar-nav-item-wrap menu-group ${openGroup === 'customers' ? 'open' : ''}`}>
@@ -533,7 +632,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={`group-status-bar ${openGroup === 'customers' ? 'open' : ''} ${isCustomersGroupActive ? 'active' : ''}`}
               />
               <div className="menu-group-title">
-                <Users size={19} className="group-icon" />
+                <span className="sidebar-icon-badge-wrap">
+                  <Users size={19} className="group-icon" />
+                  {unreadSupportChatCount > 0 && (openGroup !== 'customers' || isCollapsed) && (
+                    <span
+                      className="sidebar-icon-badge"
+                      title={`${unreadSupportChatCount} tin nhắn khách hàng chưa đọc`}
+                    >
+                      {unreadSupportChatCount > 9 ? '9+' : unreadSupportChatCount}
+                    </span>
+                  )}
+                </span>
                 <span className="menu-label">Khách hàng</span>
               </div>
               <div className="group-header-right">
@@ -564,7 +673,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => handleTabClick('customer-requests')}
                   style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
                 >
-                  <MessageSquare size={16} className="item-icon" />
+                  <span className="sidebar-icon-badge-wrap">
+                    <MessageSquare size={16} className="item-icon" />
+                    {unreadSupportChatCount > 0 && (
+                      <span
+                        className="sidebar-icon-badge"
+                        title={`${unreadSupportChatCount} tin nhắn khách hàng chưa đọc`}
+                      >
+                        {unreadSupportChatCount > 9 ? '9+' : unreadSupportChatCount}
+                      </span>
+                    )}
+                  </span>
                   <span>Yêu cầu &amp; Đánh giá KH</span>
                 </button>
               </div>
@@ -592,7 +711,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => handleTabClick('customer-requests')}
                     style={{ display: canAccessTab(currentUser, 'customer-requests') ? undefined : 'none' }}
                   >
-                    <MessageSquare size={15} />
+                    <span className="sidebar-icon-badge-wrap">
+                      <MessageSquare size={15} />
+                      {unreadSupportChatCount > 0 && (
+                        <span className="sidebar-icon-badge">
+                          {unreadSupportChatCount > 9 ? '9+' : unreadSupportChatCount}
+                        </span>
+                      )}
+                    </span>
                     <span>Yêu cầu &amp; Đánh giá KH</span>
                   </button>
                 </div>

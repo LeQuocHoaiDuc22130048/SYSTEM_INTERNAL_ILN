@@ -2557,7 +2557,7 @@ class _WarehousePageState extends State<WarehousePage> {
                           };
 
                           if (isEditing) {
-                            await backend.api.put(
+                            await backend.api.patch(
                               '/api/v1/parts/${part.id}',
                               body: body,
                             );

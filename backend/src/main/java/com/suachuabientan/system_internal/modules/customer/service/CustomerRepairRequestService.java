@@ -61,10 +61,17 @@ public class CustomerRepairRequestService {
     private final RepairImageRepository repairImageRepository;
 
     private NotificationService notificationService;
+    private com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService;
 
     @Autowired(required = false)
     public void setNotificationService(NotificationService notificationService) {
         this.notificationService = notificationService;
+    }
+
+    @Autowired(required = false)
+    public void setMediaLifecycleService(
+            com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService) {
+        this.mediaLifecycleService = mediaLifecycleService;
     }
 
     // ── Customer Portal APIs ──────────────────────────────────────────────────
@@ -77,6 +84,9 @@ public class CustomerRepairRequestService {
 
         Customer customer = customerRepository.findByIdAndIsDeletedFalse(account.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ khách hàng"));
+        if (!customer.isActive()) {
+            throw new BusinessException("Hồ sơ khách hàng đang tạm khóa, không thể gửi yêu cầu", 403);
+        }
 
         String suppliedPhone = dto.contactPhone() != null && !dto.contactPhone().isBlank()
                 ? dto.contactPhone().trim()
@@ -134,6 +144,16 @@ public class CustomerRepairRequestService {
                 .build();
 
         CustomerRepairRequest saved = requestRepository.save(entity);
+        if (mediaLifecycleService != null && !cleanImages.isEmpty()) {
+            for (String url : cleanImages) {
+                mediaLifecycleService.attachReferenceByUrl(
+                        url,
+                        com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.REPAIR_REQUEST,
+                        saved.getId().toString(),
+                        null
+                );
+            }
+        }
         notifyManagersOfNewRequest(saved);
         return toResponse(saved);
     }
@@ -273,14 +293,19 @@ public class CustomerRepairRequestService {
             RepairOrderResponse createdOrder = repairService.create(orderReq, reviewerId);
 
             if (dto.assignedTo() != null) {
-                try {
+                Optional<UserEntity> assigneeOpt = userRepository.findByIdAndIsDeletedFalse(dto.assignedTo());
+                boolean assignable = assigneeOpt
+                        .map(u -> u.isActive() && (u.getRole() == UserRole.EMPLOYEE || u.getRole() == UserRole.TECHNICIAN))
+                        .orElse(false);
+                if (assignable) {
                     repairService.assign(
                             createdOrder.id(),
                             new AssignRequest(dto.assignedTo(), List.of(dto.assignedTo()), "Phân công từ yêu cầu " + entity.getRequestCode()),
                             reviewerId
                     );
-                } catch (Exception ex) {
-                    log.warn("Không thể tự động phân công kỹ thuật viên cho đơn {}: {}", createdOrder.orderCode(), ex.getMessage());
+                } else {
+                    log.warn("Bỏ qua tự động phân công vì user {} không phải kỹ thuật viên/nhân viên đang hoạt động (đơn {})",
+                            dto.assignedTo(), createdOrder.orderCode());
                 }
             }
 
@@ -296,6 +321,14 @@ public class CustomerRepairRequestService {
                             .uploadedBy(reviewerId)
                             .uploadedAt(now)
                             .build());
+                    if (mediaLifecycleService != null) {
+                        mediaLifecycleService.attachReferenceByUrl(
+                                url,
+                                com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.REPAIR_IMAGE,
+                                createdOrder.id().toString(),
+                                null
+                        );
+                    }
                 }
             }
 

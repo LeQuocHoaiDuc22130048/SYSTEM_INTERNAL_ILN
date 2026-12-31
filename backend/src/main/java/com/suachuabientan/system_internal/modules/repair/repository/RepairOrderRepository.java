@@ -97,6 +97,19 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
     long countByStatus(@Param("status") RepairStatus status);
 
     /**
+     * Đếm toàn bộ đơn theo từng trạng thái (lọc theo staffId nếu không phải quản lý).
+     */
+    @Query(value = """
+            SELECT r.status, COUNT(DISTINCT r.id)
+            FROM repair_orders r
+            LEFT JOIN repair_order_assignees roa ON roa.order_id = r.id
+            WHERE r.is_deleted = false
+              AND (CAST(:staffId AS TEXT) IS NULL OR roa.technician_id = CAST(:staffId AS uuid) OR r.assigned_to = CAST(:staffId AS uuid) OR r.received_by = CAST(:staffId AS uuid))
+            GROUP BY r.status
+            """, nativeQuery = true)
+    List<Object[]> countOrdersGroupedByStatus(@Param("staffId") String staffId);
+
+    /**
      * Cập nhật priority hàng loạt khi Manager kéo thả.
      * Gọi trong vòng lặp bên Service — mỗi lệnh update 1 đơn.
      */
@@ -115,6 +128,8 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
             ORDER BY r.priority ASC
             """)
     List<RepairOrder> findActiveByAssignedTo(@Param("userId") UUID userId);
+
+    List<RepairOrder> findByCustomerIdAndIsDeletedFalseOrderByReceivedAtDesc(UUID customerId);
 
     List<RepairOrder> findByCustomerIdAndStatusInAndIsDeletedFalseOrderByReceivedAtDesc(
             UUID customerId, List<RepairStatus> statuses);
@@ -140,7 +155,6 @@ public interface RepairOrderRepository extends JpaRepository<RepairOrder, UUID> 
               AND (
                 LOWER(TRIM(COALESCE(r.serial_number, ''))) = LOWER(TRIM(:serialNumber))
                 OR LOWER(TRIM(COALESCE(rd.serial_number, ''))) = LOWER(TRIM(:serialNumber))
-                OR LOWER(TRIM(r.order_code)) = LOWER(TRIM(:serialNumber))
               )
             ORDER BY r.received_at DESC, r.created_at DESC
             """, nativeQuery = true)

@@ -6,10 +6,13 @@ import com.suachuabientan.system_internal.modules.mediacleanup.entity.MediaRefer
 import com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaAssetStatus;
 import com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaModuleSource;
 import com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType;
+import com.suachuabientan.system_internal.modules.mediacleanup.entity.MediaCleanupScheduleConfig;
 import com.suachuabientan.system_internal.modules.mediacleanup.repository.MediaAssetRepository;
+import com.suachuabientan.system_internal.modules.mediacleanup.repository.MediaCleanupScheduleConfigRepository;
 import com.suachuabientan.system_internal.modules.mediacleanup.repository.MediaReferenceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -25,9 +28,54 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MediaLifecycleService {
 
+    private static final int SCHEDULE_SINGLETON_ID = 1;
+
     private final MediaAssetRepository mediaAssetRepository;
     private final MediaReferenceRepository mediaReferenceRepository;
     private final MediaCleanupProperties properties;
+
+    private MediaCleanupScheduleConfigRepository scheduleConfigRepository;
+
+    @Autowired(required = false)
+    public void setScheduleConfigRepository(MediaCleanupScheduleConfigRepository scheduleConfigRepository) {
+        this.scheduleConfigRepository = scheduleConfigRepository;
+    }
+
+    private long resolveUnreferencedUploadTtlHours() {
+        if (scheduleConfigRepository != null) {
+            Long configured = scheduleConfigRepository.findById(SCHEDULE_SINGLETON_ID)
+                    .map(MediaCleanupScheduleConfig::getUnreferencedUploadTtlHours)
+                    .orElse(null);
+            if (configured != null && configured >= 1) {
+                return configured;
+            }
+        }
+        return properties.getUnreferencedUploadTtlHours();
+    }
+
+    private long resolveDeletedMessageMediaTtlDays() {
+        if (scheduleConfigRepository != null) {
+            Long configured = scheduleConfigRepository.findById(SCHEDULE_SINGLETON_ID)
+                    .map(MediaCleanupScheduleConfig::getDeletedMessageMediaTtlDays)
+                    .orElse(null);
+            if (configured != null && configured >= 0) {
+                return configured;
+            }
+        }
+        return properties.getDeletedMessageMediaTtlDays();
+    }
+
+    private long resolveClosedRepairMediaTtlDays() {
+        if (scheduleConfigRepository != null) {
+            Long configured = scheduleConfigRepository.findById(SCHEDULE_SINGLETON_ID)
+                    .map(MediaCleanupScheduleConfig::getClosedRepairMediaTtlDays)
+                    .orElse(null);
+            if (configured != null && configured >= 1) {
+                return configured;
+            }
+        }
+        return properties.getClosedRepairMediaTtlDays();
+    }
 
     /**
      * Đăng ký một tệp Media mới khi được tải lên S3/MinIO.
@@ -48,7 +96,7 @@ public class MediaLifecycleService {
     ) {
         Instant defaultExpiry = customExpiresAt != null
                 ? customExpiresAt
-                : Instant.now().plus(properties.getUnreferencedUploadTtlHours(), ChronoUnit.HOURS);
+                : Instant.now().plus(resolveUnreferencedUploadTtlHours(), ChronoUnit.HOURS);
 
         Optional<MediaAsset> existing = mediaAssetRepository.findByBucketNameAndObjectKey(bucketName, objectKey);
         if (existing.isPresent()) {
@@ -162,8 +210,8 @@ public class MediaLifecycleService {
             String referenceId
     ) {
         long ttlDays = referenceType == MediaReferenceType.MESSAGE
-                ? properties.getDeletedMessageMediaTtlDays()
-                : properties.getClosedRepairMediaTtlDays();
+                ? resolveDeletedMessageMediaTtlDays()
+                : resolveClosedRepairMediaTtlDays();
         Instant expiresAt = Instant.now().plus(Math.max(0, ttlDays), ChronoUnit.DAYS);
         releaseReferenceByUrl(storageUrl, referenceType, referenceId, expiresAt);
     }

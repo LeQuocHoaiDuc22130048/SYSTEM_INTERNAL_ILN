@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronUp,
-  Copy,
   Edit2,
   FileCheck2,
   Plus,
@@ -19,10 +18,8 @@ import type {
 } from '../../types/quotation';
 import {
   formatCurrencyInput,
-  joinKeywordTags,
   normalizeVietnameseText,
   parseCurrencyInput,
-  splitKeywordTags,
 } from '../../utils/faultMatcher';
 import {
   createRepairPricingCatalogItem,
@@ -52,107 +49,11 @@ const CATEGORY_LABELS: Record<string, string> = {
   LABOR: 'Công kỹ thuật / Test tải',
 };
 
-const POWER_LABELS: Record<string, string> = {
-  ALL: 'Mọi công suất',
-  LT_10KW: 'Dưới 10kW',
-  '10_50KW': '10kW – 50kW',
-  GT_50KW: 'Trên 50kW',
-};
-
-const NEXT_TIER_CYCLE: Record<string, string> = {
-  ALL: 'LT_10KW',
-  LT_10KW: '10_50KW',
-  '10_50KW': 'GT_50KW',
-  GT_50KW: 'LT_10KW',
-};
-
-interface KeywordTagInputProps {
-  tags: string[];
-  onChange: (nextTags: string[]) => void;
-  placeholder: string;
-  negative?: boolean;
-}
-
-const KeywordTagInput: React.FC<KeywordTagInputProps> = ({
-  tags,
-  onChange,
-  placeholder,
-  negative = false,
-}) => {
-  const [draft, setDraft] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const commitDraft = (raw: string) => {
-    const pieces = raw
-      .split(',')
-      .map((s) => s.trim().replace(/\s+/g, ' '))
-      .filter(Boolean);
-    if (pieces.length === 0) {
-      setDraft('');
-      return;
-    }
-    const existingLower = new Set(tags.map((t) => t.toLowerCase()));
-    const added: string[] = [];
-    for (const p of pieces) {
-      if (!existingLower.has(p.toLowerCase())) {
-        existingLower.add(p.toLowerCase());
-        added.push(p);
-      }
-    }
-    if (added.length > 0) {
-      onChange([...tags, ...added]);
-    }
-    setDraft('');
-  };
-
-  return (
-    <div
-      className={`pricing-tag-input-box ${negative ? 'negative' : ''}`}
-      onClick={() => inputRef.current?.focus()}
-    >
-      {tags.map((tag, idx) => (
-        <span key={`${tag}-${idx}`} className={`pricing-tag-chip ${negative ? 'negative' : ''}`}>
-          <span>{tag}</span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onChange(tags.filter((_, i) => i !== idx));
-            }}
-            aria-label={`Xóa từ khóa ${tag}`}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-      <input
-        ref={inputRef}
-        type="text"
-        className="pricing-tag-bare-input"
-        placeholder={tags.length === 0 ? placeholder : 'Gõ thêm rồi nhấn Enter...'}
-        value={draft}
-        onChange={(e) => {
-          const val = e.target.value;
-          if (val.includes(',')) {
-            commitDraft(val);
-          } else {
-            setDraft(val);
-          }
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commitDraft(draft);
-          } else if (e.key === 'Backspace' && !draft && tags.length > 0) {
-            onChange(tags.slice(0, -1));
-          }
-        }}
-        onBlur={() => {
-          if (draft.trim()) commitDraft(draft);
-        }}
-      />
-    </div>
-  );
+const SEVERITY_LABELS: Record<string, { label: string; className: string }> = {
+  LOW: { label: 'Nhẹ', className: 'sev-low' },
+  MEDIUM: { label: 'Trung bình', className: 'sev-medium' },
+  HIGH: { label: 'Nặng', className: 'sev-high' },
+  CRITICAL: { label: 'Nghiêm trọng', className: 'sev-critical' },
 };
 
 export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps> = ({
@@ -178,7 +79,6 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
   // Search & filters for Catalog
   const [searchKeyword, setSearchKeyword] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
-  const [powerFilter, setPowerFilter] = useState<string>('ALL_TIERS');
 
   // Collapsible form visibility
   const [isCatalogFormOpen, setIsCatalogFormOpen] = useState(false);
@@ -186,15 +86,11 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
 
   // Catalog form state
   const [editingCatalogId, setEditingCatalogId] = useState<string | null>(null);
-  const [isDuplicating, setIsDuplicating] = useState(false);
-  const [catName, setCatName] = useState('');
   const [catCategory, setCatCategory] = useState('TECHNICAL_FAULT');
-  const [catPowerTier, setCatPowerTier] = useState('ALL');
-  const [catSeverity, setCatSeverity] = useState('MEDIUM');
+  const [catName, setCatName] = useState('');
   const [catPrice, setCatPrice] = useState<number>(500000);
-  const [catUnit, setCatUnit] = useState('Mạch');
-  const [catKeywordTags, setCatKeywordTags] = useState<string[]>([]);
-  const [catExcludedTags, setCatExcludedTags] = useState<string[]>([]);
+  const [catSeverity, setCatSeverity] = useState('MEDIUM');
+  const [catDescription, setCatDescription] = useState('');
   const [catActive, setCatActive] = useState(true);
 
   // Warranty package form state
@@ -206,6 +102,8 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
   const [warFee, setWarFee] = useState<number>(0);
   const [warDefault, setWarDefault] = useState(false);
   const [warActive, setWarActive] = useState(true);
+
+  const isTechnicalFaultCategory = catCategory === 'TECHNICAL_FAULT';
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -223,33 +121,18 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
     if (!silent) setLoading(false);
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    resetCatalogForm(false);
-    resetWarrantyForm(false);
-    setEditingPolicy(false);
-    setSearchKeyword('');
-    setCategoryFilter('ALL');
-    setPowerFilter('ALL_TIERS');
-    void loadAll();
-  }, [isOpen, loadAll]);
-
-  const resetCatalogForm = (keepOpen = false) => {
+  const resetCatalogForm = useCallback((keepOpen = false) => {
     setEditingCatalogId(null);
-    setIsDuplicating(false);
-    setCatName('');
     setCatCategory('TECHNICAL_FAULT');
-    setCatPowerTier('ALL');
-    setCatSeverity('MEDIUM');
+    setCatName('');
     setCatPrice(500000);
-    setCatUnit('Mạch');
-    setCatKeywordTags([]);
-    setCatExcludedTags([]);
+    setCatSeverity('MEDIUM');
+    setCatDescription('');
     setCatActive(true);
     setIsCatalogFormOpen(keepOpen);
-  };
+  }, []);
 
-  const resetWarrantyForm = (keepOpen = false) => {
+  const resetWarrantyForm = useCallback((keepOpen = false) => {
     setEditingWarrantyId(null);
     setWarLabel('');
     setWarDesc('');
@@ -259,48 +142,38 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
     setWarDefault(false);
     setWarActive(true);
     setIsWarrantyFormOpen(keepOpen);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    resetCatalogForm(false);
+    resetWarrantyForm(false);
+    setEditingPolicy(false);
+    setSearchKeyword('');
+    setCategoryFilter('ALL');
+    void loadAll();
+  }, [isOpen, loadAll, resetCatalogForm, resetWarrantyForm]);
 
   const filteredCatalog = useMemo(() => {
     const normQuery = normalizeVietnameseText(searchKeyword);
     return catalogList.filter((item) => {
       if (categoryFilter !== 'ALL' && item.category !== categoryFilter) return false;
-      if (powerFilter !== 'ALL_TIERS' && (item.powerTier || 'ALL') !== powerFilter) return false;
       if (!normQuery) return true;
       const haystack = normalizeVietnameseText(
-        [item.name, item.code, item.keywords || '', item.excludedKeywords || ''].join(' ')
+        [item.name, item.code, item.description || ''].join(' ')
       );
       return haystack.includes(normQuery);
     });
-  }, [catalogList, categoryFilter, powerFilter, searchKeyword]);
+  }, [catalogList, categoryFilter, searchKeyword]);
 
   const openEditCatalog = (item: RepairServiceCatalogItem) => {
     setEditingCatalogId(item.id);
-    setIsDuplicating(false);
-    setCatName(item.name);
     setCatCategory(item.category || 'TECHNICAL_FAULT');
-    setCatPowerTier(item.powerTier || 'ALL');
-    setCatSeverity(item.severity || 'MEDIUM');
+    setCatName(item.name);
     setCatPrice(Number(item.defaultPrice) || 0);
-    setCatUnit(item.unit || 'Mạch');
-    setCatKeywordTags(splitKeywordTags(item.keywords));
-    setCatExcludedTags(splitKeywordTags(item.excludedKeywords));
+    setCatSeverity(item.severity || 'MEDIUM');
+    setCatDescription(item.description || '');
     setCatActive(item.isActive);
-    setIsCatalogFormOpen(true);
-  };
-
-  const openDuplicateCatalog = (item: RepairServiceCatalogItem) => {
-    setEditingCatalogId(null);
-    setIsDuplicating(true);
-    setCatName(item.name);
-    setCatCategory(item.category || 'TECHNICAL_FAULT');
-    setCatPowerTier(NEXT_TIER_CYCLE[item.powerTier || 'ALL'] || 'LT_10KW');
-    setCatSeverity(item.severity || 'MEDIUM');
-    setCatPrice(Number(item.defaultPrice) || 0);
-    setCatUnit(item.unit || 'Mạch');
-    setCatKeywordTags(splitKeywordTags(item.keywords));
-    setCatExcludedTags(splitKeywordTags(item.excludedKeywords));
-    setCatActive(true);
     setIsCatalogFormOpen(true);
   };
 
@@ -316,12 +189,8 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
       code: item.code,
       name: item.name,
       category: item.category,
-      powerTier: item.powerTier,
-      severity: item.severity,
+      severity: item.category === 'TECHNICAL_FAULT' ? item.severity || 'MEDIUM' : 'MEDIUM',
       defaultPrice: item.defaultPrice,
-      unit: item.unit,
-      keywords: item.keywords || undefined,
-      excludedKeywords: item.excludedKeywords || undefined,
       description: item.description || undefined,
       isActive: nextActive,
       sortOrder: item.sortOrder,
@@ -383,12 +252,9 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
     const payload = {
       name: catName.trim(),
       category: catCategory,
-      powerTier: catPowerTier,
-      severity: catSeverity,
+      severity: catCategory === 'TECHNICAL_FAULT' ? catSeverity : 'MEDIUM',
       defaultPrice: Math.max(0, Number(catPrice) || 0),
-      unit: catUnit.trim() || 'Mạch',
-      keywords: joinKeywordTags(catKeywordTags),
-      excludedKeywords: joinKeywordTags(catExcludedTags),
+      description: catDescription.trim() || undefined,
       isActive: catActive,
     };
     const res = editingCatalogId
@@ -398,11 +264,7 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
 
     if (res.success) {
       showToast?.(
-        editingCatalogId
-          ? 'Đã cập nhật đơn giá sửa chữa'
-          : isDuplicating
-            ? 'Đã nhân bản hạng mục giá cho dải công suất mới'
-            : 'Đã thêm vào bảng giá sửa chữa'
+        editingCatalogId ? 'Đã cập nhật đơn giá sửa chữa' : 'Đã thêm vào bảng giá sửa chữa'
       );
       resetCatalogForm(false);
       await loadAll(true);
@@ -413,7 +275,7 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
   };
 
   const handleDeleteCatalog = async (item: RepairServiceCatalogItem) => {
-    if (!window.confirm(`Xóa "${item.name}" (${POWER_LABELS[item.powerTier] || item.powerTier}) khỏi bảng giá chuẩn?`)) {
+    if (!window.confirm(`Xóa "${item.name}" khỏi bảng giá chuẩn?`)) {
       return;
     }
     const res = await deleteRepairPricingCatalogItem(item.id);
@@ -498,7 +360,7 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
             </div>
             <div className="pricing-modal-title-text">
               <h3>Thiết lập Bảng giá Lỗi kỹ thuật &amp; Chính sách Bảo hành</h3>
-              <p>Quản lý đơn giá chuẩn theo công suất, từ khóa tự nhận diện và điều khoản bảo hành áp dụng trên báo giá</p>
+              <p>Quản lý nhóm lỗi, hạng mục sửa chữa, đơn giá chuẩn, thông tin chẩn đoán và chính sách bảo hành</p>
             </div>
           </div>
           <button type="button" className="close-modal-btn" onClick={onClose} aria-label="Đóng">
@@ -538,7 +400,7 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                     <Search size={15} />
                     <input
                       type="text"
-                      placeholder="Tìm nhanh tên lỗi, mã, từ khóa (hỗ trợ không dấu)..."
+                      placeholder="Tìm theo tên lỗi / hạng mục, thông tin chẩn đoán..."
                       value={searchKeyword}
                       onChange={(e) => setSearchKeyword(e.target.value)}
                     />
@@ -558,25 +420,12 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                     className="pricing-filter-select"
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value)}
-                    aria-label="Lọc theo phân nhóm"
+                    aria-label="Lọc theo nhóm lỗi"
                   >
-                    <option value="ALL">Tất cả phân nhóm</option>
+                    <option value="ALL">Tất cả nhóm lỗi</option>
                     <option value="TECHNICAL_FAULT">Lỗi kỹ thuật</option>
                     <option value="PART">Linh kiện thay thế</option>
                     <option value="LABOR">Công kỹ thuật / Test tải</option>
-                  </select>
-
-                  <select
-                    className="pricing-filter-select"
-                    value={powerFilter}
-                    onChange={(e) => setPowerFilter(e.target.value)}
-                    aria-label="Lọc theo mức công suất"
-                  >
-                    <option value="ALL_TIERS">Tất cả mức công suất</option>
-                    <option value="ALL">Mọi công suất</option>
-                    <option value="LT_10KW">Dưới 10kW</option>
-                    <option value="10_50KW">10kW – 50kW</option>
-                    <option value="GT_50KW">Trên 50kW</option>
                   </select>
                 </div>
 
@@ -584,14 +433,14 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                   type="button"
                   className="quotation-create-btn"
                   onClick={() => {
-                    if (isCatalogFormOpen && !editingCatalogId && !isDuplicating) {
+                    if (isCatalogFormOpen && !editingCatalogId) {
                       setIsCatalogFormOpen(false);
                     } else {
                       resetCatalogForm(true);
                     }
                   }}
                 >
-                  {isCatalogFormOpen && !editingCatalogId && !isDuplicating ? (
+                  {isCatalogFormOpen && !editingCatalogId ? (
                     <>
                       <ChevronUp size={15} />
                       Thu gọn form
@@ -610,10 +459,8 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                   <div className="pricing-form-panel-head">
                     <div className="pricing-form-title">
                       {editingCatalogId
-                        ? 'Chỉnh sửa đơn giá hạng mục'
-                        : isDuplicating
-                          ? 'Nhân bản hạng mục sang mức công suất khác (Tạo mới)'
-                          : 'Thêm lỗi kỹ thuật / hạng mục mới vào bảng giá chuẩn'}
+                        ? 'Chỉnh sửa hạng mục báo giá'
+                        : 'Thêm lỗi kỹ thuật / hạng mục mới vào bảng giá chuẩn'}
                     </div>
                     <button
                       type="button"
@@ -624,7 +471,15 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                     </button>
                   </div>
 
-                  <div className="pricing-form-grid-3">
+                  <div className="pricing-form-grid-2">
+                    <div className="form-group">
+                      <label>Nhóm lỗi *</label>
+                      <select value={catCategory} onChange={(e) => setCatCategory(e.target.value)}>
+                        <option value="TECHNICAL_FAULT">Lỗi kỹ thuật</option>
+                        <option value="PART">Linh kiện thay thế</option>
+                        <option value="LABOR">Công kỹ thuật / Test tải</option>
+                      </select>
+                    </div>
                     <div className="form-group">
                       <label>Tên lỗi kỹ thuật / hạng mục *</label>
                       <input
@@ -635,26 +490,14 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                         onChange={(e) => setCatName(e.target.value)}
                       />
                     </div>
-                    <div className="form-group">
-                      <label>Phân nhóm</label>
-                      <select value={catCategory} onChange={(e) => setCatCategory(e.target.value)}>
-                        <option value="TECHNICAL_FAULT">Lỗi kỹ thuật</option>
-                        <option value="PART">Linh kiện thay thế</option>
-                        <option value="LABOR">Công kỹ thuật / Test tải</option>
-                      </select>
-                    </div>
-                    <div className="form-group">
-                      <label>Mức công suất máy</label>
-                      <select value={catPowerTier} onChange={(e) => setCatPowerTier(e.target.value)}>
-                        <option value="ALL">Mọi công suất (Mặc định)</option>
-                        <option value="LT_10KW">Dưới 10kW</option>
-                        <option value="10_50KW">10kW – 50kW</option>
-                        <option value="GT_50KW">Trên 50kW (Công nghiệp)</option>
-                      </select>
-                    </div>
                   </div>
 
-                  <div className="pricing-form-grid-price">
+                  <div
+                    className={
+                      isTechnicalFaultCategory ? 'pricing-form-grid-2' : 'pricing-form-grid-1'
+                    }
+                    style={{ marginTop: 10 }}
+                  >
                     <div className="form-group">
                       <label>Đơn giá chuẩn (VNĐ) *</label>
                       <div className="pricing-currency-input-wrap">
@@ -669,46 +512,27 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                         <span className="pricing-currency-suffix">đ</span>
                       </div>
                     </div>
-                    <div className="form-group">
-                      <label>Đơn vị tính</label>
-                      <input
-                        type="text"
-                        placeholder="Bộ / Mạch / Lần"
-                        value={catUnit}
-                        onChange={(e) => setCatUnit(e.target.value)}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Mức độ nghiêm trọng</label>
-                      <select value={catSeverity} onChange={(e) => setCatSeverity(e.target.value)}>
-                        <option value="LOW">Nhẹ (LOW)</option>
-                        <option value="MEDIUM">Trung bình (MEDIUM)</option>
-                        <option value="HIGH">Nặng (HIGH)</option>
-                        <option value="CRITICAL">Nghiêm trọng (CRITICAL)</option>
-                      </select>
-                    </div>
+
+                    {isTechnicalFaultCategory && (
+                      <div className="form-group">
+                        <label>Mức độ nghiêm trọng</label>
+                        <select value={catSeverity} onChange={(e) => setCatSeverity(e.target.value)}>
+                          <option value="LOW">Nhẹ (LOW)</option>
+                          <option value="MEDIUM">Trung bình (MEDIUM)</option>
+                          <option value="HIGH">Nặng (HIGH)</option>
+                          <option value="CRITICAL">Nghiêm trọng (CRITICAL)</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pricing-col-full form-group">
-                    <label>
-                      Từ khóa tự động khớp từ mô tả kỹ thuật (Gõ từ khóa rồi nhấn Enter hoặc dấu phẩy)
-                    </label>
-                    <KeywordTagInput
-                      tags={catKeywordTags}
-                      onChange={setCatKeywordTags}
-                      placeholder="VD: chết công suất, hỏng igbt, phù tụ... (Nhấn Enter để tạo tag)"
-                    />
-                  </div>
-
-                  <div className="pricing-col-full form-group">
-                    <label>
-                      Từ khóa loại trừ — Negative keywords (Tránh khớp nhầm khi kỹ thuật ghi bình thường)
-                    </label>
-                    <KeywordTagInput
-                      tags={catExcludedTags}
-                      onChange={setCatExcludedTags}
-                      negative
-                      placeholder="VD: công suất sống, kích mềm đều, igbt sống... (Nhấn Enter để tạo tag loại trừ)"
+                    <label>Thông tin lỗi kỹ thuật chẩn đoán được</label>
+                    <textarea
+                      rows={3}
+                      placeholder="Nhập dấu hiệu hư hỏng, thông số đo kiểm hoặc chi tiết lỗi kỹ thuật chẩn đoán được..."
+                      value={catDescription}
+                      onChange={(e) => setCatDescription(e.target.value)}
                     />
                   </div>
 
@@ -745,11 +569,7 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                       >
                         {editingCatalogId ? <Save size={13} /> : <Plus size={13} />}
-                        {editingCatalogId
-                          ? 'Lưu cập nhật giá'
-                          : isDuplicating
-                            ? 'Lưu bản nhân bản'
-                            : 'Thêm vào bảng giá'}
+                        {editingCatalogId ? 'Lưu cập nhật' : 'Thêm vào bảng giá'}
                       </button>
                     </div>
                   </div>
@@ -766,67 +586,50 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                 ) : (
                   <table className="pricing-catalog-table">
                     <colgroup>
-                      <col style={{ width: '44%' }} />
-                      <col style={{ width: '16%' }} />
+                      <col style={{ width: '48%' }} />
+                      <col style={{ width: '20%' }} />
                       <col style={{ width: '14%' }} />
-                      <col style={{ width: '8%' }} />
-                      <col style={{ width: '8%' }} />
-                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '9%' }} />
+                      <col style={{ width: '9%' }} />
                     </colgroup>
                     <thead>
                       <tr>
-                        <th>Lỗi kỹ thuật &amp; Từ khóa nhận diện</th>
-                        <th>Nhóm &amp; Công suất</th>
+                        <th>Tên lỗi kỹ thuật / hạng mục &amp; Thông tin chẩn đoán</th>
+                        <th>Nhóm lỗi</th>
                         <th className="num">Đơn giá chuẩn</th>
-                        <th className="center">Đơn vị</th>
                         <th className="center">Trạng thái</th>
                         <th className="num">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredCatalog.map((item) => {
-                        const kwTags = splitKeywordTags(item.keywords);
-                        const exTags = splitKeywordTags(item.excludedKeywords);
+                        const isTechFault = item.category === 'TECHNICAL_FAULT';
+                        const sevMeta =
+                          SEVERITY_LABELS[(item.severity || 'MEDIUM').toUpperCase()] ||
+                          SEVERITY_LABELS.MEDIUM;
                         return (
                           <tr key={item.id} className={item.isActive ? '' : 'row-inactive'}>
                             <td>
                               <div style={{ fontWeight: 700, color: '#0f172a' }}>{item.name}</div>
-                              {(kwTags.length > 0 || exTags.length > 0) && (
-                                <div className="pricing-row-chips">
-                                  {kwTags.map((kw, i) => (
-                                    <span key={`kw-${i}`} className="pricing-kw-pill">
-                                      {kw}
-                                    </span>
-                                  ))}
-                                  {exTags.map((ex, i) => (
-                                    <span
-                                      key={`ex-${i}`}
-                                      className="pricing-kw-pill excluded"
-                                      title="Từ khóa loại trừ (không khớp lỗi nếu có cụm này)"
-                                    >
-                                      Loại trừ: {ex}
-                                    </span>
-                                  ))}
-                                </div>
+                              {item.description && (
+                                <div className="pricing-diag-desc">{item.description}</div>
                               )}
                             </td>
                             <td className="pricing-nowrap-cell">
-                              <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                              <div style={{ fontSize: '0.79rem', fontWeight: 600 }}>
                                 {CATEGORY_LABELS[item.category] || item.category}
                               </div>
-                              <span
-                                className={`pricing-tier-badge ${!item.powerTier || item.powerTier === 'ALL' ? 'all' : ''
-                                  }`}
-                              >
-                                {POWER_LABELS[item.powerTier] || item.powerTier}
-                              </span>
+                              {isTechFault && (
+                                <span className={`pricing-severity-badge ${sevMeta.className}`}>
+                                  Mức độ: {sevMeta.label}
+                                </span>
+                              )}
                             </td>
                             <td className="num">
                               <strong style={{ color: '#25437a', fontSize: '0.88rem' }}>
                                 {formatVnd(item.defaultPrice)}
                               </strong>
                             </td>
-                            <td className="center pricing-nowrap-cell">{item.unit}</td>
                             <td className="center pricing-nowrap-cell">
                               <button
                                 type="button"
@@ -848,16 +651,8 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
                                 <button
                                   type="button"
                                   className="quotation-btn-sm"
-                                  onClick={() => openDuplicateCatalog(item)}
-                                  title="Nhân bản nhanh cho mức công suất khác (VD: Dưới 10kW, 10–50kW, Trên 50kW)"
-                                >
-                                  <Copy size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="quotation-btn-sm"
                                   onClick={() => openEditCatalog(item)}
-                                  title="Chỉnh sửa đơn giá & từ khóa"
+                                  title="Chỉnh sửa hạng mục"
                                 >
                                   <Edit2 size={13} />
                                 </button>
@@ -1218,7 +1013,7 @@ export const RepairPricingCatalogModal: React.FC<RepairPricingCatalogModalProps>
         <div className="pricing-modal-footer">
           <span className="pricing-footer-tip">
             {activeTab === 'CATALOG'
-              ? 'Mẹo: Dùng nút Nhân bản để tạo nhanh mức giá riêng cho máy Dưới 10kW, 10–50kW và Trên 50kW.'
+              ? 'Mẹo: Thiết lập rõ nhóm lỗi, tên hạng mục, đơn giá chuẩn và thông tin chẩn đoán để chọn nhanh khi lập báo giá.'
               : 'Mẹo: Bạn có thể tùy chỉnh quyền lợi riêng cho từng gói bảo hành và chỉnh sửa chính sách chung của xưởng ngay tại đây.'}
           </span>
           <button type="button" className="pricing-footer-close-btn" onClick={onClose}>

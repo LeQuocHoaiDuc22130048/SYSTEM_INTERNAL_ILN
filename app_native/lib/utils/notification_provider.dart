@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:stomp_dart_client/stomp_dart_client.dart';
 
 import '../models/app_notification.dart';
+import '../models/app_permission.dart';
 import 'api_client.dart';
 import 'auth_provider.dart';
 
@@ -395,8 +396,21 @@ class NotificationProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get _canSubscribeNotifications {
+    final auth = _auth;
+    if (auth == null || !auth.isAuthenticated) return false;
+    return auth.isCustomer || auth.can(AppPermission.viewNotifications);
+  }
+
+  bool get _canSubscribeMessages {
+    final auth = _auth;
+    if (auth == null || !auth.isAuthenticated) return false;
+    return auth.isCustomer || auth.can(AppPermission.useMessages);
+  }
+
   void _connectRealtime() {
     if (!apiHasToken || _stompClient != null) return;
+    if (!_canSubscribeNotifications && !_canSubscribeMessages) return;
 
     final token = api.accessToken;
     if (token == null) return;
@@ -419,48 +433,54 @@ class NotificationProvider extends ChangeNotifier {
 
   void _onRealtimeConnected(StompFrame frame) {
     _unsubscribeConversation = null;
-    _subscribeConversationEvents();
-    _stompClient?.subscribe(
-      destination: '/user/queue/notifications',
-      callback: (frame) {
-        if (!apiHasToken || _suppressTokenUpload) return;
-        final body = frame.body;
-        if (body == null || body.isEmpty) return;
+    if (_canSubscribeMessages) {
+      _subscribeConversationEvents();
+    }
+    if (_canSubscribeNotifications) {
+      _stompClient?.subscribe(
+        destination: '/user/queue/notifications',
+        callback: (frame) {
+          if (!apiHasToken || _suppressTokenUpload) return;
+          final body = frame.body;
+          if (body == null || body.isEmpty) return;
 
-        try {
-          final decoded = jsonDecode(body);
-          if (decoded is! Map<String, dynamic>) return;
+          try {
+            final decoded = jsonDecode(body);
+            if (decoded is! Map<String, dynamic>) return;
 
-          final notification = AppNotification.fromJson(decoded);
-          notifications = [
-            notification,
-            ...notifications.where((item) => item.id != notification.id),
-          ];
-          unreadCount = notifications.where((item) => !item.isRead).length;
-          notifyListeners();
-        } catch (e) {
-          _log('Realtime notification parse failed: $e');
-        }
-      },
-    );
-
-    _stompClient?.subscribe(
-      destination: '/user/queue/messages',
-      callback: (frame) {
-        if (!apiHasToken || _suppressTokenUpload) return;
-        final body = frame.body;
-        if (body == null || body.isEmpty) return;
-
-        try {
-          final decoded = jsonDecode(body);
-          if (decoded is Map<String, dynamic>) {
-            _messageStreamController.add(decoded);
+            final notification = AppNotification.fromJson(decoded);
+            notifications = [
+              notification,
+              ...notifications.where((item) => item.id != notification.id),
+            ];
+            unreadCount = notifications.where((item) => !item.isRead).length;
+            notifyListeners();
+          } catch (e) {
+            _log('Realtime notification parse failed: $e');
           }
-        } catch (e) {
-          _log('Realtime message parse failed: $e');
-        }
-      },
-    );
+        },
+      );
+    }
+
+    if (_canSubscribeMessages) {
+      _stompClient?.subscribe(
+        destination: '/user/queue/messages',
+        callback: (frame) {
+          if (!apiHasToken || _suppressTokenUpload) return;
+          final body = frame.body;
+          if (body == null || body.isEmpty) return;
+
+          try {
+            final decoded = jsonDecode(body);
+            if (decoded is Map<String, dynamic>) {
+              _messageStreamController.add(decoded);
+            }
+          } catch (e) {
+            _log('Realtime message parse failed: $e');
+          }
+        },
+      );
+    }
   }
 
   void _disconnectRealtime() {

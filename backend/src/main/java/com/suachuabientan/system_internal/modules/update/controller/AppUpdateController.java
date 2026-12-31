@@ -147,9 +147,13 @@ public class AppUpdateController {
             @RequestParam(required = false, defaultValue = "PRODUCTION") String channel,
             HttpServletRequest request) {
         AppUpdate latest = appUpdateService.getLatestReleased("IOS", channel);
-        String targetVersion = (version != null && !version.isBlank())
-                ? version
-                : (latest != null ? latest.getVersion() : latestVersion);
+        String rawTargetVersion = (version != null && !version.isBlank())
+                ? version.trim()
+                : (latest != null && latest.getVersion() != null ? latest.getVersion().trim() : latestVersion);
+        if (rawTargetVersion == null || !rawTargetVersion.matches("^[0-9]+(\\.[0-9]+){1,3}(\\+[0-9]+)?$")) {
+            throw new com.suachuabientan.system_internal.common.exception.BusinessException("Phiên bản không hợp lệ", 400);
+        }
+        String targetVersion = rawTargetVersion;
 
         String baseUrl = getBaseUrl(request);
         String ipaUrl;
@@ -158,7 +162,8 @@ public class AppUpdateController {
             String rawUrl = latest.getDownloadUrl().trim();
             ipaUrl = rawUrl.startsWith("/") ? baseUrl + rawUrl : rawUrl;
         } else {
-            ipaUrl = baseUrl + "/api/v1/app-updates/download/system_internal_v" + targetVersion + ".ipa";
+            String filename = appUpdateService.buildReleaseFilename("IOS", channel, targetVersion);
+            ipaUrl = baseUrl + "/api/v1/app-updates/download/" + filename;
         }
 
         String plistXml = """
@@ -193,7 +198,12 @@ public class AppUpdateController {
                     </array>
                 </dict>
                 </plist>
-                """.formatted(ipaUrl, iosBundleId, targetVersion, iosAppTitle);
+                """.formatted(
+                escapeXml(ipaUrl),
+                escapeXml(iosBundleId),
+                escapeXml(targetVersion),
+                escapeXml(iosAppTitle)
+        );
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/x-plist;charset=UTF-8"))
@@ -208,20 +218,39 @@ public class AppUpdateController {
             return "https://localhost:8080";
         }
         String scheme = request.getHeader("X-Forwarded-Proto");
-        if (scheme == null || scheme.isBlank()) {
+        if (scheme == null || (!"http".equalsIgnoreCase(scheme.trim()) && !"https".equalsIgnoreCase(scheme.trim()))) {
             scheme = request.getScheme();
+        } else {
+            scheme = scheme.trim().toLowerCase();
         }
         String host = request.getHeader("X-Forwarded-Host");
-        if (host == null || host.isBlank()) {
-            host = request.getHeader("Host");
-            if (host == null || host.isBlank()) {
+        if (host != null && host.contains(",")) {
+            host = host.substring(0, host.indexOf(','));
+        }
+        if (host == null || !host.trim().matches("^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$")) {
+            String headerHost = request.getHeader("Host");
+            if (headerHost != null && headerHost.trim().matches("^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$")) {
+                host = headerHost.trim();
+            } else {
                 int port = request.getServerPort();
                 boolean isDefaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
                         || ("https".equalsIgnoreCase(scheme) && port == 443);
                 host = request.getServerName() + (isDefaultPort ? "" : ":" + port);
             }
+        } else {
+            host = host.trim();
         }
         return scheme + "://" + host;
+    }
+
+    private static String escapeXml(String value) {
+        if (value == null) return "";
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&apos;");
     }
 
     @Operation(summary = "Lấy danh sách các bản cập nhật")

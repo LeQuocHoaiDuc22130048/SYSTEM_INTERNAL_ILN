@@ -230,7 +230,7 @@ void main() {
       expect(tester.getBottomLeft(save).dy, lessThanOrEqualTo(544));
       await tester.tap(save);
       await tester.pumpAndSettle();
-      final request = requests.singleWhere((r) => r.method == 'PUT');
+      final request = requests.singleWhere((r) => r.method == 'PATCH');
       expect(request.url.path, '/api/v1/parts/part-2');
       expect(jsonDecode(request.body)['description'], 'Edited description');
       expect(find.text('Đã cập nhật linh kiện'), findsOneWidget);

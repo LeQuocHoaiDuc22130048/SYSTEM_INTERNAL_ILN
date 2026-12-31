@@ -155,7 +155,13 @@ export function autoMatchFaultsFromInspectionText(
     const posKeywords = splitKeywordTags(item.keywords)
       .map((k) => normalizeVietnameseText(k))
       .filter(Boolean);
-    if (posKeywords.length === 0) continue;
+    const fallbackTerms =
+      posKeywords.length > 0
+        ? posKeywords
+        : [item.name, ...(item.description ? item.description.split(/[,;.\n•|]+/) : [])]
+            .map((k) => normalizeVietnameseText(k))
+            .filter((k) => k.length >= 3);
+    if (fallbackTerms.length === 0) continue;
 
     const negKeywords = splitKeywordTags(item.excludedKeywords)
       .map((k) => normalizeVietnameseText(k))
@@ -168,14 +174,14 @@ export function autoMatchFaultsFromInspectionText(
         if (!cl.norm) return;
         const hasNegInClause = negKeywords.some((nk) => cl.norm.includes(nk));
         if (hasNegInClause) return;
-        const hasPosInClause = posKeywords.some((pk) => cl.norm.includes(pk));
+        const hasPosInClause = fallbackTerms.some((pk) => cl.norm.includes(pk));
         if (hasPosInClause) {
           hitClauseIndices.add(idx);
         }
       });
     } else {
       const hasNeg = negKeywords.some((nk) => fullNormalized.includes(nk));
-      const hasPos = posKeywords.some((pk) => fullNormalized.includes(pk));
+      const hasPos = fallbackTerms.some((pk) => fullNormalized.includes(pk));
       if (hasPos && !hasNeg) {
         hitClauseIndices.add(0);
       }
@@ -204,7 +210,7 @@ export function autoMatchFaultsFromInspectionText(
       severity: item.severity || 'MEDIUM',
       quantity: 1,
       unitPrice: Number(item.defaultPrice) || 0,
-      adjustmentNote: '',
+      adjustmentNote: item.description?.trim() || '',
     });
   }
 

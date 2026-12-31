@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../models/app_permission.dart';
 import '../models/attendance.dart';
 import '../models/board.dart';
 import '../models/repair_order.dart';
@@ -123,7 +124,10 @@ class _DashboardPageState extends State<DashboardPage> {
                           const SizedBox(height: 20),
                           _StatusRatioCard(isDark: isDark, wide: wide),
                           const SizedBox(height: 20),
-                          _TodayAttendanceCard(isDark: isDark),
+                          _TodayAttendanceCard(
+                            isDark: isDark,
+                            onNavigateToTab: widget.onNavigateToTab,
+                          ),
                           const SizedBox(height: 20),
                           _RecentOrdersCard(
                             isDark: isDark,
@@ -895,19 +899,44 @@ class _StatusStats {
 
 class _TodayAttendanceCard extends StatelessWidget {
   final bool isDark;
+  final void Function(int tabIndex)? onNavigateToTab;
 
-  const _TodayAttendanceCard({required this.isDark});
+  const _TodayAttendanceCard({required this.isDark, this.onNavigateToTab});
 
   @override
   Widget build(BuildContext context) {
     final records = context.watch<BackendDataProvider>().attendanceRecords;
+    final canViewMonthly = context.watch<AuthProvider>().can(
+      AppPermission.viewAttendanceReports,
+    );
     return _Panel(
       isDark: isDark,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SectionTitle('Chấm công hôm nay', isDark: isDark),
+          Row(
+            children: [
+              Expanded(
+                child: _SectionTitle('Chấm công hôm nay', isDark: isDark),
+              ),
+              if (canViewMonthly && onNavigateToTab != null)
+                TextButton.icon(
+                  key: const ValueKey('dashboard-open-monthly-attendance'),
+                  onPressed: () =>
+                      onNavigateToTab!(MainTabs.monthlyAttendance),
+                  icon: const Icon(LucideIcons.calendarDays, size: 14),
+                  label: const Text('Xem theo tháng'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+            ],
+          ),
           const SizedBox(height: 12),
           ...records.map(
             (record) => Padding(

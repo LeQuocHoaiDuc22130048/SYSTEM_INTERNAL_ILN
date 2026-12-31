@@ -60,7 +60,7 @@ public class AttendanceBackupService {
     private String faceCalibrationReportPath;
 
     @Scheduled(cron = "${app.attendance.backup.cron:${ATTENDANCE_BACKUP_CRON:0 30 2 * * *}}", zone = "Asia/Ho_Chi_Minh")
-    @Transactional(readOnly = true)
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "attendanceCriticalBackup", lockAtLeastFor = "PT1M", lockAtMostFor = "PT30M")
     public void runScheduledBackup() {
         if (!enabled) {
             log.debug("Attendance critical backup is disabled");

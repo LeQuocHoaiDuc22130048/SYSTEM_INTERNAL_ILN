@@ -4,7 +4,7 @@ import { exportBoardQrPdfList, generateQrDataUrl } from '../../utils/pdf';
 import { buildInverterQrUrl } from '../../utils/portalApi';
 import type { RepairOrder } from '../../types/orders';
 
-export function resolveOrderSerialNumber(order: RepairOrder): string {
+function resolveOrderSerialNumber(order: RepairOrder): string {
   const fromDevice = order.devices?.[0]?.serialNumber?.trim();
   if (fromDevice) return fromDevice;
   const fromOrder = order.serialNumber?.trim();
@@ -12,11 +12,11 @@ export function resolveOrderSerialNumber(order: RepairOrder): string {
   return order.orderCode;
 }
 
-export function resolveOrderDeviceName(order: RepairOrder): string {
+function resolveOrderDeviceName(order: RepairOrder): string {
   return order.devices?.[0]?.deviceName?.trim() || order.deviceName || 'Biến tần';
 }
 
-export function resolveOrderDeviceType(order: RepairOrder): string {
+function resolveOrderDeviceType(order: RepairOrder): string {
   return order.devices?.[0]?.deviceType?.trim() || '';
 }
 

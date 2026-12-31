@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Info,
   MessageSquare,
   Phone,
   RefreshCw,
@@ -27,6 +28,7 @@ import {
 import { hasPermission } from '../utils/permissions';
 import { CustomerFeedbackSection } from './CustomerFeedbackSection';
 import { CustomerSupportChatAdminPanel } from './CustomerSupportChatAdminPanel';
+import { SupportChatFaqAdminPanel } from './SupportChatFaqAdminPanel';
 import './CustomerServiceHubTab.css';
 
 interface AssigneeOption {
@@ -40,9 +42,11 @@ interface CustomerServiceHubTabProps {
   currentUser?: UserInfo | null;
   refreshTrigger?: number;
   onNavigateToTab?: (tab: string) => void;
+  unreadSupportChatCount?: number;
+  onSupportChatUnreadChange?: (count: number) => void;
 }
 
-type HubSection = 'REPAIR_REQUESTS' | 'FEEDBACKS' | 'SUPPORT_CHAT';
+type HubSection = 'REPAIR_REQUESTS' | 'FEEDBACKS' | 'SUPPORT_CHAT' | 'FAQ_PRESETS';
 type RequestFilter = 'ALL' | CustomerRepairRequestStatus | 'URGENT';
 
 const formatDateTime = (iso?: string | null) => {
@@ -63,6 +67,8 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
   currentUser,
   refreshTrigger = 0,
   onNavigateToTab,
+  unreadSupportChatCount = 0,
+  onSupportChatUnreadChange,
 }) => {
   const [activeSection, setActiveSection] = useState<HubSection>('REPAIR_REQUESTS');
   const [chatTargetCustomerId, setChatTargetCustomerId] = useState<string | null>(null);
@@ -246,7 +252,7 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
             Trung tâm tiếp nhận &amp; chăm sóc khách hàng
           </div>
           <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 2 }}>
-            Quản lý yêu cầu sửa chữa mới do khách gửi, duyệt tạo đơn sửa chữa và xử lý đánh giá / bảo hành
+            Quản lý yêu cầu sửa chữa thiết bị (duyệt tạo đơn sửa chữa) và xử lý đánh giá / bảo hành — các yêu cầu đặt lịch dịch vụ được quản lý riêng tại mục <strong>Dịch vụ</strong>.
           </div>
         </div>
 
@@ -259,7 +265,7 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
             onClick={() => setActiveSection('REPAIR_REQUESTS')}
           >
             <Wrench size={15} />
-            <span>Yêu cầu sửa chữa mới</span>
+            <span>Yêu cầu sửa chữa thiết bị</span>
             {stats.pending > 0 && <span className="csh-count-badge">{stats.pending}</span>}
           </button>
           <button
@@ -272,25 +278,53 @@ export const CustomerServiceHubTab: React.FC<CustomerServiceHubTabProps> = ({
             <MessageSquare size={15} />
             <span>Đánh giá của khách hàng</span>
           </button>
+          {canReview && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === 'SUPPORT_CHAT'}
+              className={`csh-tab-btn ${activeSection === 'SUPPORT_CHAT' ? 'active' : ''}`}
+              onClick={() => setActiveSection('SUPPORT_CHAT')}
+            >
+              <span className="csh-tab-icon-wrap">
+                <MessageSquare size={15} />
+                {unreadSupportChatCount > 0 && (
+                  <span
+                    className="csh-tab-icon-badge"
+                    aria-label={`${unreadSupportChatCount} tin nhắn chưa đọc`}
+                  >
+                    {unreadSupportChatCount > 9 ? '9+' : unreadSupportChatCount}
+                  </span>
+                )}
+              </span>
+              <span>Chat trực tiếp khách hàng</span>
+            </button>
+          )}
           <button
             type="button"
             role="tab"
-            aria-selected={activeSection === 'SUPPORT_CHAT'}
-            className={`csh-tab-btn ${activeSection === 'SUPPORT_CHAT' ? 'active' : ''}`}
-            onClick={() => setActiveSection('SUPPORT_CHAT')}
+            aria-selected={activeSection === 'FAQ_PRESETS'}
+            className={`csh-tab-btn ${activeSection === 'FAQ_PRESETS' ? 'active' : ''}`}
+            onClick={() => setActiveSection('FAQ_PRESETS')}
           >
-            <MessageSquare size={15} />
-            <span>Chat trực tiếp khách hàng</span>
+            <Info size={15} />
+            <span>Câu hỏi &amp; trả lời sẵn</span>
           </button>
         </div>
       </div>
 
-      {activeSection === 'SUPPORT_CHAT' ? (
+      {activeSection === 'FAQ_PRESETS' ? (
+        <SupportChatFaqAdminPanel
+          currentUser={currentUser}
+          showToast={showToast}
+        />
+      ) : activeSection === 'SUPPORT_CHAT' && canReview ? (
         <CustomerSupportChatAdminPanel
           currentUser={currentUser}
           initialCustomerId={chatTargetCustomerId}
           onClearInitialCustomer={() => setChatTargetCustomerId(null)}
           showToast={showToast}
+          onUnreadCountChanged={onSupportChatUnreadChange}
         />
       ) : activeSection === 'FEEDBACKS' ? (
         <CustomerFeedbackSection

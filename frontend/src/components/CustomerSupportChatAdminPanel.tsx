@@ -24,6 +24,7 @@ interface CustomerSupportChatAdminPanelProps {
   initialCustomerId?: string | null;
   onClearInitialCustomer?: () => void;
   showToast?: (msg: string) => void;
+  onUnreadCountChanged?: (count: number) => void;
 }
 
 const formatTime = (iso?: string | null) => {
@@ -40,6 +41,7 @@ export const CustomerSupportChatAdminPanel: React.FC<CustomerSupportChatAdminPan
   initialCustomerId,
   onClearInitialCustomer,
   showToast,
+  onUnreadCountChanged,
 }) => {
   const [conversations, setConversations] = useState<SupportChatConversation[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -58,13 +60,17 @@ export const CustomerSupportChatAdminPanel: React.FC<CustomerSupportChatAdminPan
     const res = await listAdminSupportChats(searchKeyword);
     if (res.success && res.data) {
       setConversations(res.data);
+      if (!searchKeyword.trim()) {
+        const totalUnread = res.data.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+        onUnreadCountChanged?.(totalUnread);
+      }
       setSelectedId((prev) => {
         if (prev && res.data!.some((c) => c.id === prev)) return prev;
         return res.data![0]?.id || '';
       });
     }
     if (!silent) setLoadingList(false);
-  }, [searchKeyword]);
+  }, [searchKeyword, onUnreadCountChanged]);
 
   const loadMessages = useCallback(async (conversationId: string, silent = false) => {
     if (!conversationId) return;
@@ -72,10 +78,26 @@ export const CustomerSupportChatAdminPanel: React.FC<CustomerSupportChatAdminPan
     const res = await getAdminSupportMessages(conversationId, 60);
     if (res.success && res.data) {
       setMessages(res.data);
-      void markAdminSupportRead(conversationId);
+      void markAdminSupportRead(conversationId).then(() => {
+        setConversations((prev) => {
+          let changed = false;
+          const next = prev.map((c) => {
+            if (c.id === conversationId && c.unreadCount > 0) {
+              changed = true;
+              return { ...c, unreadCount: 0 };
+            }
+            return c;
+          });
+          if (changed && !searchKeyword.trim()) {
+            const totalUnread = next.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+            onUnreadCountChanged?.(totalUnread);
+          }
+          return changed ? next : prev;
+        });
+      });
     }
     if (!silent) setLoadingMsgs(false);
-  }, []);
+  }, [searchKeyword, onUnreadCountChanged]);
 
   useEffect(() => {
     void loadConversations();

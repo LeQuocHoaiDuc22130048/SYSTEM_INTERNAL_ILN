@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   Share2,
+  Shield,
   ShieldCheck,
   Trash2,
   UploadCloud,
@@ -47,13 +48,16 @@ export interface ServiceCatalogItem {
 interface ServiceCatalogTabProps {
   showToast: (message: string) => void;
   currentUser: UserInfo | null;
+  onOpenServiceRequests?: () => void;
+  pendingServiceRequestsCount?: number;
 }
 
 const ICON_OPTIONS = [
   { key: 'wrench', label: 'Cờ lê (Sửa chữa)', Icon: Wrench },
   { key: 'settings', label: 'Bánh răng (Bảo trì)', Icon: Settings },
   { key: 'shield', label: 'Khiên (Bảo hành)', Icon: ShieldCheck },
-  { key: 'headset', label: 'Tư vấn / Bảo vệ', Icon: PhoneCall },
+  { key: 'protection', label: 'Khiên (Bảo vệ thiết bị)', Icon: Shield },
+  { key: 'headset', label: 'Tư vấn / Hỗ trợ', Icon: PhoneCall },
 ] as const;
 
 const renderServiceIcon = (iconKey?: string, size = 24) => {
@@ -62,6 +66,9 @@ const renderServiceIcon = (iconKey?: string, size = 24) => {
       return <Settings size={size} />;
     case 'shield':
       return <ShieldCheck size={size} />;
+    case 'protection':
+    case 'security':
+      return <Shield size={size} />;
     case 'headset':
       return <PhoneCall size={size} />;
     default:
@@ -69,7 +76,11 @@ const renderServiceIcon = (iconKey?: string, size = 24) => {
   }
 };
 
-export const ServiceCatalogTab: React.FC<ServiceCatalogTabProps> = ({ showToast }) => {
+export const ServiceCatalogTab: React.FC<ServiceCatalogTabProps> = ({
+  showToast,
+  onOpenServiceRequests,
+  pendingServiceRequestsCount = 0,
+}) => {
   const canAction = usePermissionCheck();
   const canCreate = canAction('SERVICE_CATALOG_CREATE');
   const canUpdate = canAction('SERVICE_CATALOG_UPDATE');
@@ -374,6 +385,19 @@ export const ServiceCatalogTab: React.FC<ServiceCatalogTabProps> = ({ showToast 
           </p>
         </div>
         <div className="sct-header-actions">
+          {onOpenServiceRequests && (
+            <button
+              type="button"
+              className="sct-btn sct-btn-secondary"
+              onClick={onOpenServiceRequests}
+            >
+              <Clock size={16} />
+              <span>
+                Yêu cầu dịch vụ
+                {pendingServiceRequestsCount > 0 ? ` (${pendingServiceRequestsCount})` : ''}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="sct-btn sct-btn-secondary"

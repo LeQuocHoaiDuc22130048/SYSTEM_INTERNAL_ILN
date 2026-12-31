@@ -6,6 +6,7 @@ import {
   Boxes,
   QrCode,
   Zap,
+  Clock,
 } from '@/components/icons';
 import { getAuthHeaders, getJsonAuthHeaders } from '../utils/auth';
 import { exportLocationQrPdfList, type LocationQrExportData, type QrPrintConfig } from '../utils/pdf';
@@ -271,7 +272,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, currentUs
             partIpn: b.partIpn,
             currentLocationId: b.currentLocationId,
             currentLocationCode: b.currentLocationCode,
-            quantity: b.quantity || 1,
+            quantity: b.quantity ?? 0,
+            minQuantity: b.minQuantity ?? 0,
 
             activeCheckoutInfo: checkout ? {
               checkoutId: checkout.checkoutId || checkout.id,
@@ -1279,45 +1281,45 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({ showToast, currentUs
             ) : warehouseMode === 'INVERTERS' ? (
               inverterSubTab === 'TRANSFERS' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setInverterSubTab('INVENTORY')}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid #cbd5e1',
-                        backgroundColor: '#ffffff',
-                        color: '#334155',
-                        fontWeight: 700,
-                        fontSize: '0.86rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      ⚡ Biến tần trong kho ({inverters.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInverterSubTab('TRANSFERS')}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        border: '1.5px solid #d97706',
-                        backgroundColor: '#fef3c7',
-                        color: '#b45309',
-                        fontWeight: 700,
-                        fontSize: '0.86rem',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      ⏳ Yêu cầu chuyển qua kho ({pendingTransfersCount} chờ duyệt)
-                    </button>
+                  <div className="w-inverter-subtabs-bar">
+                    <div className="w-inverter-subtabs">
+                      <button
+                        type="button"
+                        onClick={() => setInverterSubTab('INVENTORY')}
+                        className="w-inverter-subtab-btn"
+                      >
+                        <Zap size={15} />
+                        Biến tần trong kho ({inverters.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInverterSubTab('TRANSFERS')}
+                        className="w-inverter-subtab-btn active-transfer"
+                      >
+                        <Clock size={15} />
+                        Yêu cầu chuyển qua kho
+                        {pendingTransfersCount > 0 && (
+                          <span className="w-subtab-badge">{pendingTransfersCount}</span>
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <InverterTransferRequestsPanel
                     requests={transferRequests}
                     loading={loadingTransfers}
                     isAdmin={isAdminUser}
                     locations={locations}
+                    selectedInverterId={selectedInverter?.id}
+                    onSelectRequestInverter={(req) => {
+                      const matched = inverters.find(
+                        (inv) =>
+                          (req.createdInverterId && inv.id === req.createdInverterId) ||
+                          (req.createdInverterQrCode && inv.qrCode === req.createdInverterQrCode)
+                      );
+                      if (matched) {
+                        handleSelectInverter(matched);
+                      }
+                    }}
                     onRefresh={() => {
                       fetchTransferRequests();
                       fetchInverters();

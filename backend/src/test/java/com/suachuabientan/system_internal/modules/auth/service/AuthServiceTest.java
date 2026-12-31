@@ -104,6 +104,7 @@ class AuthServiceTest {
         user.setId(UUID.randomUUID());
         user.setUsername("employee");
         user.setPhone("0123456789");
+        user.setStatus(UserStatus.ACTIVE);
     }
 
     @Test
@@ -417,7 +418,7 @@ class AuthServiceTest {
                 null,
                 null
         );
-        when(userRepository.existsByUsernameAndIsDeletedFalse("khach_nguyenvana")).thenReturn(false);
+        when(userRepository.existsByUsername("khach_nguyenvana")).thenReturn(false);
         when(passwordEncoder.encode("Secret123")).thenReturn("hashed-secret");
         UUID createdUserId = UUID.randomUUID();
         when(userRepository.saveAndFlush(any(UserEntity.class))).thenAnswer(inv -> {

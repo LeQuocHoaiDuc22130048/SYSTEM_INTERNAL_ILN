@@ -159,6 +159,10 @@ class DailyHistoryLog {
   final double overtimeHours;
   final String note;
   final List<AttendanceHistoryEvent> events;
+  final double workDays;
+  final String? holidayName;
+  final String? shiftStart;
+  final String? shiftEnd;
 
   const DailyHistoryLog({
     required this.day,
@@ -171,6 +175,10 @@ class DailyHistoryLog {
     this.overtimeHours = 0.0,
     this.note = '',
     this.events = const [],
+    this.workDays = 0.0,
+    this.holidayName,
+    this.shiftStart,
+    this.shiftEnd,
   });
 
   factory DailyHistoryLog.fromJson(Map<String, dynamic> json) {
@@ -180,6 +188,10 @@ class DailyHistoryLog {
       for (final e in rawEvents) {
         if (e is Map<String, dynamic>) {
           eventsList.add(AttendanceHistoryEvent.fromJson(e));
+        } else if (e is Map) {
+          eventsList.add(
+            AttendanceHistoryEvent.fromJson(Map<String, dynamic>.from(e)),
+          );
         }
       }
     }
@@ -223,6 +235,10 @@ class DailyHistoryLog {
       overtimeHours: otH,
       note: json['note']?.toString() ?? '',
       events: eventsList,
+      workDays: (json['workDays'] as num?)?.toDouble() ?? 0.0,
+      holidayName: json['holidayName']?.toString(),
+      shiftStart: json['shiftStart']?.toString(),
+      shiftEnd: json['shiftEnd']?.toString(),
     );
   }
 
@@ -265,15 +281,23 @@ class EmployeeHistoryData {
   final String employeeId;
   final String employeeName;
   final String department;
+  final String? shiftName;
+  final String? shiftStart;
+  final String? shiftEnd;
   final AttendanceSummary summary;
   final List<DailyHistoryLog> days;
+  final WorkScheduleConfig? scheduleConfig;
 
   const EmployeeHistoryData({
     required this.employeeId,
     required this.employeeName,
     required this.department,
+    this.shiftName,
+    this.shiftStart,
+    this.shiftEnd,
     required this.summary,
     required this.days,
+    this.scheduleConfig,
   });
 
   factory EmployeeHistoryData.fromJson(Map<String, dynamic> json) {
@@ -283,10 +307,24 @@ class EmployeeHistoryData {
       for (final d in rawDays) {
         if (d is Map<String, dynamic>) {
           daysList.add(DailyHistoryLog.fromJson(d));
+        } else if (d is Map) {
+          daysList.add(DailyHistoryLog.fromJson(Map<String, dynamic>.from(d)));
         }
       }
     }
-    final emp = json['employee'] as Map<String, dynamic>?;
+    final empRaw = json['employee'];
+    final emp = empRaw is Map<String, dynamic>
+        ? empRaw
+        : (empRaw is Map ? Map<String, dynamic>.from(empRaw) : null);
+    final summaryRaw = json['summary'];
+    final summaryMap = summaryRaw is Map<String, dynamic>
+        ? summaryRaw
+        : (summaryRaw is Map ? Map<String, dynamic>.from(summaryRaw) : null);
+    final configRaw = json['scheduleConfig'];
+    final configMap = configRaw is Map<String, dynamic>
+        ? configRaw
+        : (configRaw is Map ? Map<String, dynamic>.from(configRaw) : null);
+
     return EmployeeHistoryData(
       employeeId:
           emp?['id']?.toString() ?? json['employeeId']?.toString() ?? '',
@@ -294,10 +332,278 @@ class EmployeeHistoryData {
           emp?['name']?.toString() ?? json['employeeName']?.toString() ?? '',
       department:
           emp?['dept']?.toString() ?? json['department']?.toString() ?? '',
-      summary: AttendanceSummary.fromJson(
-        json['summary'] as Map<String, dynamic>?,
-      ),
+      shiftName: emp?['shiftName']?.toString(),
+      shiftStart: emp?['shiftStart']?.toString(),
+      shiftEnd: emp?['shiftEnd']?.toString(),
+      summary: AttendanceSummary.fromJson(summaryMap),
       days: daysList,
+      scheduleConfig: configMap != null
+          ? WorkScheduleConfig.fromJson(configMap)
+          : null,
+    );
+  }
+}
+
+class WorkScheduleConfig {
+  final String morningStart;
+  final String morningEnd;
+  final String afternoonStart;
+  final String afternoonEnd;
+  final int lateGraceMinutes;
+  final String overtimeStart;
+  final String overtimeMinCheckout;
+  final double overtimeWorkDayCredit;
+  final double sundayWorkDayCredit;
+  final double standardWorkDays;
+  final String shiftSummary;
+
+  const WorkScheduleConfig({
+    this.morningStart = '08:30',
+    this.morningEnd = '12:00',
+    this.afternoonStart = '13:30',
+    this.afternoonEnd = '17:30',
+    this.lateGraceMinutes = 5,
+    this.overtimeStart = '18:00',
+    this.overtimeMinCheckout = '21:00',
+    this.overtimeWorkDayCredit = 1.5,
+    this.sundayWorkDayCredit = 1.5,
+    this.standardWorkDays = 26.0,
+    this.shiftSummary = 'Ca hành chính (08:30 - 12:00, 13:30 - 17:30)',
+  });
+
+  factory WorkScheduleConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const WorkScheduleConfig();
+    return WorkScheduleConfig(
+      morningStart: json['morningStart']?.toString() ?? '08:30',
+      morningEnd: json['morningEnd']?.toString() ?? '12:00',
+      afternoonStart: json['afternoonStart']?.toString() ?? '13:30',
+      afternoonEnd: json['afternoonEnd']?.toString() ?? '17:30',
+      lateGraceMinutes: (json['lateGraceMinutes'] as num?)?.toInt() ?? 5,
+      overtimeStart: json['overtimeStart']?.toString() ?? '18:00',
+      overtimeMinCheckout: json['overtimeMinCheckout']?.toString() ?? '21:00',
+      overtimeWorkDayCredit:
+          (json['overtimeWorkDayCredit'] as num?)?.toDouble() ?? 1.5,
+      sundayWorkDayCredit:
+          (json['sundayWorkDayCredit'] as num?)?.toDouble() ?? 1.5,
+      standardWorkDays:
+          (json['standardWorkDays'] as num?)?.toDouble() ?? 26.0,
+      shiftSummary:
+          json['shiftSummary']?.toString() ??
+          'Ca hành chính (08:30 - 12:00, 13:30 - 17:30)',
+    );
+  }
+}
+
+class WorkHoliday {
+  final String id;
+  final String holidayDate;
+  final String name;
+  final double workDayCredit;
+  final double workedWorkDayCredit;
+  final String note;
+
+  const WorkHoliday({
+    required this.id,
+    required this.holidayDate,
+    required this.name,
+    this.workDayCredit = 1.0,
+    this.workedWorkDayCredit = 2.0,
+    this.note = '',
+  });
+
+  factory WorkHoliday.fromJson(Map<String, dynamic> json) {
+    return WorkHoliday(
+      id: json['id']?.toString() ?? '',
+      holidayDate: json['holidayDate']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Ngày lễ',
+      workDayCredit: (json['workDayCredit'] as num?)?.toDouble() ?? 1.0,
+      workedWorkDayCredit:
+          (json['workedWorkDayCredit'] as num?)?.toDouble() ?? 2.0,
+      note: json['note']?.toString() ?? '',
+    );
+  }
+}
+
+class EmployeeMonthlyStats {
+  final String id;
+  final String name;
+  final String employeeCode;
+  final String department;
+  final double workDays;
+  final int lateCount;
+  final int absentDays;
+  final double totalHours;
+  final double overtimeHours;
+  final int leaveDays;
+  final String dailyPattern;
+  final Map<int, double> dailyWorkDays;
+  final Map<int, String> updateNotes;
+  final String notes;
+  final Map<int, String> dailyTimes;
+
+  const EmployeeMonthlyStats({
+    required this.id,
+    required this.name,
+    required this.employeeCode,
+    required this.department,
+    this.workDays = 0.0,
+    this.lateCount = 0,
+    this.absentDays = 0,
+    this.totalHours = 0.0,
+    this.overtimeHours = 0.0,
+    this.leaveDays = 0,
+    this.dailyPattern = '',
+    this.dailyWorkDays = const {},
+    this.updateNotes = const {},
+    this.notes = '',
+    this.dailyTimes = const {},
+  });
+
+  factory EmployeeMonthlyStats.fromJson(Map<String, dynamic> json) {
+    final dailyWorkDaysMap = <int, double>{};
+    final rawWorkDays = json['dailyWorkDays'];
+    if (rawWorkDays is Map) {
+      for (final entry in rawWorkDays.entries) {
+        final day = int.tryParse(entry.key.toString());
+        final val = (entry.value as num?)?.toDouble();
+        if (day != null && val != null) {
+          dailyWorkDaysMap[day] = val;
+        }
+      }
+    }
+
+    final updateNotesMap = <int, String>{};
+    final rawUpdateNotes = json['updateNotes'];
+    if (rawUpdateNotes is Map) {
+      for (final entry in rawUpdateNotes.entries) {
+        final day = int.tryParse(entry.key.toString());
+        final val = entry.value?.toString();
+        if (day != null && val != null && val.isNotEmpty) {
+          updateNotesMap[day] = val;
+        }
+      }
+    }
+
+    final dailyTimesMap = <int, String>{};
+    final rawDailyTimes = json['dailyTimes'];
+    if (rawDailyTimes is Map) {
+      for (final entry in rawDailyTimes.entries) {
+        final day = int.tryParse(entry.key.toString());
+        final val = entry.value?.toString();
+        if (day != null && val != null && val.isNotEmpty) {
+          dailyTimesMap[day] = val;
+        }
+      }
+    }
+
+    return EmployeeMonthlyStats(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Nhân viên',
+      employeeCode: json['employeeCode']?.toString() ?? '',
+      department:
+          json['dept']?.toString() ?? json['department']?.toString() ?? '',
+      workDays: (json['workDays'] as num?)?.toDouble() ?? 0.0,
+      lateCount: (json['lateCount'] as num?)?.toInt() ?? 0,
+      absentDays: (json['absentDays'] as num?)?.toInt() ?? 0,
+      totalHours: (json['totalHours'] as num?)?.toDouble() ?? 0.0,
+      overtimeHours: (json['overtimeHours'] as num?)?.toDouble() ?? 0.0,
+      leaveDays:
+          (json['leavedays'] as num?)?.toInt() ??
+          (json['leaveDays'] as num?)?.toInt() ??
+          0,
+      dailyPattern: json['dailyPattern']?.toString() ?? '',
+      dailyWorkDays: dailyWorkDaysMap,
+      updateNotes: updateNotesMap,
+      notes: json['notes']?.toString() ?? '',
+      dailyTimes: dailyTimesMap,
+    );
+  }
+
+  String statusCharForDay(int day) {
+    if (day < 1 || day > dailyPattern.length) return 'a';
+    return dailyPattern[day - 1];
+  }
+}
+
+class MonthlyAttendanceData {
+  final int year;
+  final int month;
+  final List<EmployeeMonthlyStats> employees;
+  final WorkScheduleConfig scheduleConfig;
+  final Map<int, WorkHoliday> holidays;
+
+  const MonthlyAttendanceData({
+    required this.year,
+    required this.month,
+    required this.employees,
+    this.scheduleConfig = const WorkScheduleConfig(),
+    this.holidays = const {},
+  });
+
+  double get standardWorkDays =>
+      scheduleConfig.standardWorkDays > 0
+      ? scheduleConfig.standardWorkDays
+      : 26.0;
+
+  double get averageWorkDays {
+    if (employees.isEmpty) return 0.0;
+    final total = employees.fold<double>(0.0, (sum, e) => sum + e.workDays);
+    return total / employees.length;
+  }
+
+  int get totalLateCount =>
+      employees.fold<int>(0, (sum, e) => sum + e.lateCount);
+
+  int get totalAbsentDays =>
+      employees.fold<int>(0, (sum, e) => sum + e.absentDays);
+
+  double get totalOvertimeHours =>
+      employees.fold<double>(0.0, (sum, e) => sum + e.overtimeHours);
+
+  factory MonthlyAttendanceData.fromJson(
+    Map<String, dynamic> json, {
+    required int year,
+    required int month,
+  }) {
+    final rawEmployees = json['employees'];
+    final employeeList = <EmployeeMonthlyStats>[];
+    if (rawEmployees is List) {
+      for (final item in rawEmployees) {
+        if (item is Map<String, dynamic>) {
+          employeeList.add(EmployeeMonthlyStats.fromJson(item));
+        } else if (item is Map) {
+          employeeList.add(
+            EmployeeMonthlyStats.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+
+    final configRaw = json['scheduleConfig'];
+    final configMap = configRaw is Map<String, dynamic>
+        ? configRaw
+        : (configRaw is Map ? Map<String, dynamic>.from(configRaw) : null);
+
+    final holidayMap = <int, WorkHoliday>{};
+    final rawHolidays = json['holidays'];
+    if (rawHolidays is Map) {
+      for (final entry in rawHolidays.entries) {
+        final day = int.tryParse(entry.key.toString());
+        final value = entry.value;
+        if (day != null && value is Map) {
+          holidayMap[day] = WorkHoliday.fromJson(
+            Map<String, dynamic>.from(value),
+          );
+        }
+      }
+    }
+
+    return MonthlyAttendanceData(
+      year: year,
+      month: month,
+      employees: employeeList,
+      scheduleConfig: WorkScheduleConfig.fromJson(configMap),
+      holidays: holidayMap,
     );
   }
 }

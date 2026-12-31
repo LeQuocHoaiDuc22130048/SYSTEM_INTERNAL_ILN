@@ -9,6 +9,7 @@ import com.suachuabientan.system_internal.modules.repair.dto.request.ReorderRequ
 import com.suachuabientan.system_internal.modules.repair.dto.request.UpdateStatusRequest;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairDashboardSummaryResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairOrderResponse;
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairOrderStatsResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairTimelineResponse;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairMediaType;
@@ -98,6 +99,14 @@ public class RepairController {
                 repairService.getDashboardSummary(fromInstant, toInstant, userDetails)));
     }
 
+    @Operation(summary = "Thống kê tổng số đơn sửa chữa theo trạng thái trên toàn bộ cơ sở dữ liệu")
+    @GetMapping("/stats")
+    @PreAuthorize("hasAuthority('REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<RepairOrderStatsResponse>> getOrderStats(
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(ApiResponse.success(repairService.getOrderStats(userDetails)));
+    }
+
     @Operation(summary = "Chi tiết đơn sửa chữa")
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('REPAIR_VIEW') or hasRole('SUPER_ADMIN')")
@@ -134,7 +143,7 @@ public class RepairController {
 
     @Operation(summary = "Cập nhật trạng thái đơn")
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('SUPER_ADMIN') or ((#request.status() != null && #request.status().name() == 'CANCELLED') ? hasAuthority('REPAIR_CANCEL') : hasAnyAuthority('REPAIR_STATUS_UPDATE', 'REPAIR_CANCEL'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or ((#request.status() != null && #request.status().name() == 'CANCELLED') ? hasAuthority('REPAIR_CANCEL') : hasAuthority('REPAIR_STATUS_UPDATE'))")
     public ResponseEntity<ApiResponse<RepairOrderResponse>> updateStatus(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateStatusRequest request,
@@ -178,7 +187,7 @@ public class RepairController {
             @RequestParam(required = false) String reason,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(ApiResponse.success(
-                repairService.cancel(id, reason, userDetails.getUserId())));
+                repairService.cancel(id, reason, userDetails)));
     }
 
     // ── Timeline ──────────────────────────────────────────────

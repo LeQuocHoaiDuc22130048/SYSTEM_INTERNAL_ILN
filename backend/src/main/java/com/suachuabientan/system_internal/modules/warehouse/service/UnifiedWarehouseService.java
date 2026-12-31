@@ -100,7 +100,7 @@ public class UnifiedWarehouseService {
 
                 if (qty.compareTo(BigDecimal.ZERO) <= 0) {
                     bStatus = "OUT_OF_STOCK";
-                } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && qty.compareTo(minQty) < 0) {
+                } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && qty.compareTo(minQty) <= 0) {
                     bStatus = "LOW_STOCK";
                 }
 
@@ -190,7 +190,7 @@ public class UnifiedWarehouseService {
                 String pStatus = "AVAILABLE";
                 if (totalPartQty.compareTo(BigDecimal.ZERO) <= 0) {
                     pStatus = "OUT_OF_STOCK";
-                } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && totalPartQty.compareTo(minQty) < 0) {
+                } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && totalPartQty.compareTo(minQty) <= 0) {
                     pStatus = "LOW_STOCK";
                 }
 
@@ -341,7 +341,7 @@ public class UnifiedWarehouseService {
             totalQty = totalQty.add(qty);
             if (qty.compareTo(BigDecimal.ZERO) <= 0) {
                 outOfStockCount++;
-            } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && qty.compareTo(minQty) < 0) {
+            } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && qty.compareTo(minQty) <= 0) {
                 lowStockCount++;
             }
         }
@@ -352,7 +352,7 @@ public class UnifiedWarehouseService {
             totalQty = totalQty.add(qty);
             if (qty.compareTo(BigDecimal.ZERO) <= 0) {
                 outOfStockCount++;
-            } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && qty.compareTo(minQty) < 0) {
+            } else if (minQty.compareTo(BigDecimal.ZERO) > 0 && qty.compareTo(minQty) <= 0) {
                 lowStockCount++;
             }
         }
@@ -439,19 +439,27 @@ public class UnifiedWarehouseService {
 
     @Transactional
     public void adjustUnifiedItemStock(UUID id, String itemType, AdjustStockRequest req, UUID userId) {
+        if ("INVERTER".equalsIgnoreCase(itemType)) {
+            throw new BusinessException("Biến tần quản lý theo từng thiết bị riêng lẻ, không hỗ trợ điều chỉnh tồn kho hàng loạt", 400);
+        }
         if ("BOARD".equalsIgnoreCase(itemType)) {
             BoardItem b = boardItemRepository.findByIdAndIsDeletedFalse(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bo mạch với ID: " + id));
-            int newQty = req.amount() != null ? req.amount().intValue() : 1;
+            int newQty = req.amount() != null ? req.amount().intValue() : 0;
+            if (newQty < 0) {
+                throw new BusinessException("Số lượng tồn kho bo mạch không được âm", 400);
+            }
             b.setQuantity(newQty);
             if (req.storeLocationCode() != null && !req.storeLocationCode().trim().isEmpty()) {
-                b.setLocation(req.storeLocationCode().trim());
+                String locCode = req.storeLocationCode().trim();
+                b.setLocation(locCode);
+                storeLocationRepository.findByCodeIgnoreCaseAndIsDeletedFalse(locCode)
+                        .ifPresent(loc -> b.setCurrentLocationId(loc.getId()));
             }
-            if (newQty <= 0) {
-                b.setStatus(BoardStatus.CHECKED_OUT);
-            } else if (b.getStatus() == BoardStatus.CHECKED_OUT) {
+            if (newQty > 0 && b.getStatus() == BoardStatus.CHECKED_OUT) {
                 b.setStatus(BoardStatus.AVAILABLE);
             }
+            b.setUpdatedBy(userId);
             BoardItem savedBoard = boardItemRepository.save(b);
             warehouseService.checkAndNotifyLowStock(savedBoard);
         } else {

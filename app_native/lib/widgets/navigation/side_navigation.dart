@@ -153,7 +153,9 @@ class SideNavigation extends StatelessWidget {
                     badge: notificationBadge,
                   ),
                 const SizedBox(height: 16),
-                if (isExpanded && auth.can(AppPermission.viewEmployees))
+                if (isExpanded &&
+                    (auth.can(AppPermission.viewEmployees) ||
+                        auth.can(AppPermission.viewAttendanceReports)))
                   const _CategoryLabel('QU\u1EA2N L\u00DD'),
                 if (auth.can(AppPermission.viewEmployees))
                   _SideNavItem(
@@ -161,6 +163,14 @@ class SideNavigation extends StatelessWidget {
                     label: 'Qu\u1EA3n l\u00FD nh\u00E2n vi\u00EAn',
                     isSelected: currentIndex == MainTabs.employeeManagement,
                     onTap: () => onIndexChanged(MainTabs.employeeManagement),
+                    isExpanded: isExpanded,
+                  ),
+                if (auth.can(AppPermission.viewAttendanceReports))
+                  _SideNavItem(
+                    icon: LucideIcons.calendarCheck,
+                    label: 'B\u1EA3ng c\u00F4ng th\u00E1ng',
+                    isSelected: currentIndex == MainTabs.monthlyAttendance,
+                    onTap: () => onIndexChanged(MainTabs.monthlyAttendance),
                     isExpanded: isExpanded,
                   ),
                 const SizedBox(height: 16),
@@ -280,11 +290,50 @@ class _SideNavItem extends StatelessWidget {
           ),
           child: Row(
             children: [
-              AnimatedLucideIcon(
-                icon,
-                size: 20,
-                color: isSelected ? Colors.white : inactiveColor,
-                isActive: isSelected,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedLucideIcon(
+                    icon,
+                    size: 20,
+                    color: isSelected ? Colors.white : inactiveColor,
+                    isActive: isSelected,
+                  ),
+                  if (!isExpanded && visibleBadge)
+                    Positioned(
+                      top: -6,
+                      right: -8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 15,
+                          minHeight: 15,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected ? activeColor : AppColors.sidebarBg,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            badge!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w800,
+                              height: 1.0,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               if (isExpanded) ...[
                 const SizedBox(width: 8),

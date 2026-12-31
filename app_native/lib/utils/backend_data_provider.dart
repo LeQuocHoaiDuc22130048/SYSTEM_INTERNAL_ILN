@@ -45,6 +45,9 @@ class BackendDataProvider extends ChangeNotifier {
   EmployeeHistoryData? myAttendanceHistory;
   MyTodayAttendance? myTodayAttendance;
   bool isLoadingMyAttendance = false;
+  MonthlyAttendanceData? monthlyAttendance;
+  bool isLoadingMonthlyAttendance = false;
+  String? monthlyAttendanceError;
   bool isLoadingBanners = false;
 
   bool isLoading = false;
@@ -73,6 +76,9 @@ class BackendDataProvider extends ChangeNotifier {
     myAttendanceHistory = null;
     myTodayAttendance = null;
     isLoadingMyAttendance = false;
+    monthlyAttendance = null;
+    isLoadingMonthlyAttendance = false;
+    monthlyAttendanceError = null;
     isLoadingBanners = false;
     isLoading = false;
     error = null;
@@ -387,6 +393,107 @@ class BackendDataProvider extends ChangeNotifier {
       ).map(AttendanceRecord.fromJson).toList();
     }
     if (notify) notifyListeners();
+  }
+
+  Future<MonthlyAttendanceData?> loadMonthlyAttendance({
+    required int year,
+    required int month,
+    bool notify = true,
+  }) async {
+    isLoadingMonthlyAttendance = true;
+    monthlyAttendanceError = null;
+    if (notify) notifyListeners();
+
+    try {
+      final data = await api.get(
+        '/api/attendance/monthly',
+        queryParameters: {'year': year, 'month': month},
+      );
+      if (data is Map<String, dynamic>) {
+        monthlyAttendance = MonthlyAttendanceData.fromJson(
+          data,
+          year: year,
+          month: month,
+        );
+      } else if (data is Map) {
+        monthlyAttendance = MonthlyAttendanceData.fromJson(
+          Map<String, dynamic>.from(data),
+          year: year,
+          month: month,
+        );
+      } else {
+        monthlyAttendance = MonthlyAttendanceData(
+          year: year,
+          month: month,
+          employees: const [],
+        );
+      }
+      return monthlyAttendance;
+    } on ApiException catch (e) {
+      monthlyAttendanceError = e.message;
+      rethrow;
+    } catch (_) {
+      monthlyAttendanceError = 'Không thể tải bảng chấm công tháng $month/$year.';
+      rethrow;
+    } finally {
+      isLoadingMonthlyAttendance = false;
+      if (notify) notifyListeners();
+    }
+  }
+
+  Future<EmployeeHistoryData> fetchEmployeeMonthlyLogs(
+    String employeeId, {
+    required int year,
+    required int month,
+  }) async {
+    final data = await api.get(
+      '/api/attendance/$employeeId/logs',
+      queryParameters: {'year': year, 'month': month},
+    );
+    if (data is Map<String, dynamic>) {
+      return EmployeeHistoryData.fromJson(data);
+    }
+    if (data is Map) {
+      return EmployeeHistoryData.fromJson(Map<String, dynamic>.from(data));
+    }
+    throw ApiException(500, 'Dữ liệu lịch sử chấm công không hợp lệ.');
+  }
+
+  Future<void> saveManualAttendanceRecord({
+    required String employeeId,
+    required String type,
+    required String checkTimeIso,
+    required String note,
+  }) async {
+    await api.post(
+      '/api/v1/attendance/manual',
+      body: {
+        'employeeId': employeeId,
+        'type': type,
+        'checkTime': checkTimeIso,
+        'note': note,
+      },
+    );
+  }
+
+  Future<void> updateAttendanceRecord({
+    required String recordId,
+    required String checkTimeIso,
+    required String note,
+    bool isValid = true,
+  }) async {
+    await api.put(
+      '/api/v1/attendance/records/$recordId',
+      body: {
+        'checkTime': checkTimeIso,
+        'isValid': isValid,
+        'note': note,
+      },
+    );
+  }
+
+  Future<void> deleteAttendanceRecord(String recordId) async {
+    await api.delete('/api/v1/attendance/records/$recordId');
   }
 
   Future<void> loadMyTodayAttendance({bool notify = true}) async {

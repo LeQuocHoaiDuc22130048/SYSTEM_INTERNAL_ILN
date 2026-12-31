@@ -510,7 +510,7 @@ public class AppUpdateService {
         }
     }
 
-    private String buildReleaseFilename(String platform, String channel, String version) {
+    public String buildReleaseFilename(String platform, String channel, String version) {
         String cleanVersion = version.trim().replaceAll("[^0-9.]", "");
         String ext = "IOS".equalsIgnoreCase(platform) ? ".ipa" : ".apk";
         String channelSuffix = (channel == null || "PRODUCTION".equalsIgnoreCase(channel.trim()))

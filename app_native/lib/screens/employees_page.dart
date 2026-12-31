@@ -11,6 +11,7 @@ import '../utils/auth_provider.dart';
 import '../utils/backend_data_provider.dart';
 import '../widgets/modal_top_bar.dart';
 import 'attendance_screen.dart';
+import 'employee_monthly_detail_page.dart';
 
 class EmployeesPage extends StatefulWidget {
   const EmployeesPage({super.key});
@@ -538,6 +539,9 @@ class _EmployeeDetailSheet extends StatelessWidget {
     final canEnrollFace =
         !Platform.isIOS &&
         context.watch<AuthProvider>().can(AppPermission.enrollEmployeeFace);
+    final canViewMonthlyAttendance = context.watch<AuthProvider>().can(
+      AppPermission.viewAttendanceReports,
+    );
 
     return Container(
       constraints: BoxConstraints(
@@ -682,6 +686,37 @@ class _EmployeeDetailSheet extends StatelessWidget {
                     const SizedBox(height: 24),
 
                     // Actions
+                    if (canViewMonthlyAttendance) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('employee-detail-monthly-btn'),
+                          onPressed: () {
+                            final now = DateTime.now();
+                            final nav = Navigator.of(context);
+                            nav.pop();
+                            nav.push(
+                              MaterialPageRoute(
+                                builder: (_) => EmployeeMonthlyDetailPage(
+                                  employeeId: user.id,
+                                  employeeName: user.name,
+                                  employeeCode: user.employeeId,
+                                  department: user.department ?? '',
+                                  initialYear: now.year,
+                                  initialMonth: now.month,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.calendar_month_outlined),
+                          label: const Text('Xem chấm công theo tháng'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (canEnrollFace) ...[
                       SizedBox(
                         width: double.infinity,

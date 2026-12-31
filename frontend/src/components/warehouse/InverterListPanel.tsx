@@ -28,34 +28,7 @@ interface InverterListPanelProps {
   setActiveSubTab: (tab: 'INVENTORY' | 'TRANSFERS') => void;
 }
 
-export const getInverterStatusMeta = (status: string) => {
-  switch (status) {
-    case 'AVAILABLE':
-      return { label: 'Sẵn sàng', bg: '#dcfce7', color: '#15803d', border: '#86efac' };
-    case 'CHECKED_OUT':
-      return { label: 'Đang xuất / mượn', bg: '#ffedd5', color: '#c2410c', border: '#fdba74' };
-    case 'MAINTENANCE':
-      return { label: 'Bảo trì / Kiểm tra', bg: '#fef3c7', color: '#b45309', border: '#fcd34d' };
-    case 'SOLD':
-      return { label: 'Đã bán', bg: '#e0e7ff', color: '#4338ca', border: '#a5b4fc' };
-    case 'SCRAPPED':
-      return { label: 'Đã thanh lý', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
-    default:
-      return { label: status, bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
-  }
-};
-
-export const getInverterConditionLabel = (cond: string) => {
-  switch (cond) {
-    case 'NEW': return 'Mới 100%';
-    case 'LIKENEW': return 'Likenew';
-    case 'REPAIRED': return 'Đã sửa chữa';
-    case 'USED': return 'Đã sử dụng';
-    case 'FAULTY': return 'Đang lỗi';
-    case 'SCRAP': return 'Xác máy';
-    default: return cond;
-  }
-};
+import { getInverterStatusMeta, getInverterConditionLabel } from './inverterUtils';
 
 export const InverterListPanel: React.FC<InverterListPanelProps> = ({
   inverters,
@@ -99,24 +72,12 @@ export const InverterListPanel: React.FC<InverterListPanelProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       {/* Sub-tabs: Danh sách Kho vs Yêu cầu chuyển kho */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
+      <div className="w-inverter-subtabs-bar">
+        <div className="w-inverter-subtabs">
           <button
             type="button"
             onClick={() => setActiveSubTab('INVENTORY')}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: activeSubTab === 'INVENTORY' ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-              backgroundColor: activeSubTab === 'INVENTORY' ? '#e0f2fe' : '#ffffff',
-              color: activeSubTab === 'INVENTORY' ? '#0369a1' : '#334155',
-              fontWeight: 700,
-              fontSize: '0.86rem',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            className={`w-inverter-subtab-btn ${activeSubTab === 'INVENTORY' ? 'active' : ''}`}
           >
             <Zap size={15} />
             Biến tần trong kho ({inverters.length})
@@ -124,35 +85,12 @@ export const InverterListPanel: React.FC<InverterListPanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveSubTab('TRANSFERS')}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '8px',
-              border: activeSubTab === 'TRANSFERS' ? '1.5px solid #d97706' : '1px solid #cbd5e1',
-              backgroundColor: activeSubTab === 'TRANSFERS' ? '#fef3c7' : '#ffffff',
-              color: activeSubTab === 'TRANSFERS' ? '#b45309' : '#334155',
-              fontWeight: 700,
-              fontSize: '0.86rem',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            className={`w-inverter-subtab-btn ${activeSubTab === 'TRANSFERS' ? 'active-transfer' : ''}`}
           >
             <Clock size={15} />
             Yêu cầu chuyển qua kho
             {pendingTransfersCount > 0 && (
-              <span
-                style={{
-                  backgroundColor: '#ef4444',
-                  color: '#ffffff',
-                  borderRadius: '999px',
-                  padding: '1px 7px',
-                  fontSize: '0.75rem',
-                  fontWeight: 800,
-                }}
-              >
-                {pendingTransfersCount}
-              </span>
+              <span className="w-subtab-badge">{pendingTransfersCount}</span>
             )}
           </button>
         </div>

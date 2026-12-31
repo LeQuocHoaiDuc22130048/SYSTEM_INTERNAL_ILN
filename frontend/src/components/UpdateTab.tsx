@@ -27,6 +27,10 @@ import {
 import { getAuthHeaders } from '../utils/auth';
 import './UpdateTab.css';
 
+function createChunkUploadId(): string {
+  return `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 interface AppUpdate {
   id: string;
   version: string;
@@ -414,7 +418,7 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ showToast, refreshTrigger 
         // Tải lên theo phân đoạn 4 MB để không bị chặn dung lượng (Cloudflare/Nginx) và luôn có thanh tiến trình
         const totalSize = selectedFile.size;
         const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE_BYTES));
-        const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        const uploadId = createChunkUploadId();
         activeUploadIdRef.current = uploadId;
         const totalMb = (totalSize / (1024 * 1024)).toFixed(1);
 

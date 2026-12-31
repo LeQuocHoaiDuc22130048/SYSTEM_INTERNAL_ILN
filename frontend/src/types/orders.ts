@@ -79,22 +79,43 @@ export interface TimelineEvent {
 }
 
 
+export interface RepairOrderStats {
+  totalOrders: number;
+  pendingOrders: number;
+  checkingOrders: number;
+  inProgressOrders: number;
+  completedOrders: number;
+  deliveredOrders: number;
+  cancelledOrders: number;
+  returnedOrders: number;
+  byStatus: Record<string, number>;
+}
+
 export interface OrdersTabProps {
   showToast: (msg: string) => void;
   currentUser?: UserInfo | null;
 }
 
-/** Trả về true nếu đơn sửa chữa chưa được khách hàng xác nhận và chưa kết thúc/hủy/trả hàng. */
+/**
+ * Trả về true chỉ khi đơn đang ở bước kiểm tra/sửa chữa và có trạng thái
+ * confirmationStatus === 'PENDING_CUSTOMER' rõ ràng từ backend.
+ */
 export function isOrderAwaitingCustomerConfirmation(order: {
   status?: string | null;
   confirmationStatus?: string | null;
 }): boolean {
   const status = (order.status || '').trim().toUpperCase();
-  if (status === 'DELIVERED' || status === 'CANCELLED' || status === 'RETURNED') {
+  if (
+    !status ||
+    status === 'PENDING' ||
+    status === 'WAITING_FOR_CHECK' ||
+    status === 'COMPLETED' ||
+    status === 'DELIVERED' ||
+    status === 'CANCELLED' ||
+    status === 'RETURNED'
+  ) {
     return false;
   }
-  const confirmationStatus = (order.confirmationStatus || 'PENDING_CUSTOMER')
-    .trim()
-    .toUpperCase();
-  return confirmationStatus === '' || confirmationStatus === 'PENDING_CUSTOMER';
+  const confirmationStatus = (order.confirmationStatus || '').trim().toUpperCase();
+  return confirmationStatus === 'PENDING_CUSTOMER';
 }

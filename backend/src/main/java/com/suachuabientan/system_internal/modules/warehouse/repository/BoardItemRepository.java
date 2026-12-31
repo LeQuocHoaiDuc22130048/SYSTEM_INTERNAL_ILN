@@ -2,9 +2,11 @@ package com.suachuabientan.system_internal.modules.warehouse.repository;
 
 import com.suachuabientan.system_internal.modules.warehouse.entity.BoardItem;
 import com.suachuabientan.system_internal.modules.warehouse.enums.BoardStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,10 @@ public interface BoardItemRepository extends JpaRepository<BoardItem, UUID> {
     Optional<BoardItem> findByQrCodeAndIsDeletedFalse(String qrCode);
 
     Optional<BoardItem> findByIdAndIsDeletedFalse(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM BoardItem b WHERE b.id = :id AND b.isDeleted = false")
+    Optional<BoardItem> findByIdForUpdate(@Param("id") UUID id);
 
 
     boolean existsByQrCodeAndIsDeletedFalse(String qrCode);

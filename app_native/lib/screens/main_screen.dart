@@ -21,6 +21,7 @@ import '../widgets/navigation/mobile_dashboard_app_bar.dart';
 import '../widgets/navigation/mobile_navigation_bar.dart';
 import '../widgets/navigation/side_navigation.dart';
 import '../widgets/app_quick_actions.dart';
+import 'admin_monthly_attendance_page.dart';
 import 'attendance_only_page.dart';
 import 'attendance_screen.dart';
 import 'customer_portal_mobile_page.dart';
@@ -31,7 +32,9 @@ import 'employee_management_page.dart';
 import 'messages_page.dart';
 import 'notifications_page.dart';
 import 'profile_page.dart';
+import 'quotation_management_page.dart';
 import 'repair_orders_page.dart';
+import 'service_requests_admin_page.dart';
 import 'warehouse_page.dart';
 
 class MainScreen extends StatefulWidget {
@@ -48,6 +51,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   bool _isSidebarExpanded = true;
   bool _contentForward = true;
   String? _targetRepairOrderId;
+  String? _targetQuotationId;
   int _targetEmployeeManagementTabIndex = 0;
 
   late final List<Widget?> _pages;
@@ -159,7 +163,13 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(context.read<AuthProvider>().loadMe());
+      final auth = context.read<AuthProvider>();
+      unawaited(auth.loadMe());
+      if (auth.isAuthenticated &&
+          !auth.isCustomer &&
+          auth.can(AppPermission.useMessages)) {
+        unawaited(context.read<ChatProvider>().loadConversations());
+      }
     }
   }
 
@@ -171,6 +181,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return DashboardPage(onNavigateToTab: _setCurrentIndex);
       case MainTabs.repairOrders:
         return RepairOrdersPage(targetOrderId: _targetRepairOrderId);
+      case MainTabs.quotations:
+        return QuotationManagementPage(targetQuotationId: _targetQuotationId);
       case MainTabs.warehouse:
         return const WarehousePage();
       case MainTabs.attendance:
@@ -193,6 +205,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return EmployeeManagementPage(
           initialTabIndex: _targetEmployeeManagementTabIndex,
         );
+      case MainTabs.monthlyAttendance:
+        return const AdminMonthlyAttendancePage();
+      case MainTabs.serviceRequests:
+        return const ServiceRequestsAdminPage();
       case MainTabs.customers:
         return const CustomersPage();
       case MainTabs.profile:
@@ -234,6 +250,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (index == MainTabs.repairOrders) {
         _targetRepairOrderId = refId;
         _pages[MainTabs.repairOrders] = RepairOrdersPage(targetOrderId: refId);
+      } else if (index == MainTabs.quotations) {
+        _targetQuotationId = refId;
+        _pages[MainTabs.quotations] = QuotationManagementPage(
+          targetQuotationId: refId,
+        );
       } else if (index == MainTabs.employeeManagement) {
         _targetEmployeeManagementTabIndex = subTabIndex ?? 0;
         _pages[MainTabs.employeeManagement] = EmployeeManagementPage(

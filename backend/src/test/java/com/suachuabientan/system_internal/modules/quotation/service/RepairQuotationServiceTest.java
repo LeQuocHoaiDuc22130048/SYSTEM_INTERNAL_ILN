@@ -569,4 +569,65 @@ class RepairQuotationServiceTest {
         verify(notificationService, times(1)).sendToUser(
                 eq(customerUserId), eq(NotificationType.QUOTATION_SENT), any(), any(), eq("REPAIR_QUOTATION"), any(), eq(true));
     }
+
+    @Test
+    void createQuotation_singlePaidWarrantyOption_includesWarrantyFeeInEstimatedTotal() {
+        UUID orderId = UUID.randomUUID();
+        RepairOrder order = RepairOrder.builder()
+                .orderCode("RO-20261224-009")
+                .deviceName("Growatt MIN 5000TL-X")
+                .serialNumber("SN-GRW-5K")
+                .customerId(customerId)
+                .customerName("Anh Quang Solar")
+                .status(RepairStatus.CHECKED)
+                .receivedBy(staffId)
+                .receivedAt(Instant.now())
+                .build();
+        order.setId(orderId);
+
+        when(repairOrderRepository.findByIdAndIsDeletedFalse(orderId)).thenReturn(Optional.of(order));
+        when(quotationItemRepository.findOrderIdsWithActiveQuotations(any(), any())).thenReturn(List.of());
+        when(customerRepository.findByIdAndIsDeletedFalse(customerId)).thenReturn(Optional.of(customer));
+        when(quotationRepository.existsByQuoteCode(any())).thenReturn(false);
+        when(quotationRepository.save(any())).thenAnswer(inv -> {
+            RepairQuotation q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(UUID.randomUUID());
+            q.getItems().forEach(i -> {
+                if (i.getId() == null) i.setId(UUID.randomUUID());
+            });
+            return q;
+        });
+
+        CreateQuotationRequest request = new CreateQuotationRequest(
+                customerId,
+                "Báo giá kèm bảo hành 1 năm",
+                null,
+                null,
+                false,
+                List.of(
+                        new CreateQuotationItemRequest(
+                                orderId,
+                                List.of(new DiagnosedErrorDto("Chập IGBT", "HIGH")),
+                                List.of(new QuotationLineItemRequest("Thay IGBT", 1, new BigDecimal("2950000"))),
+                                List.of(new WarrantyOptionDto(
+                                        "EXTENDED_12M",
+                                        "Bảo hành 1 năm",
+                                        "Bảo vệ toàn diện linh kiện",
+                                        12,
+                                        new BigDecimal("500000")
+                                ))
+                        )
+                )
+        );
+
+        QuotationResponse response = service.createQuotation(request, staffId);
+
+        assertEquals(1, response.items().size());
+        assertEquals(1, response.items().get(0).warrantyOptions().size());
+        assertEquals("EXTENDED_12M", response.items().get(0).selectedWarrantyCode());
+        assertEquals(0, new BigDecimal("2950000").compareTo(response.items().get(0).baseCost()));
+        assertEquals(0, new BigDecimal("500000").compareTo(response.items().get(0).warrantyFee()));
+        assertEquals(0, new BigDecimal("3450000").compareTo(response.items().get(0).finalAmount()));
+        assertEquals(0, new BigDecimal("3450000").compareTo(response.totalEstimatedAmount()));
+    }
 }

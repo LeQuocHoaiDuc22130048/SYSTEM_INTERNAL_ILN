@@ -1283,6 +1283,30 @@
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
 }
 
+.infinite-scroll-more-box {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-load-more-orders {
+  padding: 6px 16px;
+  border-radius: 99px;
+  border: 1px solid var(--color-primary, #2563eb);
+  background: var(--color-card);
+  color: var(--color-primary, #2563eb);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-load-more-orders:hover {
+  background: var(--color-primary, #2563eb);
+  color: #ffffff;
+}
+
 .end-list-text {
   opacity: 0.75;
   font-style: italic;

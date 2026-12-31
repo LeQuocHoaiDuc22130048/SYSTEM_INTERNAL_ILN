@@ -177,7 +177,7 @@ public class WarehouseService {
     @Transactional
     public void delete(UUID id, UUID deletedByUserId) {
         BoardItem item = findBoardById(id);
-        if (item.isCheckedOut())
+        if (item.isCheckedOut() || boardCheckoutRepository.findActiveByBoardItemId(item.getId()).isPresent())
             throw new BusinessException("Không thể xóa bo mạch đang được mượn");
         item.softDelete(deletedByUserId);
         boardItemRepository.save(item);
@@ -195,27 +195,23 @@ public class WarehouseService {
         BoardItem item = boardItemRepository.findByQrCodeAndIsDeletedFalse(qrCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bo mạch với QR: " + qrCode));
 
-        QrScanResponse.HolderInfo holderInfo = null;
-
-        if (item.isCheckedOut()) {
-            holderInfo = boardCheckoutRepository
-                    .findActiveByBoardItemId(item.getId())
-                    .map(checkout -> {
-                        UserEntity holder = userRepository.findByIdAndIsDeletedFalse(checkout.getTakenBy())
-                                .orElse(null);
-                        return new QrScanResponse.HolderInfo(
-                                checkout.getTakenBy(),
-                                holder != null ? holder.getFullName() : "Không xác định",
-                                holder != null ? holder.getEmployeeCode() : null,
-                                holder != null ? holder.getAvatarUrl() : null,
-                                checkout.getTakenAt(),
-                                null, // orderCode — TODO: thêm sau khi có RepairOrder module
-                                checkout.getQuantity(),
-                                checkout.getRepairBrand()
-                        );
-                    })
-                    .orElse(null);
-        }
+        QrScanResponse.HolderInfo holderInfo = boardCheckoutRepository
+                .findActiveByBoardItemId(item.getId())
+                .map(checkout -> {
+                    UserEntity holder = userRepository.findByIdAndIsDeletedFalse(checkout.getTakenBy())
+                            .orElse(null);
+                    return new QrScanResponse.HolderInfo(
+                            checkout.getTakenBy(),
+                            holder != null ? holder.getFullName() : "Không xác định",
+                            holder != null ? holder.getEmployeeCode() : null,
+                            holder != null ? holder.getAvatarUrl() : null,
+                            checkout.getTakenAt(),
+                            null, // orderCode — TODO: thêm sau khi có RepairOrder module
+                            checkout.getQuantity(),
+                            checkout.getRepairBrand()
+                    );
+                })
+                .orElse(null);
         return new QrScanResponse(
                 item.getId(),
                 item.getQrCode(),
@@ -249,7 +245,9 @@ public class WarehouseService {
      */
     @Transactional
     public CheckoutResponse checkout(UUID boardItemId, CheckoutRequest request, UUID userId) {
-        BoardItem item = findBoardById(boardItemId);
+        BoardItem item = boardItemRepository.findByIdForUpdate(boardItemId)
+                .or(() -> boardItemRepository.findByIdAndIsDeletedFalse(boardItemId))
+                .orElseThrow(() -> new ResourceNotFoundException(STR."Không tìm thấy bo mạch: \{boardItemId}"));
 
         // Chỉ cho phép lấy khi ở trạng thái AVAILABLE hoặc CHECKED_OUT và còn hàng trong kho
         if (item.getStatus() != BoardStatus.AVAILABLE && item.getStatus() != BoardStatus.CHECKED_OUT)
@@ -469,29 +467,25 @@ public class WarehouseService {
     }
 
     private BoardItemResponse toResponse(BoardItem item) {
-        BoardItemResponse.ActiveCheckoutInfo activeCheckout = null;
-
-        if (item.isCheckedOut()) {
-            activeCheckout = boardCheckoutRepository
-                    .findActiveByBoardItemId(item.getId())
-                    .map(checkout -> {
-                        UserEntity holder = userRepository
-                                .findByIdAndIsDeletedFalse(checkout.getTakenBy())
-                                .orElse(null);
-                        return new BoardItemResponse.ActiveCheckoutInfo(
-                                checkout.getId(),
-                                checkout.getTakenBy(),
-                                holder != null ? holder.getFullName() : "Không xác định",
-                                holder != null ? holder.getEmployeeCode() : null,
-                                checkout.getTakenAt(),
-                                checkout.getRepairOrderId(),
-                                null, // orderCode — TODO
-                                checkout.getQuantity(),
-                                checkout.getRepairBrand()
-                        );
-                    })
-                    .orElse(null);
-        }
+        BoardItemResponse.ActiveCheckoutInfo activeCheckout = boardCheckoutRepository
+                .findActiveByBoardItemId(item.getId())
+                .map(checkout -> {
+                    UserEntity holder = userRepository
+                            .findByIdAndIsDeletedFalse(checkout.getTakenBy())
+                            .orElse(null);
+                    return new BoardItemResponse.ActiveCheckoutInfo(
+                            checkout.getId(),
+                            checkout.getTakenBy(),
+                            holder != null ? holder.getFullName() : "Không xác định",
+                            holder != null ? holder.getEmployeeCode() : null,
+                            checkout.getTakenAt(),
+                            checkout.getRepairOrderId(),
+                            null, // orderCode — TODO
+                            checkout.getQuantity(),
+                            checkout.getRepairBrand()
+                    );
+                })
+                .orElse(null);
 
         return new BoardItemResponse(
                 item.getId(),

@@ -51,6 +51,10 @@ test('new feature tabs require their dedicated permissions', () => {
 
   assert.equal(tabMod.exports.canAccessTab({ role: 'MANAGER', permissions: ['BANNER_VIEW'] }, 'services'), false);
   assert.equal(tabMod.exports.canAccessTab({ role: 'MANAGER', permissions: ['SERVICE_CATALOG_VIEW'] }, 'services'), true);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'EMPLOYEE', permissions: ['REPAIR_VIEW'] }, 'service-requests'), false);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'MANAGER', permissions: ['BANNER_VIEW'] }, 'service-requests'), false);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'MANAGER', permissions: ['SERVICE_CATALOG_VIEW'] }, 'service-requests'), true);
+  assert.equal(tabMod.exports.canAccessTab({ role: 'MANAGER', permissions: ['CUSTOMER_REQUEST_REVIEW'] }, 'service-requests'), true);
   assert.equal(tabMod.exports.canAccessTab({ role: 'ADMIN', permissions: ['PERMISSION_VIEW'] }, 'media-cleanup'), false);
   assert.equal(tabMod.exports.canAccessTab({ role: 'ADMIN', permissions: ['MEDIA_CLEANUP_MANAGE'] }, 'media-cleanup'), true);
   assert.equal(tabMod.exports.canAccessTab({ role: 'ADMIN', permissions: ['PERMISSION_VIEW'] }, 'notifications'), false);

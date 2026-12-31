@@ -13,6 +13,7 @@ import com.suachuabientan.system_internal.modules.repair.dto.request.PublishCust
 import com.suachuabientan.system_internal.modules.repair.dto.request.PublishCustomerUpdateRequest;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairCustomerMedia;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairCustomerUpdate;
+import com.suachuabientan.system_internal.modules.repair.entity.RepairDevice;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairImage;
 import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
 import com.suachuabientan.system_internal.modules.repair.enums.RepairStatus;
@@ -550,6 +551,93 @@ class CustomerPortalServiceTest {
                 .thenReturn(List.of());
 
         assertThrows(ResourceNotFoundException.class, () -> service.lookupInverterBySerial("SN-UNKNOWN"));
+    }
+
+    @Test
+    void getMyActiveWarranties_returnsOnlyDevicesStillUnderWarrantyAndExcludesExpiredOrCancelled() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.LocalDate today = java.time.LocalDate.now(vnZone);
+
+        CustomerAccount account = CustomerAccount.builder()
+                .userId(userId)
+                .customerId(customerId)
+                .contactName("Nguyễn Văn A")
+                .active(true)
+                .build();
+
+        RepairOrder activeOrder = RepairOrder.builder()
+                .orderCode("RO-20261201-010")
+                .deviceName("Biến tần Yaskawa A1000")
+                .customerId(customerId)
+                .customerName("Công ty ABC")
+                .status(RepairStatus.DELIVERED)
+                .receivedAt(Instant.now().minusSeconds(86400 * 30L))
+                .deliveredAt(Instant.now().minusSeconds(86400 * 20L))
+                .underWarranty(true)
+                .build();
+        activeOrder.setId(UUID.randomUUID());
+
+        RepairDevice activeDev = RepairDevice.builder()
+                .id(UUID.randomUUID())
+                .order(activeOrder)
+                .deviceName("Yaskawa A1000 15kW")
+                .deviceType("A1000")
+                .serialNumber("SN-ACT-01")
+                .underWarranty(true)
+                .warrantyExpiry(today.plusDays(45))
+                .status(RepairStatus.DELIVERED)
+                .build();
+
+        RepairDevice expiredDev = RepairDevice.builder()
+                .id(UUID.randomUUID())
+                .order(activeOrder)
+                .deviceName("Yaskawa V1000 7.5kW")
+                .deviceType("V1000")
+                .serialNumber("SN-EXP-02")
+                .underWarranty(true)
+                .warrantyExpiry(today.minusDays(5))
+                .status(RepairStatus.DELIVERED)
+                .build();
+
+        RepairOrder cancelledOrder = RepairOrder.builder()
+                .orderCode("RO-20261201-011")
+                .deviceName("Delta VFD-E")
+                .customerId(customerId)
+                .customerName("Công ty ABC")
+                .status(RepairStatus.CANCELLED)
+                .receivedAt(Instant.now())
+                .underWarranty(true)
+                .build();
+        cancelledOrder.setId(UUID.randomUUID());
+
+        RepairOrder pendingUnflaggedOrder = RepairOrder.builder()
+                .orderCode("RO-20261220-012")
+                .deviceName("Siemens G120")
+                .customerId(customerId)
+                .customerName("Công ty ABC")
+                .status(RepairStatus.PENDING)
+                .receivedAt(Instant.now())
+                .underWarranty(false)
+                .build();
+        pendingUnflaggedOrder.setId(UUID.randomUUID());
+
+        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId))
+                .thenReturn(Optional.of(account));
+        when(repairOrderRepository.findByCustomerIdAndIsDeletedFalseOrderByReceivedAtDesc(customerId))
+                .thenReturn(List.of(activeOrder, cancelledOrder, pendingUnflaggedOrder));
+        when(repairDeviceRepository.findByOrderIdIn(anyList()))
+                .thenReturn(List.of(activeDev, expiredDev));
+
+        var result = service.getMyActiveWarranties(userId);
+
+        assertEquals(1, result.size());
+        var item = result.get(0);
+        assertEquals(activeDev.getId(), item.deviceId());
+        assertEquals("Yaskawa A1000 15kW", item.deviceName());
+        assertEquals("SN-ACT-01", item.serialNumber());
+        assertEquals("BH-RO-20261201-010", item.warrantyCode());
+        assertEquals(today.plusDays(45), item.warrantyExpiry());
+        assertEquals(45L, item.daysRemaining());
     }
 }
 

@@ -134,4 +134,67 @@ class RepairServiceBatchOptimizationTest {
         assertEquals(3, summary.boardStats().maintenanceBoards());
         assertEquals(3, summary.orders().size());
     }
+
+    @Test
+    void getOrderStatsCountsAllStatusesSeparatelyAndRespectsStaffScope() {
+        RepairOrderRepository orderRepo = mock(RepairOrderRepository.class);
+        RepairService service = new RepairService(
+                orderRepo,
+                mock(RepairDeviceRepository.class),
+                mock(RepairImageRepository.class),
+                mock(RepairTimelineRepository.class),
+                mock(UserRepository.class),
+                mock(OrderCodeGenerator.class),
+                mock(NotificationService.class),
+                mock(RepairMediaStorageService.class),
+                mock(CustomerService.class));
+
+        when(orderRepo.countOrdersGroupedByStatus(isNull())).thenReturn(List.of(
+                new Object[]{"PENDING", 17L},
+                new Object[]{"WAITING_FOR_CHECK", 3L},
+                new Object[]{"CHECKING", 5L},
+                new Object[]{"CHECKED", 2L},
+                new Object[]{"IN_PROGRESS", 11L},
+                new Object[]{"COMPLETED", 8L},
+                new Object[]{"DELIVERED", 4L},
+                new Object[]{"CANCELLED", 1L},
+                new Object[]{"RETURNED", 2L}
+        ));
+
+        var adminAccount = new UserEntity();
+        adminAccount.setId(UUID.randomUUID());
+        adminAccount.setUsername("manager");
+        adminAccount.setRole(com.suachuabientan.system_internal.modules.auth.enums.UserRole.MANAGER);
+        adminAccount.setStatus(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE);
+        var managerPrincipal = new com.suachuabientan.system_internal.security.model.CustomUserDetails(adminAccount);
+
+        var stats = service.getOrderStats(managerPrincipal);
+
+        assertEquals(53L, stats.totalOrders());
+        assertEquals(20L, stats.pendingOrders());
+        assertEquals(7L, stats.checkingOrders());
+        assertEquals(11L, stats.inProgressOrders());
+        assertEquals(8L, stats.completedOrders(), "COMPLETED must not include DELIVERED");
+        assertEquals(4L, stats.deliveredOrders());
+        assertEquals(1L, stats.cancelledOrders());
+        assertEquals(2L, stats.returnedOrders());
+        verify(orderRepo).countOrdersGroupedByStatus(isNull());
+
+        UUID staffId = UUID.randomUUID();
+        var staffAccount = new UserEntity();
+        staffAccount.setId(staffId);
+        staffAccount.setUsername("tech");
+        staffAccount.setRole(com.suachuabientan.system_internal.modules.auth.enums.UserRole.TECHNICIAN);
+        staffAccount.setStatus(com.suachuabientan.system_internal.modules.auth.enums.UserStatus.ACTIVE);
+        var staffPrincipal = new com.suachuabientan.system_internal.security.model.CustomUserDetails(staffAccount);
+
+        when(orderRepo.countOrdersGroupedByStatus(staffId.toString())).thenReturn(List.<Object[]>of(
+                new Object[]{"IN_PROGRESS", 2L}
+        ));
+
+        var staffStats = service.getOrderStats(staffPrincipal);
+        assertEquals(2L, staffStats.totalOrders());
+        assertEquals(2L, staffStats.inProgressOrders());
+        verify(orderRepo).countOrdersGroupedByStatus(staffId.toString());
+    }
 }

@@ -1,23 +1,16 @@
 package com.suachuabientan.system_internal.modules.customer.service;
 
-import com.suachuabientan.system_internal.common.exception.BusinessException;
 import com.suachuabientan.system_internal.modules.auth.entity.UserEntity;
 import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
 import com.suachuabientan.system_internal.modules.auth.enums.UserStatus;
 import com.suachuabientan.system_internal.modules.auth.repository.UserRepository;
-import com.suachuabientan.system_internal.modules.customer.dto.CustomerAccountProfileResponse;
+import com.suachuabientan.system_internal.modules.customer.dto.CustomerAccountResponse;
 import com.suachuabientan.system_internal.modules.customer.dto.CustomerMergeResponse;
-import com.suachuabientan.system_internal.modules.customer.dto.LinkExistingCustomerProfileRequest;
 import com.suachuabientan.system_internal.modules.customer.entity.Customer;
 import com.suachuabientan.system_internal.modules.customer.entity.CustomerAccount;
 import com.suachuabientan.system_internal.modules.customer.enums.CustomerType;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerAccountRepository;
 import com.suachuabientan.system_internal.modules.customer.repository.CustomerRepository;
-import com.suachuabientan.system_internal.modules.notification.service.NotificationService;
-import com.suachuabientan.system_internal.modules.repair.entity.RepairOrder;
-import com.suachuabientan.system_internal.modules.repair.repository.*;
-import com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService;
-import com.suachuabientan.system_internal.modules.auth.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,19 +31,9 @@ class CustomerLinkAndMergeServiceTest {
 
     @Mock private CustomerAccountRepository customerAccountRepository;
     @Mock private CustomerRepository customerRepository;
-    @Mock private RepairOrderRepository repairOrderRepository;
-    @Mock private RepairDeviceRepository repairDeviceRepository;
-    @Mock private RepairCustomerUpdateRepository repairCustomerUpdateRepository;
-    @Mock private RepairCustomerMediaRepository repairCustomerMediaRepository;
-    @Mock private RepairImageRepository repairImageRepository;
-    @Mock private RepairTimelineRepository repairTimelineRepository;
-    @Mock private AuthService authService;
     @Mock private UserRepository userRepository;
-    @Mock private RepairMediaStorageService repairMediaStorageService;
-    @Mock private NotificationService notificationService;
     @Mock private JdbcTemplate jdbcTemplate;
 
-    private CustomerPortalService portalService;
     private CustomerMergeService mergeService;
 
     @BeforeEach
@@ -61,29 +44,15 @@ class CustomerLinkAndMergeServiceTest {
                 userRepository,
                 jdbcTemplate
         );
-        portalService = new CustomerPortalService(
-                customerAccountRepository,
-                customerRepository,
-                repairOrderRepository,
-                repairDeviceRepository,
-                repairCustomerUpdateRepository,
-                repairCustomerMediaRepository,
-                repairImageRepository,
-                repairTimelineRepository,
-                authService,
-                userRepository,
-                repairMediaStorageService
-        );
-        portalService.setNotificationService(notificationService);
-        portalService.setCustomerMergeService(mergeService);
     }
 
     @Test
-    void linkExistingProfile_verifiesPhoneAndOrderCode_movesAccountArchivesTempAndNotifies() {
+    void reassignAccount_movesAccountToExistingCustomerAndArchivesEmptySource() {
+        UUID actorId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         UUID tempCustomerId = UUID.randomUUID();
         UUID oldCustomerId = UUID.randomUUID();
-        UUID existingOwnerUserId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
 
         UserEntity googleUser = UserEntity.builder()
                 .username("khachgg")
@@ -119,77 +88,35 @@ class CustomerLinkAndMergeServiceTest {
                 .isPrimary(true)
                 .active(true)
                 .build();
-        currentAcc.setId(UUID.randomUUID());
+        currentAcc.setId(accountId);
 
-        CustomerAccount existingAcc = CustomerAccount.builder()
-                .userId(existingOwnerUserId)
-                .customerId(oldCustomerId)
-                .contactName("Giam Doc Minh")
-                .isPrimary(true)
-                .active(true)
-                .build();
-        existingAcc.setId(UUID.randomUUID());
-
-        RepairOrder order = RepairOrder.builder()
-                .orderCode("RO-20261201-009")
-                .customerId(oldCustomerId)
-                .customerPhone("0912 345 678")
-                .build();
-
-        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId))
+        when(customerAccountRepository.findByIdAndIsDeletedFalse(accountId))
                 .thenReturn(Optional.of(currentAcc));
-        when(userRepository.findByIdAndIsDeletedFalse(userId)).thenReturn(Optional.of(googleUser));
-        when(repairOrderRepository.findByOrderCodeIgnoreCaseAndIsDeletedFalse("RO-20261201-009"))
-                .thenReturn(Optional.of(order));
-        when(customerRepository.findByIdAndIsDeletedFalse(oldCustomerId)).thenReturn(Optional.of(oldCustomer));
-        when(customerRepository.findByIdAndIsDeletedFalse(tempCustomerId)).thenReturn(Optional.of(tempCustomer));
-        when(customerAccountRepository.findByCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(oldCustomerId))
-                .thenReturn(List.of(existingAcc));
-        when(customerAccountRepository.countByCustomerIdAndIsDeletedFalseAndIdNot(tempCustomerId, currentAcc.getId()))
+        when(customerRepository.findByIdAndIsDeletedFalse(oldCustomerId))
+                .thenReturn(Optional.of(oldCustomer));
+        when(customerRepository.findByIdAndIsDeletedFalse(tempCustomerId))
+                .thenReturn(Optional.of(tempCustomer));
+        when(customerAccountRepository.existsByCustomerIdAndActiveTrueAndIsDeletedFalseAndIdNot(oldCustomerId, accountId))
+                .thenReturn(true);
+        when(customerAccountRepository.countByCustomerIdAndIsDeletedFalseAndIdNot(tempCustomerId, accountId))
                 .thenReturn(0L);
+        when(userRepository.findByIdAndIsDeletedFalse(userId)).thenReturn(Optional.of(googleUser));
         when(jdbcTemplate.update(anyString(), eq(oldCustomerId), eq(tempCustomerId))).thenReturn(0);
 
-        CustomerAccountProfileResponse profile = portalService.linkExistingProfile(
-                userId,
-                new LinkExistingCustomerProfileRequest("+84 912 345 678", "RO-20261201-009")
+        CustomerAccountResponse response = mergeService.reassignAccount(
+                tempCustomerId,
+                accountId,
+                oldCustomerId,
+                true,
+                actorId
         );
 
         assertEquals(oldCustomerId, currentAcc.getCustomerId());
         assertFalse(currentAcc.isPrimary());
-        assertEquals("KH-OLD-88", profile.customerCode());
+        assertEquals(oldCustomerId, response.customerId());
         assertEquals("khachgg@gmail.com", oldCustomer.getEmail());
         assertFalse(tempCustomer.isActive());
         assertTrue(Boolean.TRUE.equals(tempCustomer.getIsDeleted()));
-        verify(notificationService).sendToUser(eq(existingOwnerUserId), any(), anyString(), anyString(), eq("CUSTOMER"), eq(oldCustomerId.toString()), eq(true));
-        verify(notificationService).sendToRoles(anyList(), any(), anyString(), anyString(), eq("CUSTOMER"), eq(oldCustomerId.toString()), eq(false));
-    }
-
-    @Test
-    void linkExistingProfile_rateLimitsAfterFiveFailedAttempts() {
-        UUID userId = UUID.randomUUID();
-        CustomerAccount currentAcc = CustomerAccount.builder()
-                .userId(userId)
-                .customerId(UUID.randomUUID())
-                .active(true)
-                .build();
-        UserEntity user = UserEntity.builder().username("u").role(UserRole.CUSTOMER).status(UserStatus.ACTIVE).build();
-        user.setId(userId);
-
-        when(customerAccountRepository.findByUserIdAndActiveTrueAndIsDeletedFalse(userId))
-                .thenReturn(Optional.of(currentAcc));
-        when(userRepository.findByIdAndIsDeletedFalse(userId)).thenReturn(Optional.of(user));
-        when(repairOrderRepository.findByOrderCodeIgnoreCaseAndIsDeletedFalse(anyString())).thenReturn(Optional.empty());
-
-        for (int i = 0; i < 5; i++) {
-            final int attempt = i;
-            BusinessException ex = assertThrows(BusinessException.class,
-                    () -> portalService.linkExistingProfile(userId, new LinkExistingCustomerProfileRequest("0901234567", "RO-BAD-" + attempt)));
-            assertEquals(400, ex.getStatusCode());
-        }
-
-        BusinessException blocked = assertThrows(BusinessException.class,
-                () -> portalService.linkExistingProfile(userId, new LinkExistingCustomerProfileRequest("0901234567", "RO-BAD-6")));
-        assertEquals(429, blocked.getStatusCode());
     }
 
     @Test

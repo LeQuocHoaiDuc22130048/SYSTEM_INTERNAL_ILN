@@ -24,6 +24,11 @@ interface OrderListPanelProps {
   handleSelectOrder: (order: RepairOrder) => void;
   getStatusMeta: (statusOrOrder: string | RepairOrder) => { label: string; color: string; hexColor?: string };
   visibleCount: number;
+  hasMoreServerPages?: boolean;
+  loadingMore?: boolean;
+  loadedOrdersCount?: number;
+  serverTotalElements?: number | null;
+  onLoadMore?: () => void;
   workflowSteps?: RepairWorkflowStep[];
   canManageWorkflow?: boolean;
   onOpenWorkflowConfig?: () => void;
@@ -49,6 +54,11 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
   handleSelectOrder,
   getStatusMeta,
   visibleCount,
+  hasMoreServerPages = false,
+  loadingMore = false,
+  loadedOrdersCount,
+  serverTotalElements = null,
+  onLoadMore,
   workflowSteps = [],
   canManageWorkflow = false,
   onOpenWorkflowConfig,
@@ -70,7 +80,7 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
-                setVisibleCount(20);
+                setVisibleCount(30);
               }}
             />
           </div>
@@ -100,7 +110,7 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
-                setVisibleCount(20);
+                setVisibleCount(30);
               }}
             >
               <option value="ALL">Tất cả trạng thái</option>
@@ -143,7 +153,7 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
               value={warrantyFilter}
               onChange={(e) => {
                 setWarrantyFilter(e.target.value);
-                setVisibleCount(20);
+                setVisibleCount(30);
               }}
             >
               <option value="ALL">Mọi bảo hành</option>
@@ -159,7 +169,7 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
               value={dateFilter}
               onChange={(e) => {
                 setDateFilter(e.target.value);
-                setVisibleCount(20);
+                setVisibleCount(30);
               }}
               className="filter-date-input"
             />
@@ -168,7 +178,7 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
                 className="clear-date-btn"
                 onClick={() => {
                   setDateFilter('');
-                  setVisibleCount(20);
+                  setVisibleCount(30);
                 }}
               >
                 <X size={12} />
@@ -274,17 +284,51 @@ export const OrderListPanel: React.FC<OrderListPanelProps> = ({
             </div>
 
             {/* Infinite Scroll Footer */}
-            <div className="infinite-scroll-footer">
-              {visibleCount < filteredOrders.length ? (
-                <span className="loading-more-text">
-                  Cuộn xuống để nạp thêm... ({displayedOrders.length}/{filteredOrders.length})
-                </span>
-              ) : (
-                <span className="end-list-text">
-                  Đã hiển thị tất cả {filteredOrders.length} đơn hàng
-                </span>
-              )}
-            </div>
+            {(() => {
+              const hasMoreClient = visibleCount < filteredOrders.length;
+              const hasMore = hasMoreClient || Boolean(hasMoreServerPages);
+              const hasClientOnlyFilter = warrantyFilter !== 'ALL' || Boolean(dateFilter);
+              const loadedCount = loadedOrdersCount ?? filteredOrders.length;
+              const totalTarget =
+                serverTotalElements !== null
+                  ? Math.max(serverTotalElements, loadedCount)
+                  : Math.max(filteredOrders.length, loadedCount);
+              const handleLoadMoreClick = () => {
+                if (hasMoreClient) {
+                  setVisibleCount((prev) => Math.min(prev + 30, filteredOrders.length));
+                } else {
+                  onLoadMore?.();
+                }
+              };
+              return (
+                <div className="infinite-scroll-footer">
+                  {loadingMore ? (
+                    <span className="loading-more-text">
+                      Đang tải thêm đơn hàng... ({loadedCount}/{totalTarget})
+                    </span>
+                  ) : hasMore ? (
+                    <div className="infinite-scroll-more-box">
+                      <span className="loading-more-text">
+                        {hasClientOnlyFilter
+                          ? `Khớp ${displayedOrders.length} đơn (đã tải ${loadedCount}/${totalTarget} đơn)`
+                          : `Hiển thị ${displayedOrders.length}/${totalTarget} đơn hàng`}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-load-more-orders"
+                        onClick={handleLoadMoreClick}
+                      >
+                        Tải thêm đơn hàng
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="end-list-text">
+                      Đã hiển thị tất cả {filteredOrders.length} đơn hàng
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </>
         )}
       </div>

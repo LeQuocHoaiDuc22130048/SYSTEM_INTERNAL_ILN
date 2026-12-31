@@ -90,35 +90,38 @@ public class ServiceCatalogService {
         if (repository.findByCodeIgnoreCase(code).isPresent()) {
             throw new BusinessException("Mã dịch vụ đã tồn tại: " + code);
         }
+        Optional<ServiceCatalogItem> existingByCode = repository.findAnyByCodeIgnoreCase(code);
 
         String finalImageUrl = StringUtils.hasText(dto.getImageUrl()) ? dto.getImageUrl().trim() : null;
         if (imageFile != null && !imageFile.isEmpty()) {
             finalImageUrl = saveImageFile(imageFile);
         }
 
-        ServiceCatalogItem entity = ServiceCatalogItem.builder()
-                .code(code)
-                .title(title)
-                .subtitle(trimOrNull(dto.getSubtitle()))
-                .description(trimOrNull(dto.getDescription()))
-                .highlightsJson(serializeHighlights(dto.getHighlights(), dto.getHighlightsJson()))
-                .processingTime(StringUtils.hasText(dto.getProcessingTime())
-                        ? dto.getProcessingTime().trim()
-                        : "Trong 24 - 48 giờ")
-                .iconKey(StringUtils.hasText(dto.getIconKey()) ? dto.getIconKey().trim().toLowerCase(Locale.ROOT) : "wrench")
-                .imageUrl(finalImageUrl)
-                .primaryCtaLabel(StringUtils.hasText(dto.getPrimaryCtaLabel())
-                        ? dto.getPrimaryCtaLabel().trim()
-                        : "Đặt lịch ngay")
-                .secondaryCtaLabel(StringUtils.hasText(dto.getSecondaryCtaLabel())
-                        ? dto.getSecondaryCtaLabel().trim()
-                        : "Liên hệ tư vấn")
-                .displayOrder(dto.getDisplayOrder() != null ? dto.getDisplayOrder() : 0)
-                .isActive(dto.getIsActive() != null ? dto.getIsActive() : true)
-                .build();
-
+        ServiceCatalogItem entity = existingByCode.orElseGet(ServiceCatalogItem::new);
+        entity.setIsDeleted(false);
+        entity.setDeletedAt(null);
+        entity.setCode(code);
+        entity.setTitle(title);
+        entity.setSubtitle(trimOrNull(dto.getSubtitle()));
+        entity.setDescription(trimOrNull(dto.getDescription()));
+        entity.setHighlightsJson(serializeHighlights(dto.getHighlights(), dto.getHighlightsJson()));
+        entity.setProcessingTime(StringUtils.hasText(dto.getProcessingTime())
+                ? dto.getProcessingTime().trim()
+                : "Trong 24 - 48 giờ");
+        entity.setIconKey(StringUtils.hasText(dto.getIconKey()) ? dto.getIconKey().trim().toLowerCase(Locale.ROOT) : "wrench");
+        entity.setImageUrl(finalImageUrl);
+        entity.setPrimaryCtaLabel(StringUtils.hasText(dto.getPrimaryCtaLabel())
+                ? dto.getPrimaryCtaLabel().trim()
+                : "Đặt lịch ngay");
+        entity.setSecondaryCtaLabel(StringUtils.hasText(dto.getSecondaryCtaLabel())
+                ? dto.getSecondaryCtaLabel().trim()
+                : "Liên hệ tư vấn");
+        entity.setDisplayOrder(dto.getDisplayOrder() != null ? dto.getDisplayOrder() : 0);
+        entity.setIsActive(dto.getIsActive() != null ? dto.getIsActive() : true);
         if (currentUserId != null) {
-            entity.setCreatedBy(currentUserId);
+            if (entity.getCreatedBy() == null) {
+                entity.setCreatedBy(currentUserId);
+            }
             entity.setUpdatedBy(currentUserId);
         }
 

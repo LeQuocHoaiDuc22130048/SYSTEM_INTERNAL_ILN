@@ -91,11 +91,18 @@ class ServiceCatalogItem {
   }
 
   IconData get iconData {
-    switch (iconKey.toLowerCase()) {
+    final normalizedIcon = iconKey.toLowerCase();
+    if (code.toLowerCase() == 'protection' && normalizedIcon == 'headset') {
+      return Icons.security_rounded;
+    }
+    switch (normalizedIcon) {
       case 'settings':
         return Icons.settings_rounded;
       case 'shield':
         return Icons.verified_user_rounded;
+      case 'protection':
+      case 'security':
+        return Icons.security_rounded;
       case 'headset':
         return Icons.headset_mic_rounded;
       default:
@@ -186,7 +193,7 @@ class ServiceCatalogItem {
         'Ưu tiên điều phối kỹ thuật viên tận xưởng',
       ],
       processingTime: 'Phản hồi trong 30 phút',
-      iconKey: 'headset',
+      iconKey: 'protection',
       primaryCtaLabel: 'Đặt lịch ngay',
       secondaryCtaLabel: 'Liên hệ tư vấn',
       displayOrder: 4,

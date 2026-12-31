@@ -458,8 +458,8 @@ class _CustomerFeedbackSheetState extends State<CustomerFeedbackSheet> {
                               'status': currentStatus,
                               'reply': text,
                               'channels': selectedChannels.toList(),
-                              if (emailSelected && emailVal.isNotEmpty) 'emailRecipient': emailVal,
-                              if (zaloSelected && zaloVal.isNotEmpty) 'zaloPhone': zaloVal,
+                              if (emailSelected && emailVal.isNotEmpty) 'overrideEmail': emailVal,
+                              if (zaloSelected && zaloVal.isNotEmpty) 'overridePhone': zaloVal,
                             },
                           );
 

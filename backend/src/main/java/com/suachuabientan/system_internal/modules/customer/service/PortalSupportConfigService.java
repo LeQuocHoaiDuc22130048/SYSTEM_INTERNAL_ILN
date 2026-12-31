@@ -57,7 +57,7 @@ public class PortalSupportConfigService {
     @Transactional(readOnly = true)
     public PortalSupportConfigResponse getSupportConfig() {
         PortalSupportConfig config = repository.findById(DEFAULT_CONFIG_ID)
-                .orElseGet(this::createDefaultConfig);
+                .orElseGet(this::buildDefaultConfig);
         return mapToResponse(config);
     }
 
@@ -289,8 +289,8 @@ public class PortalSupportConfigService {
         return cleaned;
     }
 
-    private PortalSupportConfig createDefaultConfig() {
-        PortalSupportConfig defaultConfig = PortalSupportConfig.builder()
+    private PortalSupportConfig buildDefaultConfig() {
+        return PortalSupportConfig.builder()
                 .id(DEFAULT_CONFIG_ID)
                 .hotlineNumber("0964 266 771")
                 .hotlineLabel("Liên hệ kỹ thuật")
@@ -318,7 +318,10 @@ public class PortalSupportConfigService {
                 .aboutVisible(Boolean.TRUE)
                 .updatedAt(LocalDateTime.now())
                 .build();
-        return repository.save(defaultConfig);
+    }
+
+    private PortalSupportConfig createDefaultConfig() {
+        return repository.save(buildDefaultConfig());
     }
 
     private PortalSupportConfigResponse mapToResponse(PortalSupportConfig entity) {

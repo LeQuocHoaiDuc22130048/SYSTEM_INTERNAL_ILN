@@ -38,6 +38,29 @@ public class CustomerAccountService {
     private final PasswordEncoder passwordEncoder;
     private final RbacService rbacService;
 
+    private com.suachuabientan.system_internal.security.service.AuthCacheService authCacheService;
+    private com.suachuabientan.system_internal.modules.auth.repository.RefreshTokenRepository refreshTokenRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAuthCacheService(com.suachuabientan.system_internal.security.service.AuthCacheService authCacheService) {
+        this.authCacheService = authCacheService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRefreshTokenRepository(com.suachuabientan.system_internal.modules.auth.repository.RefreshTokenRepository refreshTokenRepository) {
+        this.refreshTokenRepository = refreshTokenRepository;
+    }
+
+    private void invalidateUserSession(UserEntity user) {
+        if (user == null) return;
+        if (refreshTokenRepository != null) {
+            refreshTokenRepository.revokeAllByUserId(user.getId());
+        }
+        if (authCacheService != null) {
+            authCacheService.evictUser(user.getId(), user.getUsername());
+        }
+    }
+
     @Transactional
     public CustomerAccountCreatedResponse createAccount(UUID customerId, CreateCustomerAccountRequest request, UUID actorUserId) {
         Customer customer = customerRepository.findByIdAndIsDeletedFalse(customerId)
@@ -130,6 +153,7 @@ public class CustomerAccountService {
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
+        invalidateUserSession(user);
 
         log.info("Reset mật khẩu tài khoản khách hàng: customerId={}, accountId={}, by={}", customerId, accountId, actorUserId);
         return toResponse(account, user);
@@ -146,6 +170,11 @@ public class CustomerAccountService {
 
         user.setStatus(active ? UserStatus.ACTIVE : UserStatus.SUSPENDED);
         userRepository.save(user);
+        if (!active) {
+            invalidateUserSession(user);
+        } else if (authCacheService != null) {
+            authCacheService.evictUser(user.getId(), user.getUsername());
+        }
 
         log.info("Cập nhật trạng thái tài khoản khách hàng: customerId={}, accountId={}, active={}, by={}",
                 customerId, accountId, active, actorUserId);

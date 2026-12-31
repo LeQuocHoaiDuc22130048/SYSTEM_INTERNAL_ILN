@@ -2,6 +2,7 @@ package com.suachuabientan.system_internal.modules.repair.controller;
 
 import com.suachuabientan.system_internal.common.exception.BusinessException;
 import com.suachuabientan.system_internal.common.util.MediaUrlSigner;
+import com.suachuabientan.system_internal.modules.auth.enums.UserRole;
 import com.suachuabientan.system_internal.modules.repair.service.RepairMediaStorageService;
 import com.suachuabientan.system_internal.security.model.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
@@ -38,12 +39,16 @@ public class RepairMediaController {
             @RequestParam(required = false) String sig,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
 
-        boolean authenticatedUser = userDetails != null && userDetails.isAccountNonLocked();
+        boolean authenticatedStaff = userDetails != null
+                && userDetails.isAccountNonLocked()
+                && !UserRole.CUSTOMER.name().equalsIgnoreCase(userDetails.getRole())
+                && !UserRole.ATTENDANCE.name().equalsIgnoreCase(userDetails.getRole());
         boolean validSignedUrl = mediaUrlSigner != null
                 && mediaUrlSigner.verifyRepairMediaSignature(storedName, exp, sig);
 
-        if (!authenticatedUser && !validSignedUrl) {
-            throw new BusinessException("Yêu cầu xác thực hoặc đường dẫn media đã hết hạn", 401);
+        if (!authenticatedStaff && !validSignedUrl) {
+            int status = (userDetails != null && userDetails.isAccountNonLocked()) ? 403 : 401;
+            throw new BusinessException("Yêu cầu xác thực hoặc đường dẫn media đã hết hạn", status);
         }
 
         RepairMediaStorageService.DownloadedMedia media = repairMediaStorageService.load(storedName);

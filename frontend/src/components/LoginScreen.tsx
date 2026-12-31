@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { 
-  User, 
-  Lock, 
-  Phone, 
+import {
+  User,
+  Lock,
+  Phone,
   MapPin,
-  ShieldCheck, 
-  Eye, 
-  EyeOff, 
-  AlertCircle, 
-  X 
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  X
 } from '@/components/icons';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { loginWithGoogleIdToken } from '../utils/googleAuth';
@@ -85,7 +85,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
         },
         body: JSON.stringify({ username, password }),
       });
-      
+
       const rawText = await response.text();
       let parsed: any = null;
       try {
@@ -126,7 +126,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    
+
     if (!fullName.trim() || !phone.trim() || !address.trim() || !registerUsername.trim() || !registerPassword) {
       setError('Vui lòng điền đầy đủ họ và tên, số điện thoại, địa chỉ, tên đăng nhập và mật khẩu.');
       return;
@@ -182,7 +182,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
       }
 
       showToast('Đăng ký thành công! Bạn có thể đăng nhập ngay.');
-      
+
       // Reset registration form fields and toggle back to login mode
       setFullName('');
       setPhone('');
@@ -253,8 +253,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
           {/* Left side branding */}
           <div className="login-branding-section">
             <img src="/app_logo.png" alt="App Logo" className="login-logo" />
-            <h1 className="login-title-h1">HỆ THỐNG INTERNAL ILN</h1>
-            <p className="login-subtitle-p">Ứng dụng quản lý giám sát chấm công và thiết bị IoT nội bộ.</p>
+            <h1 className="login-title-h1">HỆ THỐNG INVERTER LIKE NEW</h1>
+            <p className="login-subtitle-p">SỬA CHỮA BIẾN TẦN HÀNG ĐẦU VIỆT NAM</p>
           </div>
 
           {/* Right side form */}
@@ -278,9 +278,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Tên đăng nhập</label>
                       <div className="login-input-wrapper">
                         <User className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập username..."
                           value={username}
                           onChange={(e) => setUsername(e.target.value)}
@@ -294,17 +294,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Mật khẩu</label>
                       <div className="login-input-wrapper">
                         <Lock className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type={showPassword ? "text" : "password"} 
-                          className="login-input-field" 
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          className="login-input-field"
                           placeholder="Nhập mật khẩu..."
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           required
                           disabled={loginLoading}
                         />
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           className="login-password-toggle"
                           onClick={() => setShowPassword(!showPassword)}
                           style={{ border: 'none', background: 'none', cursor: 'pointer' }}
@@ -315,8 +315,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                     </div>
 
                     <div className="login-forgot-pwd-wrapper">
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         className="login-forgot-pwd-btn"
                         onClick={() => setShowForgotPasswordModal(true)}
                       >
@@ -324,8 +324,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       </button>
                     </div>
 
-                    <button 
-                      type="submit" 
+                    <button
+                      type="submit"
                       className="login-btn-primary"
                       disabled={loginLoading || googleLoading}
                     >
@@ -352,8 +352,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                   </p>
 
                   <div className="login-switch-mode-wrapper">
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className="login-switch-mode-btn"
                       onClick={() => {
                         setIsRegisterMode(true);
@@ -398,9 +398,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Họ và tên</label>
                       <div className="login-input-wrapper">
                         <User className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập họ và tên của bạn..."
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
@@ -414,9 +414,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Số điện thoại</label>
                       <div className="login-input-wrapper">
                         <Phone className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập số điện thoại..."
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
@@ -430,9 +430,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Địa chỉ</label>
                       <div className="login-input-wrapper">
                         <MapPin className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập địa chỉ liên hệ..."
                           value={address}
                           onChange={(e) => setAddress(e.target.value)}
@@ -446,9 +446,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Tên đăng nhập</label>
                       <div className="login-input-wrapper">
                         <User className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập tên đăng nhập..."
                           value={registerUsername}
                           onChange={(e) => setRegisterUsername(e.target.value)}
@@ -462,17 +462,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Mật khẩu</label>
                       <div className="login-input-wrapper">
                         <Lock className="login-input-icon-left" size={18} style={{ color: 'var(--color-text-light)' }} />
-                        <input 
-                          type={registerShowPassword ? "text" : "password"} 
-                          className="login-input-field" 
+                        <input
+                          type={registerShowPassword ? "text" : "password"}
+                          className="login-input-field"
                           placeholder="Nhập mật khẩu..."
                           value={registerPassword}
                           onChange={(e) => setRegisterPassword(e.target.value)}
                           required
                           disabled={registerLoading}
                         />
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           className="login-password-toggle"
                           onClick={() => setRegisterShowPassword(!registerShowPassword)}
                           style={{ border: 'none', background: 'none', cursor: 'pointer' }}
@@ -482,8 +482,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       </div>
                     </div>
 
-                    <button 
-                      type="submit" 
+                    <button
+                      type="submit"
                       className="login-btn-primary"
                       disabled={registerLoading || googleLoading}
                       style={{ marginTop: '10px' }}
@@ -508,8 +508,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                   />
 
                   <div className="login-switch-mode-wrapper">
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className="login-switch-mode-btn"
                       onClick={() => {
                         setIsRegisterMode(false);
@@ -571,9 +571,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Tên tài khoản</label>
                       <div className="login-input-wrapper">
                         <User className="login-input-icon-left" size={18} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập tên đăng nhập..."
                           value={forgotUsername}
                           onChange={(e) => setForgotUsername(e.target.value)}
@@ -585,9 +585,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Số điện thoại đăng ký</label>
                       <div className="login-input-wrapper">
                         <Phone className="login-input-icon-left" size={18} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập số điện thoại..."
                           value={forgotPhone}
                           onChange={(e) => setForgotPhone(e.target.value)}
@@ -605,9 +605,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Mã OTP</label>
                       <div className="login-input-wrapper">
                         <ShieldCheck className="login-input-icon-left" size={18} />
-                        <input 
-                          type="text" 
-                          className="login-input-field" 
+                        <input
+                          type="text"
+                          className="login-input-field"
                           placeholder="Nhập mã OTP 6 số..."
                           value={forgotOtp}
                           onChange={(e) => setForgotOtp(e.target.value)}
@@ -619,9 +619,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Mật khẩu mới</label>
                       <div className="login-input-wrapper">
                         <Lock className="login-input-icon-left" size={18} />
-                        <input 
-                          type="password" 
-                          className="login-input-field" 
+                        <input
+                          type="password"
+                          className="login-input-field"
                           placeholder="Mật khẩu mới..."
                           value={forgotNewPassword}
                           onChange={(e) => setForgotNewPassword(e.target.value)}
@@ -633,9 +633,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                       <label className="login-input-label">Xác nhận mật khẩu</label>
                       <div className="login-input-wrapper">
                         <Lock className="login-input-icon-left" size={18} />
-                        <input 
-                          type="password" 
-                          className="login-input-field" 
+                        <input
+                          type="password"
+                          className="login-input-field"
                           placeholder="Nhập lại mật khẩu..."
                           value={forgotConfirmPassword}
                           onChange={(e) => setForgotConfirmPassword(e.target.value)}
@@ -647,8 +647,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                 )}
               </div>
               <div className="login-modal-footer">
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="login-modal-btn-cancel"
                   onClick={() => {
                     setShowForgotPasswordModal(false);
@@ -659,8 +659,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, showTo
                 >
                   Hủy
                 </button>
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   className="login-modal-btn-submit"
                   disabled={forgotLoading}
                 >

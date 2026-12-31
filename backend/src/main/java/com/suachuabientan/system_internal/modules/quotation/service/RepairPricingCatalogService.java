@@ -47,7 +47,7 @@ public class RepairPricingCatalogService {
             entity.setCode(resolvedCode);
             entity.setCreatedBy(actorId);
         }
-        applyCatalogFields(entity, request, actorId);
+        applyCatalogFields(entity, request, actorId, false);
         return toCatalogResponse(catalogRepository.save(entity));
     }
 
@@ -56,9 +56,17 @@ public class RepairPricingCatalogService {
         RepairServiceCatalog entity = catalogRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hạng mục giá sửa chữa: " + id));
         if (request.code() != null && !request.code().isBlank()) {
-            entity.setCode(request.code().trim().toUpperCase(Locale.ROOT));
+            String nextCode = request.code().trim().toUpperCase(Locale.ROOT);
+            if (!nextCode.equalsIgnoreCase(entity.getCode())) {
+                catalogRepository.findByCodeIgnoreCase(nextCode)
+                        .filter(other -> !other.getId().equals(id))
+                        .ifPresent(other -> {
+                            throw new com.suachuabientan.system_internal.common.exception.BusinessException("Mã hạng mục đã tồn tại: " + nextCode, 409);
+                        });
+                entity.setCode(nextCode);
+            }
         }
-        applyCatalogFields(entity, request, actorId);
+        applyCatalogFields(entity, request, actorId, true);
         return toCatalogResponse(catalogRepository.save(entity));
     }
 
@@ -90,6 +98,10 @@ public class RepairPricingCatalogService {
             );
         }
         return active.stream()
+                .sorted(java.util.Comparator
+                        .comparing((RepairWarrantyPackage pkg) -> !Boolean.TRUE.equals(pkg.getIsDefault()))
+                        .thenComparing(pkg -> pkg.getSortOrder() != null ? pkg.getSortOrder() : 0)
+                        .thenComparing(pkg -> pkg.getMonths() != null ? pkg.getMonths() : 6))
                 .map(pkg -> new WarrantyOptionDto(
                         pkg.getCode(),
                         pkg.getLabel(),
@@ -126,7 +138,15 @@ public class RepairPricingCatalogService {
         RepairWarrantyPackage entity = warrantyPackageRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy gói bảo hành: " + id));
         if (request.code() != null && !request.code().isBlank()) {
-            entity.setCode(request.code().trim().toUpperCase(Locale.ROOT));
+            String nextCode = request.code().trim().toUpperCase(Locale.ROOT);
+            if (!nextCode.equalsIgnoreCase(entity.getCode())) {
+                warrantyPackageRepository.findByCodeIgnoreCase(nextCode)
+                        .filter(other -> !other.getId().equals(id))
+                        .ifPresent(other -> {
+                            throw new com.suachuabientan.system_internal.common.exception.BusinessException("Mã gói bảo hành đã tồn tại: " + nextCode, 409);
+                        });
+                entity.setCode(nextCode);
+            }
         }
         applyWarrantyFields(entity, request);
         return toWarrantyResponse(warrantyPackageRepository.save(entity));
@@ -142,18 +162,43 @@ public class RepairPricingCatalogService {
         warrantyPackageRepository.save(entity);
     }
 
-    private void applyCatalogFields(RepairServiceCatalog entity, RepairServiceCatalogRequest req, UUID actorId) {
+    private void applyCatalogFields(RepairServiceCatalog entity, RepairServiceCatalogRequest req, UUID actorId, boolean isUpdate) {
         entity.setName(req.name().trim());
-        entity.setCategory(req.category() != null && !req.category().isBlank() ? req.category().trim().toUpperCase(Locale.ROOT) : "TECHNICAL_FAULT");
-        entity.setPowerTier(req.powerTier() != null && !req.powerTier().isBlank() ? req.powerTier().trim().toUpperCase(Locale.ROOT) : "ALL");
-        entity.setSeverity(req.severity() != null && !req.severity().isBlank() ? req.severity().trim().toUpperCase(Locale.ROOT) : "MEDIUM");
+        String resolvedCategory = req.category() != null && !req.category().isBlank()
+                ? req.category().trim().toUpperCase(Locale.ROOT)
+                : (isUpdate && entity.getCategory() != null ? entity.getCategory() : "TECHNICAL_FAULT");
+        entity.setCategory(resolvedCategory);
+        if (req.powerTier() != null && !req.powerTier().isBlank()) {
+            entity.setPowerTier(req.powerTier().trim().toUpperCase(Locale.ROOT));
+        } else if (!isUpdate || entity.getPowerTier() == null) {
+            entity.setPowerTier("ALL");
+        }
+        entity.setSeverity("TECHNICAL_FAULT".equals(resolvedCategory) && req.severity() != null && !req.severity().isBlank()
+                ? req.severity().trim().toUpperCase(Locale.ROOT)
+                : (isUpdate && "TECHNICAL_FAULT".equals(resolvedCategory) && entity.getSeverity() != null ? entity.getSeverity() : "MEDIUM"));
         entity.setDefaultPrice(req.defaultPrice() != null ? req.defaultPrice() : BigDecimal.ZERO);
-        entity.setUnit(req.unit() != null && !req.unit().isBlank() ? req.unit().trim() : "Mạch");
-        entity.setKeywords(req.keywords() != null && !req.keywords().isBlank() ? req.keywords().trim() : null);
-        entity.setExcludedKeywords(req.excludedKeywords() != null && !req.excludedKeywords().isBlank() ? req.excludedKeywords().trim() : null);
-        entity.setDescription(req.description() != null ? req.description().trim() : null);
+        if (req.unit() != null && !req.unit().isBlank()) {
+            entity.setUnit(req.unit().trim());
+        } else if (!isUpdate || entity.getUnit() == null) {
+            entity.setUnit("Mạch");
+        }
+        if (req.keywords() != null) {
+            entity.setKeywords(!req.keywords().isBlank() ? req.keywords().trim() : null);
+        } else if (!isUpdate) {
+            entity.setKeywords(null);
+        }
+        if (req.excludedKeywords() != null) {
+            entity.setExcludedKeywords(!req.excludedKeywords().isBlank() ? req.excludedKeywords().trim() : null);
+        } else if (!isUpdate) {
+            entity.setExcludedKeywords(null);
+        }
+        entity.setDescription(req.description() != null && !req.description().isBlank() ? req.description().trim() : null);
         entity.setIsActive(req.isActive() == null || Boolean.TRUE.equals(req.isActive()));
-        entity.setSortOrder(req.sortOrder() != null ? req.sortOrder() : 0);
+        if (req.sortOrder() != null) {
+            entity.setSortOrder(req.sortOrder());
+        } else if (!isUpdate || entity.getSortOrder() == null) {
+            entity.setSortOrder(0);
+        }
         entity.setUpdatedBy(actorId);
     }
 

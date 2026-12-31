@@ -175,6 +175,8 @@ class _CustomerServiceBookingPageState
       'wrench': AppColors.brandNavy,
       'settings': AppColors.brandBlue,
       'shield': Color(0xFF059669),
+      'protection': Color(0xFFD97706),
+      'security': Color(0xFFD97706),
       'headset': Color(0xFFD97706),
     };
     return items.map((item) {
@@ -835,33 +837,15 @@ class _ServiceBookingSheetState extends State<_ServiceBookingSheet> {
 
     try {
       final api = context.read<AuthProvider>().api;
-      final rawDeviceName = '[Dịch vụ] ${widget.service.title}';
-      final deviceName = rawDeviceName.length > 200
-          ? rawDeviceName.substring(0, 200)
-          : rawDeviceName;
-
-      final descBuffer = StringBuffer()
-        ..writeln('Dịch vụ đăng ký: ${widget.service.title}')
-        ..writeln('Thời gian mong muốn: $scheduleSummary');
-      if (scope.isNotEmpty) {
-        descBuffer.writeln('Thiết bị / Quy mô: $scope');
-      }
-      if (address.isNotEmpty) {
-        descBuffer.writeln('Địa chỉ thực hiện: $address');
-      }
-      descBuffer.writeln('Yêu cầu chi tiết: $notes');
-
-      final rawDescription = descBuffer.toString().trim();
-      final issueDescription = rawDescription.length > 4000
-          ? rawDescription.substring(0, 4000)
-          : rawDescription;
-
       final res = await api.post(
-        '/api/v1/customer/repair-requests',
+        '/api/v1/customer/service-requests',
         body: {
-          'deviceName': deviceName,
-          'deviceType': 'Dịch vụ kỹ thuật',
-          'issueDescription': issueDescription,
+          'serviceCode': widget.service.id,
+          'serviceTitle': widget.service.title,
+          if (scope.isNotEmpty) 'equipmentScope': scope,
+          'preferredSchedule': scheduleSummary,
+          if (address.isNotEmpty) 'serviceAddress': address,
+          'notes': notes,
           'priority': 'NORMAL',
         },
       );

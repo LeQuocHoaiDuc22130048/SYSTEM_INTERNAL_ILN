@@ -90,6 +90,18 @@ class PermissionEnforcementTest {
         verifyNoInteractions(repair);
     }
 
+    @Test void repairStatsRequiresRepairViewPermission() throws Exception {
+        mvc.perform(get("/api/v1/repair-orders/stats")
+                .with(user("no-perm").authorities(new SimpleGrantedAuthority("ROLE_MANAGER"))))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(repair);
+
+        mvc.perform(get("/api/v1/repair-orders/stats")
+                .with(user("viewer").authorities(new SimpleGrantedAuthority("REPAIR_VIEW"))))
+                .andExpect(status().isOk());
+        verify(repair).getOrderStats(any());
+    }
+
     @Test @WithMockUser(roles = "SUPER_ADMIN") void superAdminKeepsEmergencyAccess() throws Exception {
         mvc.perform(get("/api/v1/boards")).andExpect(status().isOk());
     }

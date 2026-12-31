@@ -58,7 +58,7 @@ export const UnifiedListPanel: React.FC<UnifiedListPanelProps> = ({
   const totalItems = totalBoards + totalParts;
 
   const lowStockBoards = boards.filter(
-    (b) => (b.quantity || 1) <= (b.minQuantity || 0) && (b.minQuantity || 0) > 0
+    (b) => (b.quantity ?? 0) <= (b.minQuantity || 0) && (b.minQuantity || 0) > 0 && (b.quantity ?? 0) > 0
   ).length;
   const lowStockParts = parts.filter(
     (p) => p.totalQuantity <= p.minAmount && p.totalQuantity > 0
@@ -71,7 +71,7 @@ export const UnifiedListPanel: React.FC<UnifiedListPanelProps> = ({
 
   const filteredBoards = boards.filter((b) => {
     if (typeFilter === 'PARTS') return false;
-    const qty = b.quantity || 1;
+    const qty = b.quantity ?? 0;
     const minQty = b.minQuantity || 0;
 
     if (stockFilter === 'IN_STOCK' && qty <= 0) return false;

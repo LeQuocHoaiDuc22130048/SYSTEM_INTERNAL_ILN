@@ -42,7 +42,7 @@ class FieldWorkControllerTest {
                 .when(jwtAuthFilter).doFilter(any(), any(), any());
         UserEntity admin = new UserEntity(); admin.setId(reviewerId); admin.setUsername("admin");
         admin.setRole(UserRole.ADMIN); admin.setStatus(UserStatus.ACTIVE);
-        when(users.loadUserByUsername("admin")).thenReturn(new CustomUserDetails(admin));
+        when(users.loadUserByUsername("admin")).thenReturn(new CustomUserDetails(admin, java.util.Set.of(), java.util.Set.of("FIELD_WORK_REVIEW")));
         UserEntity employee = new UserEntity();
         employee.setId(employeeId);
         employee.setUsername("employee");

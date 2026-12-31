@@ -151,6 +151,10 @@ const FALLBACK_CATALOG: RepairServiceCatalogItem[] = [
 
 function buildDefaultWarrantyChoices(packages: RepairWarrantyPackageItem[]) {
   if (packages.length > 0) {
+    const defaultIndex = Math.max(
+      0,
+      packages.findIndex((p) => p.isDefault)
+    );
     return packages.map((pkg, idx) => ({
       code: pkg.code,
       label: pkg.label,
@@ -158,7 +162,7 @@ function buildDefaultWarrantyChoices(packages: RepairWarrantyPackageItem[]) {
       policyContent: pkg.policyContent || '',
       months: pkg.months,
       fee: Number(pkg.defaultFee) || 0,
-      enabled: true || idx === 0,
+      enabled: idx === defaultIndex,
     }));
   }
   return [
@@ -178,7 +182,7 @@ function buildDefaultWarrantyChoices(packages: RepairWarrantyPackageItem[]) {
       policyContent: '',
       months: 12,
       fee: 500000,
-      enabled: true,
+      enabled: false,
     },
   ];
 }
@@ -269,9 +273,9 @@ function makeDraftFromExistingItem(
           policyContent: found.policyContent || dw.policyContent,
           months: found.months,
           fee: Number(found.fee) || 0,
-          enabled: true,
+          enabled: false,
         }
-      : { ...dw, enabled: item.warrantyOptions.length === 0 };
+      : { ...dw, enabled: false };
   });
   for (const w of item.warrantyOptions || []) {
     if (!mergedWarranties.some((mw) => mw.code === w.code)) {
@@ -282,9 +286,29 @@ function makeDraftFromExistingItem(
         policyContent: w.policyContent || '',
         months: w.months,
         fee: Number(w.fee) || 0,
-        enabled: true,
+        enabled: false,
       });
     }
+  }
+
+  const preferredCode =
+    item.selectedWarrantyCode ||
+    (item.warrantyOptions && item.warrantyOptions.length > 0 ? item.warrantyOptions[0].code : null);
+  let matchedIdx = preferredCode
+    ? mergedWarranties.findIndex((w) => w.code.toLowerCase() === preferredCode.toLowerCase())
+    : -1;
+  if (matchedIdx < 0 && mergedWarranties.length > 0) {
+    matchedIdx = 0;
+  }
+  if (matchedIdx >= 0) {
+    mergedWarranties[matchedIdx] = {
+      ...mergedWarranties[matchedIdx],
+      fee:
+        item.warrantyFee !== undefined && item.warrantyFee !== null && item.selectedWarrantyCode
+          ? Number(item.warrantyFee)
+          : mergedWarranties[matchedIdx].fee,
+      enabled: true,
+    };
   }
 
   const combinedInspection = [item.orderDescription, item.latestInspectionNote]
@@ -306,7 +330,7 @@ function makeDraftFromExistingItem(
   };
 }
 
-export function computeDeviceTotals(draft: DraftItemForm) {
+function computeDeviceTotals(draft: DraftItemForm) {
   const faultsSubtotal = draft.diagnosedErrors.reduce(
     (sum, err) => sum + (Math.max(1, Number(err.quantity) || 1) * Math.max(0, Number(err.unitPrice) || 0)),
     0
@@ -315,10 +339,12 @@ export function computeDeviceTotals(draft: DraftItemForm) {
     (sum, l) => sum + (Math.max(0, Number(l.quantity) || 0) * Math.max(0, Number(l.unitPrice) || 0)),
     0
   );
+  const selectedWarranty = draft.warrantyOptions.find((w) => w.enabled);
+  const warrantyFee = selectedWarranty ? Math.max(0, Number(selectedWarranty.fee) || 0) : 0;
   const gross = faultsSubtotal + additionalSubtotal;
   const discount = Math.min(gross, Math.max(0, Number(draft.discountAmount) || 0));
-  const net = gross - discount;
-  return { faultsSubtotal, additionalSubtotal, gross, discount, net };
+  const net = gross - discount + warrantyFee;
+  return { faultsSubtotal, additionalSubtotal, gross, discount, warrantyFee, net };
 }
 
 interface CreateQuotationModalProps {
@@ -635,10 +661,10 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
               {
                 catalogId: cat.id.startsWith('fallback-') ? null : cat.id,
                 label: cat.name,
-                severity: cat.severity || 'MEDIUM',
+                severity: cat.category === 'TECHNICAL_FAULT' ? cat.severity || 'MEDIUM' : 'MEDIUM',
                 quantity: 1,
                 unitPrice: Number(cat.defaultPrice) || 0,
-                adjustmentNote: '',
+                adjustmentNote: cat.description?.trim() || '',
               },
             ],
       };
@@ -731,26 +757,28 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
         return;
       }
 
-      const enabledWarranties: WarrantyOptionDto[] = draft.warrantyOptions
-        .filter((w) => w.enabled)
-        .map((w) => ({
-          code: w.code,
-          label: w.label.trim() || `Bảo hành ${w.months} tháng`,
-          description: w.description.trim() || undefined,
-          policyContent: w.policyContent.trim() || undefined,
-          months: Math.max(0, Number(w.months) || 0),
-          fee: Math.max(0, Number(w.fee) || 0),
-        }));
-
-      if (enabledWarranties.length === 0) {
-        enabledWarranties.push({
-          code: 'STANDARD_6M',
-          label: 'Bảo hành 6 tháng',
-          description: 'Gói tiêu chuẩn',
-          months: 6,
-          fee: 0,
-        });
-      }
+      const selectedWarranty =
+        draft.warrantyOptions.find((w) => w.enabled) || draft.warrantyOptions[0];
+      const enabledWarranties: WarrantyOptionDto[] = selectedWarranty
+        ? [
+            {
+              code: selectedWarranty.code,
+              label: selectedWarranty.label.trim() || `Bảo hành ${selectedWarranty.months} tháng`,
+              description: selectedWarranty.description.trim() || undefined,
+              policyContent: selectedWarranty.policyContent.trim() || undefined,
+              months: Math.max(0, Number(selectedWarranty.months) || 0),
+              fee: Math.max(0, Number(selectedWarranty.fee) || 0),
+            },
+          ]
+        : [
+            {
+              code: 'STANDARD_6M',
+              label: 'Bảo hành 6 tháng',
+              description: 'Gói tiêu chuẩn',
+              months: 6,
+              fee: 0,
+            },
+          ];
 
       itemPayloads.push({
         repairOrderId: draft.repairOrderId,
@@ -811,14 +839,8 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
   }, 0);
 
   const faultCatalogPresets = useMemo(() => {
-    const devTier = activeDraft ? detectPowerTierFromDeviceName(activeDraft.deviceName) : 'ALL';
-    return catalogItems.filter(
-      (c) =>
-        c.isActive &&
-        c.category !== 'LABOR' &&
-        (c.powerTier === 'ALL' || devTier === 'ALL' || c.powerTier === devTier)
-    );
-  }, [catalogItems, activeDraft]);
+    return catalogItems.filter((c) => c.isActive && c.category !== 'LABOR');
+  }, [catalogItems]);
 
   if (!isOpen) return null;
 
@@ -1043,7 +1065,11 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                           type="button"
                           className={`quotation-preset-btn ${selected ? 'selected' : ''}`}
                           onClick={() => handleToggleCatalogItem(cat)}
-                          title={`${cat.name} — Giá chuẩn: ${formatVnd(cat.defaultPrice)}`}
+                          title={
+                            cat.description
+                              ? `${cat.name} — ${cat.description} (${formatVnd(cat.defaultPrice)})`
+                              : `${cat.name} — Giá chuẩn: ${formatVnd(cat.defaultPrice)}`
+                          }
                         >
                           {selected ? '✓ ' : '+ '}
                           {cat.name} ({formatVnd(cat.defaultPrice)})
@@ -1215,69 +1241,11 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                 </div>
 
                 {/* 2. HẠNG MỤC CÔNG KỸ THUẬT / LINH KIỆN BỔ SUNG */}
-                <div className="form-group" style={{ marginTop: 12 }}>
-                  <label>2. Công kỹ thuật / Linh kiện bổ sung khác (tùy chọn)</label>
-                  {activeDraft.additionalLines.map((line, idx) => (
-                    <div key={idx} className="quotation-line-row">
-                      <input
-                        type="text"
-                        placeholder="VD: Công kỹ thuật vệ sinh & kiểm tra tải xưởng"
-                        value={line.description}
-                        onChange={(e) =>
-                          updateActiveDraft((d) => ({
-                            ...d,
-                            additionalLines: d.additionalLines.map((l, i) =>
-                              i === idx ? { ...l, description: e.target.value } : l
-                            ),
-                          }))
-                        }
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        value={line.quantity}
-                        onChange={(e) =>
-                          updateActiveDraft((d) => ({
-                            ...d,
-                            additionalLines: d.additionalLines.map((l, i) =>
-                              i === idx ? { ...l, quantity: Number(e.target.value) } : l
-                            ),
-                          }))
-                        }
-                      />
-                      <div className="quotation-currency-wrap">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="0"
-                          value={formatCurrencyInput(line.unitPrice)}
-                          onChange={(e) =>
-                            updateActiveDraft((d) => ({
-                              ...d,
-                              additionalLines: d.additionalLines.map((l, i) =>
-                                i === idx ? { ...l, unitPrice: parseCurrencyInput(e.target.value) } : l
-                              ),
-                            }))
-                          }
-                        />
-                        <span className="quotation-currency-unit">đ</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-icon-action"
-                        onClick={() =>
-                          updateActiveDraft((d) => ({
-                            ...d,
-                            additionalLines: d.additionalLines.filter((_, i) => i !== idx),
-                          }))
-                        }
-                        title="Xóa dòng"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="quotation-discount-bar">
+                <div className="quotation-section-card">
+                  <div className="quotation-section-card-head">
+                    <span className="quotation-section-card-title">
+                      2. Công kỹ thuật / Linh kiện bổ sung khác (tùy chọn)
+                    </span>
                     <button
                       type="button"
                       className="quotation-btn-sm"
@@ -1293,6 +1261,89 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                     >
                       + Thêm hạng mục phụ / công kiểm tra
                     </button>
+                  </div>
+
+                  {activeDraft.additionalLines.length > 0 && (
+                    <div className="quotation-line-grid-head">
+                      <span>Hạng mục / Công kỹ thuật</span>
+                      <span>SL</span>
+                      <span>Đơn giá</span>
+                      <span style={{ textAlign: 'right' }}>Thành tiền</span>
+                      <span />
+                    </div>
+                  )}
+
+                  {activeDraft.additionalLines.map((line, idx) => {
+                    const lineTotal =
+                      Math.max(1, Number(line.quantity) || 1) *
+                      Math.max(0, Number(line.unitPrice) || 0);
+                    return (
+                      <div key={idx} className="quotation-line-row">
+                        <input
+                          type="text"
+                          placeholder="VD: Công kỹ thuật vệ sinh & kiểm tra tải xưởng"
+                          value={line.description}
+                          onChange={(e) =>
+                            updateActiveDraft((d) => ({
+                              ...d,
+                              additionalLines: d.additionalLines.map((l, i) =>
+                                i === idx ? { ...l, description: e.target.value } : l
+                              ),
+                            }))
+                          }
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={line.quantity}
+                          onChange={(e) =>
+                            updateActiveDraft((d) => ({
+                              ...d,
+                              additionalLines: d.additionalLines.map((l, i) =>
+                                i === idx ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) } : l
+                              ),
+                            }))
+                          }
+                        />
+                        <div className="quotation-currency-wrap">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="0"
+                            value={formatCurrencyInput(line.unitPrice)}
+                            onChange={(e) =>
+                              updateActiveDraft((d) => ({
+                                ...d,
+                                additionalLines: d.additionalLines.map((l, i) =>
+                                  i === idx ? { ...l, unitPrice: parseCurrencyInput(e.target.value) } : l
+                                ),
+                              }))
+                            }
+                          />
+                          <span className="quotation-currency-unit">đ</span>
+                        </div>
+                        <div className="quotation-line-amount">{formatVnd(lineTotal)}</div>
+                        <button
+                          type="button"
+                          className="btn-icon-action"
+                          onClick={() =>
+                            updateActiveDraft((d) => ({
+                              ...d,
+                              additionalLines: d.additionalLines.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          title="Xóa dòng"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  <div
+                    className="quotation-discount-bar"
+                    style={{ paddingTop: 10, borderTop: '1px dashed #e2e8f0' }}
+                  >
                     <div className="quotation-discount-input-group">
                       <span>Giảm giá / Hỗ trợ trên máy này:</span>
                       <div className="quotation-currency-wrap">
@@ -1311,6 +1362,9 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                         <span className="quotation-currency-unit">đ</span>
                       </div>
                     </div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#25437a' }}>
+                      Tổng hạng mục phụ: {formatVnd(activeTotals.additionalSubtotal)}
+                    </div>
                   </div>
                 </div>
 
@@ -1318,7 +1372,7 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                 <div className="quotation-warranty-card">
                   <div className="quotation-warranty-header">
                     <ShieldCheck size={16} color="#25437a" />
-                    <span>3. Tùy chọn Gói Bảo hành &amp; Phụ phí áp dụng cho máy này</span>
+                    <span>3. Chọn 1 Gói Bảo hành &amp; Phụ phí áp dụng cho máy này</span>
                   </div>
                   <div className="quotation-warranty-list">
                     {activeDraft.warrantyOptions.map((wOpt, wIdx) => {
@@ -1330,14 +1384,16 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
                         >
                           <label className="quotation-warranty-label">
                             <input
-                              type="checkbox"
+                              type="radio"
+                              name={`warranty-option-${activeDraft.repairOrderId}`}
                               checked={wOpt.enabled}
-                              onChange={(e) =>
+                              onChange={() =>
                                 updateActiveDraft((d) => ({
                                   ...d,
-                                  warrantyOptions: d.warrantyOptions.map((w, i) =>
-                                    i === wIdx ? { ...w, enabled: e.target.checked } : w
-                                  ),
+                                  warrantyOptions: d.warrantyOptions.map((w, i) => ({
+                                    ...w,
+                                    enabled: i === wIdx,
+                                  })),
                                 }))
                               }
                             />
@@ -1552,25 +1608,23 @@ export const CreateQuotationModal: React.FC<CreateQuotationModalProps> = ({
             )}
           </div>
 
-          <div
-            className="modal-actions"
-            style={{
-              marginTop: 14,
-              paddingTop: 12,
-              borderTop: '1px solid #e2e8f0',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
+          <div className="modal-actions">
             <div>
-              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#25437a' }}>
+              <div
+                style={{
+                  fontSize: '0.96rem',
+                  fontWeight: 800,
+                  color: '#1e3a8a',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
                 Tổng báo giá ({selectedOrderIds.length} máy): {formatVnd(grandEstimated)}
               </div>
-              <div style={{ fontSize: '0.73rem', color: '#64748b' }}>
-                Tự động tổng hợp từ giá từng lỗi kỹ thuật + hạng mục phụ − giảm giá
+              <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 2 }}>
+                Tự động tổng hợp từ giá từng lỗi kỹ thuật + hạng mục phụ + phí bảo hành − giảm giá
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               <button
                 type="button"
                 className="btn-cancel"

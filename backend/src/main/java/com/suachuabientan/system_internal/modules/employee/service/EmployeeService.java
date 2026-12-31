@@ -69,10 +69,17 @@ public class EmployeeService implements InitializingBean {
     private final RbacService rbacService;
     private final RepairMediaStorageService repairMediaStorageService;
     private AuthCacheService authCacheService;
+    private com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService;
 
     @Autowired(required = false)
     public void setAuthCacheService(AuthCacheService authCacheService) {
         this.authCacheService = authCacheService;
+    }
+
+    @Autowired(required = false)
+    public void setMediaLifecycleService(
+            com.suachuabientan.system_internal.modules.mediacleanup.service.MediaLifecycleService mediaLifecycleService) {
+        this.mediaLifecycleService = mediaLifecycleService;
     }
     private static final ZoneId ZONE_VN = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String FACE_MODEL_NAME = "face-embedding";
@@ -234,10 +241,27 @@ public class EmployeeService implements InitializingBean {
         }
 
         UserEntity user = findUserById(targetId);
+        String previousAvatarUrl = user.getAvatarUrl();
         RepairMediaStorageService.StoredMedia stored = repairMediaStorageService.store(file, RepairMediaType.IMAGE);
         user.setAvatarUrl(stored.publicUrl());
+        UserEntity saved = userRepository.save(user);
+        if (mediaLifecycleService != null) {
+            if (StringUtils.hasText(previousAvatarUrl) && !previousAvatarUrl.equals(stored.publicUrl())) {
+                mediaLifecycleService.releaseReferenceByUrl(
+                        previousAvatarUrl,
+                        com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.USER_AVATAR,
+                        saved.getId().toString()
+                );
+            }
+            mediaLifecycleService.attachReferenceByUrl(
+                    stored.publicUrl(),
+                    com.suachuabientan.system_internal.modules.mediacleanup.enums.MediaReferenceType.USER_AVATAR,
+                    saved.getId().toString(),
+                    null
+            );
+        }
         log.info("Cập nhật avatar nhân viên: targetId={}, by={}, avatarUrl={}", targetId, requesterId, stored.publicUrl());
-        return toDetailResponse(userRepository.save(user));
+        return toDetailResponse(saved);
     }
 
     // ── Enroll khuôn mặt ─────────────────────────────────────

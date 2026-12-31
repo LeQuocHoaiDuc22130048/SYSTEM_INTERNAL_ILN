@@ -105,7 +105,7 @@ class _CustomerQuotationSheetState extends State<CustomerQuotationSheet> {
         }
         return item.warrantyOptions.isNotEmpty
             ? item.warrantyOptions.first.code
-            : '6M';
+            : 'STANDARD_6M';
       });
       _decisions.putIfAbsent(item.repairOrderId, () {
         if (item.decision == 'APPROVED' || item.decision == 'REJECTED') {
@@ -192,7 +192,7 @@ class _CustomerQuotationSheetState extends State<CustomerQuotationSheet> {
             : (_decisions[item.repairOrderId] ?? 'APPROVED');
         final reason = _rejectReasonCtrls[item.repairOrderId]?.text.trim();
         return {
-          'repairOrderId': item.repairOrderId,
+          'quotationItemId': item.id,
           'decision': decision,
           'selectedWarrantyCode':
               decision == 'APPROVED' ? _selectedWarranties[item.repairOrderId] : null,
@@ -349,6 +349,40 @@ class _CustomerQuotationSheetState extends State<CustomerQuotationSheet> {
     }
   }
 
+  RepairQuotationModel _withPrependedProof(PaymentProofModel proof) {
+    return RepairQuotationModel(
+      id: _quotation.id,
+      quoteCode: _quotation.quoteCode,
+      customerId: _quotation.customerId,
+      customerName: _quotation.customerName,
+      customerPhone: _quotation.customerPhone,
+      title: _quotation.title,
+      note: _quotation.note,
+      status: _quotation.status,
+      statusLabel: _quotation.statusLabel,
+      totalEstimatedAmount: _quotation.totalEstimatedAmount,
+      totalApprovedAmount: _quotation.totalApprovedAmount,
+      sentAt: _quotation.sentAt,
+      respondedAt: _quotation.respondedAt,
+      expiresAt: _quotation.expiresAt,
+      createdAt: _quotation.createdAt,
+      itemCount: _quotation.itemCount,
+      approvedItemCount: _quotation.approvedItemCount,
+      rejectedItemCount: _quotation.rejectedItemCount,
+      pendingItemCount: _quotation.pendingItemCount,
+      bankInfo: _quotation.bankInfo,
+      items: _quotation.items,
+      paymentProofs: [proof, ..._quotation.paymentProofs],
+      submittedBy: _quotation.submittedBy,
+      submittedByName: _quotation.submittedByName,
+      submittedForApprovalAt: _quotation.submittedForApprovalAt,
+      approvedBy: _quotation.approvedBy,
+      approvedByName: _quotation.approvedByName,
+      approvedAt: _quotation.approvedAt,
+      adminRejectionReason: _quotation.adminRejectionReason,
+    );
+  }
+
   Future<void> _uploadPaymentProof() async {
     if (_pickedBytes == null || _pickedFileName == null || _uploadingProof) {
       return;
@@ -376,7 +410,20 @@ class _CustomerQuotationSheetState extends State<CustomerQuotationSheet> {
 
       if (!mounted) return;
       if (res is Map<String, dynamic>) {
-        final updated = RepairQuotationModel.fromJson(res);
+        final newProof = PaymentProofModel.fromJson(res);
+        RepairQuotationModel updated;
+        try {
+          final refreshed =
+              await api.get('/api/v1/customer/quotations/${_quotation.id}');
+          if (refreshed is Map<String, dynamic>) {
+            updated = RepairQuotationModel.fromJson(refreshed);
+          } else {
+            updated = _withPrependedProof(newProof);
+          }
+        } catch (_) {
+          updated = _withPrependedProof(newProof);
+        }
+        if (!mounted) return;
         setState(() {
           _quotation = updated;
           _pickedBytes = null;

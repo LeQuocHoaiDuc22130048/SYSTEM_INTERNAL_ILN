@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -42,6 +43,48 @@ public class SecurityConfig {
     private boolean requireHttps;
 
     @Bean
+    @Order(1)
+    public SecurityFilterChain privacyPolicySecurityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher(
+                        "/privacy-policy",
+                        "/privacy-policy/**",
+                        "/api/v1/privacy-policy",
+                        "/api/v1/privacy-policy/**"
+                )
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .requiresChannel(channel -> {
+                    if (requireHttps) {
+                        channel.anyRequest().requiresSecure();
+                    }
+                })
+                .headers(headers -> headers
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .preload(true)
+                                .maxAgeInSeconds(31_536_000))
+                        .contentSecurityPolicy(csp -> csp
+                                .policyDirectives(
+                                        "default-src 'self'; " +
+                                        "script-src 'self'; " +
+                                        "style-src 'self' https://fonts.googleapis.com; " +
+                                        "font-src 'self' https://fonts.gstatic.com; " +
+                                        "img-src 'self' data:; " +
+                                        "frame-ancestors 'none'; " +
+                                        "base-uri 'self'; " +
+                                        "object-src 'none'"
+                                ))
+                        .frameOptions(Customizer.withDefaults()))
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -81,7 +124,6 @@ public class SecurityConfig {
                         // Actuator health check
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/health").permitAll()
-                        .requestMatchers("/api/v1/devices/heartbeat").permitAll()
                         .requestMatchers("/api/v1/portal/**").permitAll()
                         .requestMatchers("/api/v1/customer/**").hasAnyAuthority("CUSTOMER_PORTAL_VIEW", "ROLE_SUPER_ADMIN")
                         // Tất cả còn lại phải xác thực

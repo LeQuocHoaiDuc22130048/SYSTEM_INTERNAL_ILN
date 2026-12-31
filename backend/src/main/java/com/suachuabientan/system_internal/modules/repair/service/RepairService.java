@@ -18,6 +18,7 @@ import com.suachuabientan.system_internal.modules.repair.dto.request.UpdateStatu
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairDashboardSummaryResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairDeviceResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairOrderResponse;
+import com.suachuabientan.system_internal.modules.repair.dto.response.RepairOrderStatsResponse;
 import com.suachuabientan.system_internal.modules.repair.dto.response.RepairTimelineResponse;
 import com.suachuabientan.system_internal.modules.warehouse.enums.BoardStatus;
 import com.suachuabientan.system_internal.modules.warehouse.repository.BoardItemRepository;
@@ -55,6 +56,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -80,6 +82,20 @@ public class RepairService {
     private CustomerAccountRepository customerAccountRepository;
     private BoardItemRepository boardItemRepository;
     private TransactionTemplate transactionTemplate;
+    private com.suachuabientan.system_internal.modules.customer.repository.RepairOrderConfirmationRepository confirmationRepository;
+    private com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationItemRepository quotationItemRepository;
+
+    @Autowired(required = false)
+    public void setConfirmationRepository(
+            com.suachuabientan.system_internal.modules.customer.repository.RepairOrderConfirmationRepository confirmationRepository) {
+        this.confirmationRepository = confirmationRepository;
+    }
+
+    @Autowired(required = false)
+    public void setQuotationItemRepository(
+            com.suachuabientan.system_internal.modules.quotation.repository.RepairQuotationItemRepository quotationItemRepository) {
+        this.quotationItemRepository = quotationItemRepository;
+    }
 
     @Autowired(required = false)
     public void setMediaLifecycleService(MediaLifecycleService mediaLifecycleService) {
@@ -183,6 +199,45 @@ public class RepairService {
                 customerId == null ? null : customerId.toString(), unlinkedOnly, pageable);
         List<RepairOrderResponse> content = toResponsesBatch(page.getContent());
         return new PageImpl<>(content, pageable, page.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public RepairOrderStatsResponse getOrderStats(CustomUserDetails userDetails) {
+        String staffIdStr = null;
+        if (userDetails != null && !userDetails.isManagerOrAbove()) {
+            staffIdStr = userDetails.getUserId().toString();
+        }
+        Map<String, Long> byStatus = new HashMap<>();
+        long totalOrders = 0L;
+        for (Object[] row : repairOrderRepository.countOrdersGroupedByStatus(staffIdStr)) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) continue;
+            String statusKey = row[0] instanceof RepairStatus rs
+                    ? rs.name()
+                    : String.valueOf(row[0]).trim().toUpperCase(Locale.ROOT);
+            long cnt = ((Number) row[1]).longValue();
+            byStatus.merge(statusKey, cnt, Long::sum);
+            totalOrders += cnt;
+        }
+        long pendingOrders = byStatus.getOrDefault("PENDING", 0L)
+                + byStatus.getOrDefault("WAITING_FOR_CHECK", 0L);
+        long checkingOrders = byStatus.getOrDefault("CHECKING", 0L)
+                + byStatus.getOrDefault("CHECKED", 0L);
+        long inProgressOrders = byStatus.getOrDefault("IN_PROGRESS", 0L);
+        long completedOrders = byStatus.getOrDefault("COMPLETED", 0L);
+        long deliveredOrders = byStatus.getOrDefault("DELIVERED", 0L);
+        long cancelledOrders = byStatus.getOrDefault("CANCELLED", 0L);
+        long returnedOrders = byStatus.getOrDefault("RETURNED", 0L);
+        return new RepairOrderStatsResponse(
+                totalOrders,
+                pendingOrders,
+                checkingOrders,
+                inProgressOrders,
+                completedOrders,
+                deliveredOrders,
+                cancelledOrders,
+                returnedOrders,
+                byStatus
+        );
     }
 
     @Transactional(readOnly = true)
@@ -721,6 +776,21 @@ public class RepairService {
     // ── Huỷ đơn ──────────────────────────────────────────────
 
     @Transactional
+    public RepairOrderResponse cancel(UUID orderId, String reason, CustomUserDetails userDetails) {
+        RepairOrder order = findOrderById(orderId);
+        if (userDetails != null && !userDetails.isManagerOrAbove()) {
+            UUID uid = userDetails.getUserId();
+            boolean isRelated = uid.equals(order.getReceivedBy())
+                    || uid.equals(order.getAssignedTo())
+                    || (order.getAssignees() != null && order.getAssignees().contains(uid));
+            if (!isRelated) {
+                throw new BusinessException("Bạn chỉ có thể huỷ đơn hàng do mình tiếp nhận hoặc được phân công", 403);
+            }
+        }
+        return cancel(orderId, reason, userDetails != null ? userDetails.getUserId() : null);
+    }
+
+    @Transactional
     public RepairOrderResponse cancel(UUID orderId, String reason, UUID userId) {
         RepairOrder order = findOrderById(orderId);
 
@@ -871,6 +941,7 @@ public class RepairService {
         }
 
         List<UUID> orderIds = orders.stream().map(RepairOrder::getId).toList();
+        Map<UUID, String> confirmationStatusMap = resolveConfirmationStatusBatch(orderIds);
 
         // 1. Batch-load images + soft-deleted media check
         List<RepairImage> allImages = repairImageRepository.findByOrderIdInAndIsDeletedFalse(orderIds);
@@ -985,7 +1056,8 @@ public class RepairService {
                     step != null ? step.getName() : (order.getStatus() != null ? order.getStatus().getLabel() : null),
                     step != null ? step.getColor() : null,
                     step != null && step.getStepType() != null ? step.getStepType().name() : null,
-                    order.getMediaCleanedAt()
+                    order.getMediaCleanedAt(),
+                    confirmationStatusMap.get(order.getId())
             ));
         }
         return results;
@@ -1110,8 +1182,45 @@ public class RepairService {
                 step != null ? step.getName() : (order.getStatus() != null ? order.getStatus().getLabel() : null),
                 step != null ? step.getColor() : null,
                 step != null && step.getStepType() != null ? step.getStepType().name() : null,
-                order.getMediaCleanedAt()
+                order.getMediaCleanedAt(),
+                resolveConfirmationStatusBatch(List.of(order.getId())).get(order.getId())
         );
+    }
+
+    private Map<UUID, String> resolveConfirmationStatusBatch(List<UUID> orderIds) {
+        Map<UUID, String> result = new HashMap<>();
+        if (orderIds == null || orderIds.isEmpty()) {
+            return result;
+        }
+        if (confirmationRepository != null) {
+            for (var conf : confirmationRepository.findByOrderIdInAndIsDeletedFalse(orderIds)) {
+                if (conf.getConfirmationStatus() != null && !conf.getConfirmationStatus().isBlank()) {
+                    result.putIfAbsent(conf.getOrderId(), conf.getConfirmationStatus());
+                }
+            }
+        }
+        if (quotationItemRepository != null) {
+            for (var item : quotationItemRepository.findByRepairOrderIdInWithQuotation(orderIds)) {
+                if (item.getQuotation() == null
+                        || item.getQuotation().getStatus() == com.suachuabientan.system_internal.modules.quotation.enums.QuotationStatus.DRAFT
+                        || item.getQuotation().getStatus() == com.suachuabientan.system_internal.modules.quotation.enums.QuotationStatus.PENDING_APPROVAL
+                        || item.getQuotation().getStatus() == com.suachuabientan.system_internal.modules.quotation.enums.QuotationStatus.CANCELLED) {
+                    continue;
+                }
+                String current = result.get(item.getRepairOrderId());
+                if ("PAYMENT_SUBMITTED".equalsIgnoreCase(current)) {
+                    continue;
+                }
+                if (item.getDecision() == com.suachuabientan.system_internal.modules.quotation.enums.QuotationItemDecision.APPROVED) {
+                    result.put(item.getRepairOrderId(), "APPROVED");
+                } else if (item.getDecision() == com.suachuabientan.system_internal.modules.quotation.enums.QuotationItemDecision.REJECTED) {
+                    result.put(item.getRepairOrderId(), "REJECTED");
+                } else if (current == null) {
+                    result.put(item.getRepairOrderId(), "PENDING_CUSTOMER");
+                }
+            }
+        }
+        return result;
     }
 
     private RepairOrderResponse.UserSummary toUserSummary(UUID userId) {
@@ -1281,11 +1390,17 @@ public class RepairService {
 
         RepairOrder saved = repairOrderRepository.save(order);
 
-        // Xóa devices cũ và tạo lại
+        // Xóa devices cũ và tạo lại (giữ nguyên trạng thái đơn hiện tại thay vì reset về PENDING)
         if (request.devices() != null && !request.devices().isEmpty()) {
             repairDeviceRepository.deleteByOrderId(saved.getId());
             List<RepairDevice> newDevices = request.devices().stream()
-                    .map(d -> buildDevice(d, saved))
+                    .map(d -> {
+                        RepairDevice built = buildDevice(d, saved);
+                        if (saved.getStatus() != null) {
+                            built.setStatus(saved.getStatus());
+                        }
+                        return built;
+                    })
                     .toList();
             if (!newDevices.isEmpty()) {
                 newDevices.get(0).setAssignedTo(saved.getAssignedTo());

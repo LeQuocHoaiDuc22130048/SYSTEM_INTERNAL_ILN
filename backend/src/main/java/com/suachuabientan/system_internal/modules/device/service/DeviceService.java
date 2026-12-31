@@ -1,5 +1,6 @@
 package com.suachuabientan.system_internal.modules.device.service;
 
+import com.suachuabientan.system_internal.common.exception.BusinessException;
 import com.suachuabientan.system_internal.common.exception.ResourceNotFoundException;
 import com.suachuabientan.system_internal.modules.attendance.tablet.TabletDevice;
 import com.suachuabientan.system_internal.modules.attendance.tablet.TabletDeviceRepository;
@@ -182,34 +183,15 @@ public class DeviceService {
             );
         }
 
-        // Nếu thuộc về users
-        UserEntity user = userRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị hoặc người dùng: " + id));
-
-        user.setFullName(request.name().trim());
-        user.setEmployeeCode(request.deviceId().trim());
-        user.setUpdatedBy(userId);
-        UserEntity savedUser = userRepository.save(user);
-
-        return toUserResponse(savedUser);
+        throw new ResourceNotFoundException("Không tìm thấy thiết bị: " + id);
     }
 
     @Transactional
     public void deleteDevice(UUID id, UUID userId) {
-        Optional<DeviceEntity> customDeviceOpt = deviceRepository.findByIdAndIsDeletedFalse(id);
-        if (customDeviceOpt.isPresent()) {
-            DeviceEntity device = customDeviceOpt.get();
-            device.softDelete(userId);
-            deviceRepository.save(device);
-            return;
-        }
-
-        UserEntity user = userRepository.findByIdAndIsDeletedFalse(id)
+        DeviceEntity device = deviceRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị: " + id));
-
-        refreshTokenRepository.revokeAllByUserId(user.getId());
-        user.softDelete(userId);
-        userRepository.save(user);
+        device.softDelete(userId);
+        deviceRepository.save(device);
     }
 
     @Transactional
@@ -317,59 +299,7 @@ public class DeviceService {
             );
         }
 
-        UserEntity user = userRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị: " + id));
-
-        // Nếu là tài khoản máy chấm công thực tế, không thu hồi token đăng nhập mà quản lý trạng thái máy chấm công
-        List<TabletDevice> tablets = tabletDeviceRepository.findByAccountId(user.getId());
-        TabletDevice tablet = selectBestTablet(tablets);
-        if (tablet != null) {
-            boolean isRecentlyActive = tablet.getLastSeenAt() != null &&
-                    Duration.between(tablet.getLastSeenAt(), Instant.now()).getSeconds() < 180;
-
-            // Nếu máy đang BLOCKED hoặc đang OFFLINE: admin ấn "Bật" -> khôi phục APPROVED và cập nhật lastSeenAt
-            if (!"APPROVED".equalsIgnoreCase(tablet.getStatus()) || !isRecentlyActive) {
-                for (TabletDevice other : tablets) {
-                    if (!other.getId().equals(tablet.getId()) && "APPROVED".equalsIgnoreCase(other.getStatus())) {
-                        other.setStatus("BLOCKED");
-                        other.setStatusVersion(other.getStatusVersion() + 1);
-                        tabletDeviceRepository.save(other);
-                    }
-                }
-                tablet.setStatus("APPROVED");
-                tablet.setLastSeenAt(Instant.now());
-            } else {
-                // Nếu máy đang ONLINE thực sự và admin chủ động ấn "Tắt"
-                tablet.setStatus("BLOCKED");
-                tablet.setStatusVersion(tablet.getStatusVersion() + 1);
-            }
-            tabletDeviceRepository.save(tablet);
-            return toUserResponse(user);
-        }
-
-        // Với tài khoản mô phỏng: chỉ thu hồi simulated tokens, không thu hồi phiên ứng dụng thật
-        List<RefreshToken> simulatedTokens = refreshTokenRepository.findAllActiveTokens(Instant.now()).stream()
-                .filter(t -> t.getUserId().equals(user.getId()) && t.getDeviceInfo() != null && t.getDeviceInfo().startsWith("Simulated"))
-                .collect(Collectors.toList());
-
-        if (!simulatedTokens.isEmpty()) {
-            simulatedTokens.forEach(t -> {
-                t.setRevoked(true);
-                refreshTokenRepository.save(t);
-            });
-        } else {
-            RefreshToken token = RefreshToken.builder()
-                    .userId(user.getId())
-                    .tokenHash("simulated_" + UUID.randomUUID())
-                    .expiresAt(Instant.now().plus(Duration.ofHours(24)))
-                    .revoked(false)
-                    .deviceInfo("Simulated Device IP: 192.168.1.100")
-                    .createdAt(Instant.now())
-                    .build();
-            refreshTokenRepository.save(token);
-        }
-
-        return toUserResponse(user);
+        throw new BusinessException("Không thể chuyển trạng thái trực tiếp tài khoản/tablet tại đây. Vui lòng dùng mục Quản lý Tablet chấm công.", 400);
     }
 
     @Transactional
@@ -384,12 +314,6 @@ public class DeviceService {
                     device.setStatus(DeviceStatus.ONLINE);
                     device.setLastActiveAt(Instant.now());
                     deviceRepository.save(device);
-                });
-
-        userRepository.findByUsernameAndIsDeletedFalse(code.toLowerCase())
-                .ifPresent(user -> {
-                    user.setUpdatedAt(Instant.now());
-                    userRepository.save(user);
                 });
     }
 
